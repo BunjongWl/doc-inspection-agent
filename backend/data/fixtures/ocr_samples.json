@@ -1,0 +1,78 @@
+{
+  "version": "synthetic-fixtures-v1",
+  "samples": {
+    "IMAGE_TO_RECORD": {
+      "profile_id": "IMAGE_TO_RECORD",
+      "raw_text": "Date 2026-11-26; requester Sample Requester; item Sample Cable; quantity 2; unit pieces; signature present",
+      "extracted_data": {
+        "date": "2026-11-26",
+        "requester": "Sample Requester",
+        "items": ["Sample Cable"],
+        "quantity": [2],
+        "unit": ["pieces"],
+        "signature_present": true
+      },
+      "field_evidence": {
+        "date": {"confidence": 0.98, "source": "synthetic sample page 1"},
+        "requester": {"confidence": 0.97, "source": "synthetic sample page 1"},
+        "items": {"confidence": 0.94, "source": "synthetic sample page 1"},
+        "quantity": {"confidence": 0.96, "source": "synthetic sample page 1"},
+        "unit": {"confidence": 0.95, "source": "synthetic sample page 1"}
+      },
+      "provider": "mock-ocr"
+    },
+    "IMAGE_VS_API": {
+      "profile_id": "IMAGE_VS_API",
+      "raw_text": "Contract DEMO-CONTRACT-001; asset DEMO-ASSET-001; returned quantity 1",
+      "extracted_data": {
+        "contract_no": "DEMO-CONTRACT-001",
+        "asset_id": "DEMO-ASSET-001",
+        "returned_quantity": 1
+      },
+      "field_evidence": {
+        "contract_no": {"confidence": 0.99, "source": "synthetic sample page 1"},
+        "asset_id": {"confidence": 0.98, "source": "synthetic sample page 1"},
+        "returned_quantity": {"confidence": 0.97, "source": "synthetic sample page 1"}
+      },
+      "provider": "mock-ocr"
+    },
+    "IMAGE_VS_IMAGE": {
+      "profile_id": "IMAGE_VS_IMAGE",
+      "raw_text": "Invoice DEMO-INV-001; PO DEMO-PO-001; item Sample Cable; quantity 2; total 250.00",
+      "extracted_data": {
+        "invoice_number": "DEMO-INV-001",
+        "purchase_order_number": "DEMO-PO-001",
+        "items": [{"item_code": "DEMO-CABLE-001", "name": "Sample Cable"}],
+        "quantities": [2],
+        "totals": "250.00"
+      },
+      "field_evidence": {},
+      "provider": "mock-ocr"
+    },
+    "IMAGE_VS_IMAGE_INVOICE": {
+      "profile_id": "IMAGE_VS_IMAGE",
+      "raw_text": "Invoice DEMO-INV-001; PO DEMO-PO-001; item Sample Cable; quantity 2; total 250.00",
+      "extracted_data": {
+        "invoice_number": "DEMO-INV-001",
+        "purchase_order_number": "DEMO-PO-001",
+        "items": [{"item_code": "DEMO-CABLE-001", "name": "Sample Cable"}],
+        "quantities": [2],
+        "totals": "250.00"
+      },
+      "field_evidence": {},
+      "provider": "mock-ocr"
+    },
+    "IMAGE_VS_IMAGE_PO": {
+      "profile_id": "IMAGE_VS_IMAGE",
+      "raw_text": "PO DEMO-PO-001; item Sample Cable; quantity 2; total 250.00",
+      "extracted_data": {
+        "purchase_order_number": "DEMO-PO-001",
+        "items": [{"item_code": "DEMO-CABLE-001", "name": "Sample Cable"}],
+        "quantities": [2],
+        "totals": "250.00"
+      },
+      "field_evidence": {},
+      "provider": "mock-ocr"
+    }
+  }
+}
