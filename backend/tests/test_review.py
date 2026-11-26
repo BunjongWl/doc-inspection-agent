@@ -1,0 +1,186 @@
+import pytest
+
+from backend.app.contracts import CheckStatus, ChecklistItem, InspectionResult, OverallStatus
+from backend.app.main import create_app
+from backend.app.profiles.registry import ProfileRegistry
+from backend.app.repositories import SQLiteRepository
+from backend.app.services.review import ReviewError, ReviewService
+
+
+class UnresolvedCheckReasoningProvider:
+    def evaluate(self, profile, ocr_result):
+        return InspectionResult(
+            profile_id=profile.profile_id,
+            mode=profile.mode,
+            overall_status=OverallStatus.NEEDS_REVIEW,
+            extracted_data=ocr_result.extracted_data,
+            checklist=[
+                ChecklistItem(
+                    rule_name="signature_review",
+                    doc_1_value=None,
+                    reference_value=None,
+                    status=CheckStatus.WARNING,
+                    reason="Signature requires a human decision",
+                )
+            ],
+            processing_node="test-reasoning",
+            latency_sec=0,
+            field_evidence=ocr_result.field_evidence,
+        )
+
+
+def setup_review(tmp_path, extracted_data=None, status="NEEDS_REVIEW", reasoning_provider=None):
+    repository = SQLiteRepository(str(tmp_path / "inspection.sqlite3"))
+    repository.initialize()
+    original_values = extracted_data or {"date": "2026-11-26", "requester": "Sample Requester", "items": ["Sample Cable"], "quantity": [], "unit": ["pieces"]}
+    repository.create_inspection(
+        {
+            "inspection_id": "sample-inspection-001",
+            "profile_id": "IMAGE_TO_RECORD",
+            "mode": "IMAGE_TO_RECORD",
+            "status": status,
+            "result": {
+                "profile_id": "IMAGE_TO_RECORD",
+                "mode": "IMAGE_TO_RECORD",
+                "overall_status": "NEEDS_REVIEW",
+                "extracted_data": original_values,
+                "checklist": [],
+                "processing_node": "mock-reasoning",
+                "latency_sec": 0,
+                "field_evidence": {},
+            },
+            "created_at": "2026-11-26T00:00:00Z",
+            "updated_at": "2026-11-26T00:00:00Z",
+        }
+    )
+    return repository, ReviewService(repository, ProfileRegistry(), reasoning_provider)
+
+
+def test_edit_preserves_original_and_appends_audit_event(tmp_path):
+    repository, service = setup_review(tmp_path)
+
+    review = service.edit("sample-inspection-001", "quantity", [2], "sample-reviewer", "Read quantity from page")
+    event = repository.list_audit_events("sample-inspection-001")[0]
+
+    assert review["original_result"]["extracted_data"]["quantity"] == []
+    assert review["human_values"]["quantity"] == [2]
+    assert event["event_type"] == "field_edited"
+    assert event["details"] == {
+        "field": "quantity",
+        "original_value": [],
+        "edited_value": [2],
+        "reason": "Read quantity from page",
+    }
+
+
+def test_recheck_then_explicit_confirmation_records_decision_and_timestamp(tmp_path):
+    repository, service = setup_review(tmp_path)
+    service.edit("sample-inspection-001", "quantity", [2], "sample-reviewer", "Verified quantity")
+
+    rechecked = service.recheck("sample-inspection-001", "sample-reviewer")
+    confirmed = service.confirm("sample-inspection-001", "sample-reviewer", "confirm", "All values checked")
+    events = repository.list_audit_events("sample-inspection-001")
+
+    assert rechecked["status"] == "READY_TO_APPROVE"
+    assert all(item["status"] == "PASS" for item in rechecked["checklist"])
+    assert confirmed["status"] == "CONFIRMED"
+    assert [event["event_type"] for event in events] == ["field_edited", "rechecked", "decision"]
+    assert events[-1]["details"] == {"decision": "confirmed", "reason": "All values checked"}
+    assert events[-1]["occurred_at"]
+
+
+def test_recheck_recalculates_checklist_from_edited_values(tmp_path):
+    repository, service = setup_review(tmp_path)
+    service.edit("sample-inspection-001", "quantity", [2], "sample-reviewer", "Verified quantity")
+
+    rechecked = service.recheck("sample-inspection-001", "sample-reviewer")
+    quantity_check = next(item for item in rechecked["checklist"] if item["rule_name"] == "quantity_required")
+    event = repository.list_audit_events("sample-inspection-001")[1]
+
+    assert rechecked["status"] == "READY_TO_APPROVE"
+    assert quantity_check == {
+        "rule_name": "quantity_required",
+        "doc_1_value": [2],
+        "reference_value": None,
+        "status": "PASS",
+        "reason": "Synthetic extracted value is present",
+    }
+    assert event["event_type"] == "rechecked"
+    assert event["details"]["checklist"] == rechecked["checklist"]
+    assert rechecked["original_result"]["extracted_data"]["quantity"] == []
+
+
+def test_recheck_records_unresolved_fields_and_checks(tmp_path):
+    repository, service = setup_review(tmp_path)
+
+    rechecked = service.recheck("sample-inspection-001", "sample-reviewer")
+    quantity_check = next(item for item in rechecked["checklist"] if item["rule_name"] == "quantity_required")
+    event = repository.list_audit_events("sample-inspection-001")[0]
+
+    assert rechecked["status"] == "NEEDS_REVIEW"
+    assert quantity_check["status"] == "WARNING"
+    assert event["details"]["unresolved_fields"] == ["quantity"]
+    assert event["details"]["unresolved_checks"] == ["quantity_required"]
+
+
+def test_complete_record_with_unresolved_check_rejects_confirmation(tmp_path):
+    complete_values = {"date": "2026-11-26", "requester": "Sample Requester", "items": ["Sample Cable"], "quantity": [2], "unit": ["pieces"]}
+    repository, service = setup_review(tmp_path, complete_values, "READY_TO_APPROVE", UnresolvedCheckReasoningProvider())
+
+    with pytest.raises(ReviewError, match="checks are unresolved: signature_review") as error:
+        service.confirm("sample-inspection-001", "sample-reviewer", "confirm", "Attempted confirmation")
+
+    assert error.value.status_code == 409
+    assert repository.get_inspection("sample-inspection-001")["status"] == "READY_TO_APPROVE"
+    assert repository.list_audit_events("sample-inspection-001") == []
+
+
+def test_unknown_inspection_on_fresh_database_returns_not_found_without_audit_event(tmp_path):
+    repository = SQLiteRepository(str(tmp_path / "fresh.sqlite3"))
+    service = ReviewService(repository, ProfileRegistry())
+
+    with pytest.raises(ReviewError) as error:
+        service.get("missing-inspection")
+
+    assert error.value.status_code == 404
+    assert repository.list_audit_events("missing-inspection") == []
+
+
+def test_incomplete_confirmation_is_rejected_without_changing_staged_status(tmp_path):
+    repository, service = setup_review(tmp_path)
+
+    with pytest.raises(ReviewError, match="required values are unresolved") as error:
+        service.confirm("sample-inspection-001", "sample-reviewer", "confirm", "Attempted confirmation")
+
+    assert error.value.status_code == 409
+    assert repository.get_inspection("sample-inspection-001")["status"] == "NEEDS_REVIEW"
+    assert repository.list_audit_events("sample-inspection-001") == []
+
+
+def test_request_without_confirmation_action_stays_unconfirmed(tmp_path):
+    repository, service = setup_review(tmp_path, {"date": "2026-11-26", "requester": "Sample Requester", "items": ["Sample Cable"], "quantity": [2], "unit": ["pieces"]}, "READY_TO_APPROVE")
+
+    review = service.get("sample-inspection-001")
+
+    assert review["status"] == "READY_TO_APPROVE"
+    assert repository.list_audit_events("sample-inspection-001") == []
+
+
+def test_unknown_inspection_returns_not_found_without_audit_event(tmp_path):
+    repository, service = setup_review(tmp_path)
+
+    with pytest.raises(ReviewError) as error:
+        service.edit("missing-inspection", "quantity", [2], "sample-reviewer", "Correction")
+
+    assert error.value.status_code == 404
+    assert repository.list_audit_events("sample-inspection-001") == []
+
+
+def test_review_routes_are_registered_on_the_application(tmp_path):
+    app = create_app()
+    route_paths = {(route.path, tuple(sorted(route.methods or []))) for route in app.routes}
+
+    assert ("/api/inspections/{inspection_id}", ("GET",)) in route_paths
+    assert ("/api/inspections/{inspection_id}/fields", ("PATCH",)) in route_paths
+    assert ("/api/inspections/{inspection_id}/recheck", ("POST",)) in route_paths
+    assert ("/api/inspections/{inspection_id}/confirm", ("POST",)) in route_paths
