@@ -1,0 +1,204 @@
+{
+  "version": "synthetic-image-comparison-v1",
+  "samples": {
+    "matching_invoice": {
+      "profile_id": "IMAGE_VS_IMAGE",
+      "raw_text": "Synthetic invoice for DEMO-PO-001; item DEMO-CABLE-001; quantity 2; total 250.00",
+      "extracted_data": {
+        "purchase_order_number": "DEMO-PO-001",
+        "items": [{"item_code": "DEMO-CABLE-001", "name": "Sample Cable", "quantity": 2}],
+        "total": "250.00"
+      },
+      "provider": "mock-ocr"
+    },
+    "matching_purchase_order": {
+      "profile_id": "IMAGE_VS_IMAGE",
+      "raw_text": "Synthetic purchase order DEMO-PO-001; item DEMO-CABLE-001; quantity 2; total 250.00",
+      "extracted_data": {
+        "purchase_order_number": "DEMO-PO-001",
+        "items": [{"item_code": "DEMO-CABLE-001", "name": "Sample Cable", "quantity": 2}],
+        "total": "250.00"
+      },
+      "provider": "mock-ocr"
+    },
+    "mismatch_invoice": {
+      "profile_id": "IMAGE_VS_IMAGE",
+      "raw_text": "Synthetic invoice for DEMO-PO-001; item DEMO-CABLE-001; quantity 3; total 275.00",
+      "extracted_data": {
+        "purchase_order_number": "DEMO-PO-001",
+        "items": [{"item_code": "DEMO-CABLE-001", "name": "Sample Cable", "quantity": 3}],
+        "total": "275.00"
+      },
+      "provider": "mock-ocr"
+    },
+    "mismatch_purchase_order": {
+      "profile_id": "IMAGE_VS_IMAGE",
+      "raw_text": "Synthetic purchase order DEMO-PO-001; item DEMO-CABLE-001; quantity 2; total 250.00",
+      "extracted_data": {
+        "purchase_order_number": "DEMO-PO-001",
+        "items": [{"item_code": "DEMO-CABLE-001", "name": "Sample Cable", "quantity": 2}],
+        "total": "250.00"
+      },
+      "provider": "mock-ocr"
+    },
+    "ambiguous_invoice": {
+      "profile_id": "IMAGE_VS_IMAGE",
+      "raw_text": "Synthetic invoice for DEMO-PO-001; item Sample Cable; quantity 2; total 250.00",
+      "extracted_data": {
+        "purchase_order_number": "DEMO-PO-001",
+        "items": [{"name": "Sample Cable", "quantity": 2}],
+        "total": "250.00"
+      },
+      "provider": "mock-ocr"
+    },
+    "ambiguous_purchase_order": {
+      "profile_id": "IMAGE_VS_IMAGE",
+      "raw_text": "Synthetic purchase order DEMO-PO-001; item Sample Cable; quantity 2; total 250.00",
+      "extracted_data": {
+        "purchase_order_number": "DEMO-PO-001",
+        "items": [{"name": "Sample Cable", "quantity": 2}],
+        "total": "250.00"
+      },
+      "provider": "mock-ocr"
+    },
+    "unreadable_invoice": {
+      "profile_id": "IMAGE_VS_IMAGE",
+      "raw_text": "Synthetic invoice with unreadable reference fields",
+      "extracted_data": {"items": [], "total": null},
+      "provider": "mock-ocr"
+    },
+    "unreadable_purchase_order": {
+      "profile_id": "IMAGE_VS_IMAGE",
+      "raw_text": "Synthetic purchase order with unreadable reference fields",
+      "extracted_data": {"items": [], "total": null},
+      "provider": "mock-ocr"
+    },
+    "multi_matching_invoice": {
+      "profile_id": "IMAGE_VS_IMAGE",
+      "raw_text": "Synthetic invoice for DEMO-PO-002; items DEMO-CABLE-001 and DEMO-ADAPTER-002; total 310.00",
+      "extracted_data": {
+        "purchase_order_number": "DEMO-PO-002",
+        "items": [
+          {"item_code": "DEMO-CABLE-001", "name": "Sample Cable", "quantity": 2},
+          {"item_code": "DEMO-ADAPTER-002", "name": "Sample Adapter", "quantity": 1}
+        ],
+        "total": "310.00"
+      },
+      "provider": "mock-ocr"
+    },
+    "multi_matching_purchase_order": {
+      "profile_id": "IMAGE_VS_IMAGE",
+      "raw_text": "Synthetic purchase order DEMO-PO-002; items DEMO-ADAPTER-002 and DEMO-CABLE-001; total 310.00",
+      "extracted_data": {
+        "purchase_order_number": "DEMO-PO-002",
+        "items": [
+          {"item_code": "DEMO-ADAPTER-002", "name": "Sample Adapter", "quantity": 1},
+          {"item_code": "DEMO-CABLE-001", "name": "Sample Cable", "quantity": 2}
+        ],
+        "total": "310.00"
+      },
+      "provider": "mock-ocr"
+    },
+    "multi_mismatch_invoice": {
+      "profile_id": "IMAGE_VS_IMAGE",
+      "raw_text": "Synthetic invoice for DEMO-PO-002; items DEMO-CABLE-001 quantity 2 and DEMO-ADAPTER-002 quantity 3; total 310.00",
+      "extracted_data": {
+        "purchase_order_number": "DEMO-PO-002",
+        "items": [
+          {"item_code": "DEMO-CABLE-001", "name": "Sample Cable", "quantity": 2},
+          {"item_code": "DEMO-ADAPTER-002", "name": "Sample Adapter", "quantity": 3}
+        ],
+        "total": "310.00"
+      },
+      "provider": "mock-ocr"
+    },
+    "multi_mismatch_purchase_order": {
+      "profile_id": "IMAGE_VS_IMAGE",
+      "raw_text": "Synthetic purchase order DEMO-PO-002; items DEMO-CABLE-001 quantity 2 and DEMO-ADAPTER-002 quantity 1; total 310.00",
+      "extracted_data": {
+        "purchase_order_number": "DEMO-PO-002",
+        "items": [
+          {"item_code": "DEMO-CABLE-001", "name": "Sample Cable", "quantity": 2},
+          {"item_code": "DEMO-ADAPTER-002", "name": "Sample Adapter", "quantity": 1}
+        ],
+        "total": "310.00"
+      },
+      "provider": "mock-ocr"
+    },
+    "multi_extra_invoice": {
+      "profile_id": "IMAGE_VS_IMAGE",
+      "raw_text": "Synthetic invoice for DEMO-PO-002; items DEMO-CABLE-001, DEMO-ADAPTER-002 and DEMO-MOUNT-003; total 360.00",
+      "extracted_data": {
+        "purchase_order_number": "DEMO-PO-002",
+        "items": [
+          {"item_code": "DEMO-CABLE-001", "name": "Sample Cable", "quantity": 2},
+          {"item_code": "DEMO-ADAPTER-002", "name": "Sample Adapter", "quantity": 1},
+          {"item_code": "DEMO-MOUNT-003", "name": "Sample Mount", "quantity": 1}
+        ],
+        "total": "360.00"
+      },
+      "provider": "mock-ocr"
+    },
+    "multi_extra_purchase_order": {
+      "profile_id": "IMAGE_VS_IMAGE",
+      "raw_text": "Synthetic purchase order DEMO-PO-002; items DEMO-CABLE-001 and DEMO-ADAPTER-002; total 360.00",
+      "extracted_data": {
+        "purchase_order_number": "DEMO-PO-002",
+        "items": [
+          {"item_code": "DEMO-CABLE-001", "name": "Sample Cable", "quantity": 2},
+          {"item_code": "DEMO-ADAPTER-002", "name": "Sample Adapter", "quantity": 1}
+        ],
+        "total": "360.00"
+      },
+      "provider": "mock-ocr"
+    },
+    "multi_missing_invoice": {
+      "profile_id": "IMAGE_VS_IMAGE",
+      "raw_text": "Synthetic invoice for DEMO-PO-002; item DEMO-CABLE-001; total 360.00",
+      "extracted_data": {
+        "purchase_order_number": "DEMO-PO-002",
+        "items": [
+          {"item_code": "DEMO-CABLE-001", "name": "Sample Cable", "quantity": 2}
+        ],
+        "total": "360.00"
+      },
+      "provider": "mock-ocr"
+    },
+    "multi_missing_purchase_order": {
+      "profile_id": "IMAGE_VS_IMAGE",
+      "raw_text": "Synthetic purchase order DEMO-PO-002; items DEMO-CABLE-001 and DEMO-ADAPTER-002; total 360.00",
+      "extracted_data": {
+        "purchase_order_number": "DEMO-PO-002",
+        "items": [
+          {"item_code": "DEMO-CABLE-001", "name": "Sample Cable", "quantity": 2},
+          {"item_code": "DEMO-ADAPTER-002", "name": "Sample Adapter", "quantity": 1}
+        ],
+        "total": "360.00"
+      },
+      "provider": "mock-ocr"
+    },
+    "duplicate_invoice": {
+      "profile_id": "IMAGE_VS_IMAGE",
+      "raw_text": "Synthetic invoice for DEMO-PO-001; item DEMO-CABLE-001 appears twice; total 250.00",
+      "extracted_data": {
+        "purchase_order_number": "DEMO-PO-001",
+        "items": [
+          {"item_code": "DEMO-CABLE-001", "name": "Sample Cable", "quantity": 2},
+          {"item_code": "DEMO-CABLE-001", "name": "Sample Cable", "quantity": 3}
+        ],
+        "total": "250.00"
+      },
+      "provider": "mock-ocr"
+    },
+    "duplicate_purchase_order": {
+      "profile_id": "IMAGE_VS_IMAGE",
+      "raw_text": "Synthetic purchase order DEMO-PO-001; item DEMO-CABLE-001; quantity 2; total 250.00",
+      "extracted_data": {
+        "purchase_order_number": "DEMO-PO-001",
+        "items": [{"item_code": "DEMO-CABLE-001", "name": "Sample Cable", "quantity": 2}],
+        "total": "250.00"
+      },
+      "provider": "mock-ocr"
+    }
+  }
+}
