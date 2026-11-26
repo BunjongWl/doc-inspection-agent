@@ -1,0 +1,52 @@
+# --- Environment variables (never commit real secrets) ---
+.env
+.env.*
+!.env.example
+
+# --- Python (FastAPI backend) ---
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+ENV/
+.eggs/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+dist/
+build/
+
+# --- Node / Next.js (frontend) ---
+node_modules/
+.next/
+out/
+.vercel/
+.next-env.d.ts
+*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# --- Database ---
+*.db
+*.sqlite
+*.sqlite3
+
+# --- OS / editor ---
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+.idea/
+.vscode/
+
+# --- Project docs (proposal, brief — keep out of the public repo) ---
+docs/
