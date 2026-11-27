@@ -305,6 +305,100 @@ export function confirmInspection(
   );
 }
 
+export type ConfirmedCsv = {
+  raw: string;
+  header: string[];
+  rows: string[][];
+};
+
+export function parseCsvTable(raw: string): { header: string[]; rows: string[][] } {
+  const records: string[][] = [];
+  let record: string[] = [];
+  let field = "";
+  let quoted = false;
+  let index = 0;
+  while (index < raw.length) {
+    const char = raw[index];
+    if (quoted) {
+      if (char === '"') {
+        if (raw[index + 1] === '"') {
+          field += '"';
+          index += 2;
+          continue;
+        }
+        quoted = false;
+        index += 1;
+        continue;
+      }
+      field += char;
+      index += 1;
+      continue;
+    }
+    if (char === '"') {
+      quoted = true;
+      index += 1;
+      continue;
+    }
+    if (char === ",") {
+      record.push(field);
+      field = "";
+      index += 1;
+      continue;
+    }
+    if (char === "\r" || char === "\n") {
+      if (char === "\r" && raw[index + 1] === "\n") {
+        index += 1;
+      }
+      record.push(field);
+      records.push(record);
+      record = [];
+      field = "";
+      index += 1;
+      continue;
+    }
+    field += char;
+    index += 1;
+  }
+  if (record.length > 0 || field.length > 0) {
+    record.push(field);
+    records.push(record);
+  }
+  const header = records.shift() ?? [];
+  return { header, rows: records };
+}
+
+const exportTimeoutMs = 15000;
+
+export async function fetchConfirmedCsv(signal?: AbortSignal): Promise<ConfirmedCsv> {
+  const guard = guardRequest(signal, exportTimeoutMs);
+  try {
+    let response: Response;
+    try {
+      response = await fetch("/api/exports/confirmed.csv", {
+        method: "GET",
+        signal: guard.signal,
+        cache: "no-store",
+        headers: { Accept: "text/csv" },
+      });
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") {
+        throw new Error("The confirmed export timed out before the mock backend answered. Try again.");
+      }
+      throw new Error(
+        "The confirmed export could not be reached. Check that the FastAPI service runs on port 8000, then try again.",
+      );
+    }
+    if (!response.ok) {
+      throw new Error(await describeFailure(response));
+    }
+    const raw = await response.text();
+    const { header, rows } = parseCsvTable(raw);
+    return { raw, header, rows };
+  } finally {
+    guard.release();
+  }
+}
+
 export function formatRuleName(value: string) {
   const words = value.replaceAll("_", " ");
   return words.charAt(0).toUpperCase() + words.slice(1);

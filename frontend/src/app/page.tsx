@@ -3,6 +3,7 @@
 import { useEffect, useState, type CSSProperties } from "react";
 
 import { AppShell } from "@/components/AppShell";
+import { CsvExportPanel } from "@/components/CsvExportPanel";
 import { DocumentIntake } from "@/components/DocumentIntake";
 import { InspectionReviewPanel } from "@/components/InspectionReviewPanel";
 import { ProfileSelector } from "@/components/ProfileSelector";
@@ -192,7 +193,7 @@ function ResultCard({ result, reviewStatus }: { result: InspectionResult | null;
           <div className="chip-row">
             <span className="meta-chip">{confirmed ? "Confirmed by a person" : "Staged for review"}</span>
             <span className="meta-chip">{confirmed ? "Confirmed" : "Not confirmed"}</span>
-            <span className="meta-chip">Not exported</span>
+            <span className="meta-chip">{confirmed ? "In the confirmed export" : "Not exported"}</span>
           </div>
         </div>
       </div>
@@ -207,6 +208,7 @@ export default function InspectionPage() {
   const [selectedProfileId, setSelectedProfileId] = useState("");
   const [result, setResult] = useState<InspectionResult | null>(null);
   const [reviewStatus, setReviewStatus] = useState<ReviewStatus | null>(null);
+  const [confirmationCount, setConfirmationCount] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -242,6 +244,13 @@ export default function InspectionPage() {
   const handleInspection = (next: InspectionResult) => {
     setResult(next);
     setReviewStatus(null);
+  };
+
+  const handleReviewStatus = (status: ReviewStatus | null) => {
+    setReviewStatus(status);
+    if (status === "CONFIRMED") {
+      setConfirmationCount((value) => value + 1);
+    }
   };
 
   const selectedProfile = profiles.find((profile) => profile.profile_id === selectedProfileId) ?? null;
@@ -311,9 +320,11 @@ export default function InspectionPage() {
           <InspectionReviewPanel
             inspection={result}
             profile={selectedProfile}
-            onStatusChange={setReviewStatus}
+            onStatusChange={handleReviewStatus}
           />
         ) : null}
+
+        <CsvExportPanel refreshKey={confirmationCount} />
 
         <section className="section-block" aria-labelledby="profiles-title" aria-busy={state === "loading"}>
           <div className="section-heading">
