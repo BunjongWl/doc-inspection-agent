@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { ProfileEditorForm } from "@/components/ProfileEditorForm";
 import { fetchProfiles, type ProfileDefinition } from "@/lib/api";
+import { useLanguage } from "@/lib/i18n";
 
 type LoadState = "loading" | "ready" | "error";
 
@@ -67,6 +68,7 @@ function ProfileSkeletons() {
 }
 
 export default function ProfilesPage() {
+  const { t } = useLanguage();
   const [profiles, setProfiles] = useState<ProfileDefinition[]>([]);
   const [state, setState] = useState<LoadState>("loading");
   const [attempt, setAttempt] = useState(0);
@@ -99,12 +101,12 @@ export default function ProfilesPage() {
     <AppShell active="profiles">
       <div className="section-stack">
         <header className="page-heading">
-          <p className="eyebrow">Profile Studio</p>
-          <h1 className="page-title">Inspection profiles</h1>
+          <p className="eyebrow">{t("Profile Studio")}</p>
+          <h1 className="page-title">{t("Inspection profiles")}</h1>
           <p className="page-lead">
-            Edit the metadata, fields, rules, and warning conditions of the three sample profiles.
-            Every save is checked by the mock backend before it replaces the stored profile, and the
-            saved action label appears on the inspection page.
+            {t(
+              "Edit the metadata, fields, rules, warning conditions, and integration endpoints of the three sample profiles. Every save is checked by the mock backend before it replaces the stored profile, and the saved action label appears on the inspection page.",
+            )}
           </p>
         </header>
 
@@ -112,25 +114,30 @@ export default function ProfilesPage() {
           <div className="section-heading">
             <div>
               <h2 className="section-title" id="profile-list-title">
-                Sample profiles
+                {t("Sample profiles")}
               </h2>
               <p className="section-note">
                 {state === "ready"
-                  ? `${profiles.length} ${profiles.length === 1 ? "profile" : "profiles"} from the mock backend`
+                  ? t(
+                      profiles.length === 1
+                        ? "{count} profile from the mock backend"
+                        : "{count} profiles from the mock backend",
+                      { count: profiles.length },
+                    )
                   : state === "error"
-                    ? "Mock backend unavailable"
-                    : "Checking the mock backend"}
+                    ? t("Mock backend unavailable")
+                    : t("Checking the mock backend")}
               </p>
             </div>
             <span className="meta-chip">
-              {state === "ready" ? "Editable sample data" : "Read-only preview"}
+              {t(state === "ready" ? "Editable sample data" : "Read-only preview")}
             </span>
           </div>
 
           {state === "loading" ? (
             <>
               <span className="sr-only" role="status">
-                Loading profiles
+                {t("Loading profiles")}
               </span>
               <ProfileSkeletons />
             </>
@@ -141,14 +148,15 @@ export default function ProfilesPage() {
               <span className="state-icon state-icon--danger" aria-hidden="true">
                 <AlertIcon />
               </span>
-              <h3 className="state-title">Profiles could not be loaded</h3>
+              <h3 className="state-title">{t("Profiles could not be loaded")}</h3>
               <p className="state-text">
-                The mock backend did not answer. Check that the FastAPI service is running on port
-                8098, then retry. The page keeps working without data until the connection returns.
+                {t(
+                  "The mock backend did not answer. Check that the FastAPI service is running on port 8098, then retry. The page keeps working without data until the connection returns.",
+                )}
               </p>
               <div className="state-actions">
                 <button type="button" className="button-secondary" onClick={retry}>
-                  Retry
+                  {t("Retry")}
                 </button>
               </div>
             </div>
@@ -159,13 +167,13 @@ export default function ProfilesPage() {
               <span className="state-icon" aria-hidden="true">
                 <StackIcon />
               </span>
-              <h3 className="state-title">No profiles available</h3>
+              <h3 className="state-title">{t("No profiles available")}</h3>
               <p className="state-text">
-                Add a sample profile to the backend profile folder, then retry.
+                {t("Add a sample profile to the backend profile folder, then retry.")}
               </p>
               <div className="state-actions">
                 <button type="button" className="button-secondary" onClick={retry}>
-                  Retry
+                  {t("Retry")}
                 </button>
               </div>
             </div>

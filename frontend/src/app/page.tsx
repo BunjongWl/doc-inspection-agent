@@ -14,6 +14,7 @@ import {
   type ProfileDefinition,
   type ReviewStatus,
 } from "@/lib/api";
+import { localizeDefaultText, useLanguage } from "@/lib/i18n";
 import { tokens } from "@/styles/tokens";
 
 type LoadState = "loading" | "ready" | "error";
@@ -95,22 +96,23 @@ function ProfileSkeletons() {
 }
 
 function ProfileSummary({ profile }: { profile: ProfileDefinition }) {
+  const { locale, t } = useLanguage();
   return (
     <article className="card">
       <div className="card-body">
         <div className="card-head">
           <div className="min-w-0">
-            <h3 className="card-title">{profile.name}</h3>
-            <p className="card-subtitle">{profile.department}</p>
+            <h3 className="card-title">{localizeDefaultText(profile.name, locale)}</h3>
+            <p className="card-subtitle">{localizeDefaultText(profile.department, locale)}</p>
           </div>
           <span className="meta-chip">{profile.mode}</span>
         </div>
         <div className="card-section">
-          <p className="detail-label">Action</p>
-          <p className="detail-value">{profile.action_label}</p>
+          <p className="detail-label">{t("Action")}</p>
+          <p className="detail-value">{localizeDefaultText(profile.action_label, locale)}</p>
         </div>
         <div className="card-section">
-          <p className="detail-label">Fields</p>
+          <p className="detail-label">{t("Fields")}</p>
           <div className="chip-row">
             {profile.fields.map((field) => (
               <span className="meta-chip meta-chip--plain" key={field}>
@@ -120,7 +122,7 @@ function ProfileSummary({ profile }: { profile: ProfileDefinition }) {
           </div>
         </div>
         <div className="card-section">
-          <p className="detail-label">Warnings watched</p>
+          <p className="detail-label">{t("Warnings watched")}</p>
           <p className="detail-value">{profile.warning_conditions.length}</p>
         </div>
       </div>
@@ -129,6 +131,7 @@ function ProfileSummary({ profile }: { profile: ProfileDefinition }) {
 }
 
 function ResultCard({ result, reviewStatus }: { result: InspectionResult | null; reviewStatus: ReviewStatus | null }) {
+  const { t } = useLanguage();
   if (!result) {
     return (
       <section className="card" aria-labelledby="result-title">
@@ -136,20 +139,21 @@ function ResultCard({ result, reviewStatus }: { result: InspectionResult | null;
           <div className="section-heading">
             <div>
               <h2 className="section-title" id="result-title">
-                Latest inspection
+                {t("Latest inspection")}
               </h2>
-              <p className="section-note">The result of the last run appears here.</p>
+              <p className="section-note">{t("The result of the last run appears here.")}</p>
             </div>
-            <span className="meta-chip">No inspection yet</span>
+            <span className="meta-chip">{t("No inspection yet")}</span>
           </div>
           <div className="state-panel">
             <span className="state-icon" aria-hidden="true">
               <DocumentIcon />
             </span>
-            <h3 className="state-title">Nothing run yet</h3>
+            <h3 className="state-title">{t("Nothing run yet")}</h3>
             <p className="state-text">
-              Choose a profile above, add a PDF or PNG from a file or the camera, then run the
-              inspection. Every result stays staged until a person reviews it below.
+              {t(
+                "Choose a profile above, add a PDF or PNG from a file or the camera, then run the inspection. Every result stays staged until a person reviews it below.",
+              )}
             </p>
           </div>
         </div>
@@ -166,35 +170,40 @@ function ResultCard({ result, reviewStatus }: { result: InspectionResult | null;
         <div className="section-heading">
           <div>
             <h2 className="section-title" id="result-title">
-              Latest inspection
+              {t("Latest inspection")}
             </h2>
             <p className="section-note" role="status">
-              {result.mode} · {result.checklist.length} checks from the mock services
+              {result.mode} ·{" "}
+              {t("{count} checks from the mock services", { count: result.checklist.length })}
             </p>
           </div>
           <StatusBadge status={shownStatus} />
         </div>
         <dl style={resultGrid}>
           <div>
-            <dt className="detail-label">Inspection ID</dt>
+            <dt className="detail-label">{t("Inspection ID")}</dt>
             <dd className="detail-value identifier">{result.inspection_id}</dd>
           </div>
           <div>
-            <dt className="detail-label">Checks passing</dt>
+            <dt className="detail-label">{t("Checks passing")}</dt>
             <dd className="detail-value">
-              {passing} of {result.checklist.length}
+              {t("{passing} of {total}", { passing, total: result.checklist.length })}
             </dd>
           </div>
           <div>
-            <dt className="detail-label">Processing</dt>
+            <dt className="detail-label">{t("Processing")}</dt>
             <dd className="detail-value identifier">{result.processing_node}</dd>
           </div>
         </dl>
         <div className="card-section">
           <div className="chip-row">
-            <span className="meta-chip">{confirmed ? "Confirmed by a person" : "Staged for review"}</span>
-            <span className="meta-chip">{confirmed ? "Confirmed" : "Not confirmed"}</span>
-            <span className="meta-chip">{confirmed ? "In the confirmed export" : "Not exported"}</span>
+            <span className="meta-chip">
+              {t(confirmed ? "Confirmed by a person" : "Staged for review")}
+            </span>
+            <span className="meta-chip">{t(confirmed ? "Confirmed" : "Not confirmed")}</span>
+            <span className="meta-chip">
+              {t(confirmed ? "In the confirmed export" : "Not exported")}
+            </span>
           </div>
         </div>
       </div>
@@ -203,6 +212,7 @@ function ResultCard({ result, reviewStatus }: { result: InspectionResult | null;
 }
 
 export default function InspectionPage() {
+  const { t } = useLanguage();
   const [profiles, setProfiles] = useState<ProfileDefinition[]>([]);
   const [state, setState] = useState<LoadState>("loading");
   const [attempt, setAttempt] = useState(0);
@@ -260,11 +270,12 @@ export default function InspectionPage() {
     <AppShell active="inspection">
       <div className="section-stack">
         <header className="page-heading">
-          <p className="eyebrow">Inspection workspace</p>
-          <h1 className="page-title">Document inspection</h1>
+          <p className="eyebrow">{t("Inspection workspace")}</p>
+          <h1 className="page-title">{t("Document inspection")}</h1>
           <p className="page-lead">
-            Pick a sample profile, add a document as a PDF or PNG file or a camera shot, and send every field
-            to a person for review. This preview uses sample profiles and mock services only.
+            {t(
+              "Pick a sample profile, add a document as a PDF or PNG file or a camera shot, and send every field to a person for review. This preview uses sample profiles and mock services only.",
+            )}
           </p>
         </header>
 
@@ -273,13 +284,15 @@ export default function InspectionPage() {
             <div className="section-heading">
               <div>
                 <h2 className="section-title" id="intake-title">
-                  Document intake
+                  {t("Document intake")}
                 </h2>
                 <p className="section-note">
-                  Documents are reviewed one at a time; nothing is recorded until a person confirms it.
+                  {t("Documents are reviewed one at a time; nothing is recorded until a person confirms it.")}
                 </p>
               </div>
-              <span className="meta-chip">{result ? "Inspection staged" : "No document run"}</span>
+              <span className="meta-chip">
+                {t(result ? "Inspection staged" : "No document run")}
+              </span>
             </div>
 
             {state === "ready" && profiles.length > 0 ? (
@@ -295,19 +308,19 @@ export default function InspectionPage() {
 
             {state === "loading" ? (
               <p className="section-note" role="status">
-                Loading the sample profiles…
+                {t("Loading the sample profiles…")}
               </p>
             ) : null}
 
             {state === "ready" && profiles.length === 0 ? (
               <div className="state-panel">
-                <h3 className="state-title">No profiles available</h3>
+                <h3 className="state-title">{t("No profiles available")}</h3>
                 <p className="state-text">
-                  Add a sample profile to the backend profile folder, then retry.
+                  {t("Add a sample profile to the backend profile folder, then retry.")}
                 </p>
                 <div className="state-actions">
                   <button type="button" className="button-secondary" onClick={retry}>
-                    Retry
+                    {t("Retry")}
                   </button>
                 </div>
               </div>
@@ -331,23 +344,28 @@ export default function InspectionPage() {
           <div className="section-heading">
             <div>
               <h2 className="section-title" id="profiles-title">
-                Available profiles
+                {t("Available profiles")}
               </h2>
               <p className="section-note">
                 {state === "ready"
-                  ? `${profiles.length} sample ${profiles.length === 1 ? "profile" : "profiles"} loaded from the mock backend`
+                  ? t(
+                      profiles.length === 1
+                        ? "{count} sample profile loaded from the mock backend"
+                        : "{count} sample profiles loaded from the mock backend",
+                      { count: profiles.length },
+                    )
                   : state === "error"
-                    ? "Mock backend unavailable"
-                    : "Checking the mock backend"}
+                    ? t("Mock backend unavailable")
+                    : t("Checking the mock backend")}
               </p>
             </div>
-            <span className="meta-chip">Read-only preview</span>
+            <span className="meta-chip">{t("Read-only preview")}</span>
           </div>
 
           {state === "loading" ? (
             <>
               <span className="sr-only" role="status">
-                Loading profiles
+                {t("Loading profiles")}
               </span>
               <ProfileSkeletons />
             </>
@@ -358,14 +376,15 @@ export default function InspectionPage() {
               <span className="state-icon state-icon--danger" aria-hidden="true">
                 <AlertIcon />
               </span>
-              <h3 className="state-title">Profiles could not be loaded</h3>
+              <h3 className="state-title">{t("Profiles could not be loaded")}</h3>
               <p className="state-text">
-                The mock backend did not answer. Check that the FastAPI service is running on port
-                8098, then retry. Inspection stays available once the connection returns.
+                {t(
+                  "The mock backend did not answer. Check that the FastAPI service is running on port 8098, then retry. Inspection stays available once the connection returns.",
+                )}
               </p>
               <div className="state-actions">
                 <button type="button" className="button-secondary" onClick={retry}>
-                  Retry
+                  {t("Retry")}
                 </button>
               </div>
             </div>
@@ -383,11 +402,12 @@ export default function InspectionPage() {
         <section className="card" aria-labelledby="status-key-title">
           <div className="card-body">
             <h2 className="section-title" id="status-key-title">
-              Status key
+              {t("Status key")}
             </h2>
             <p className="section-note">
-              Every inspection status pairs a hue with an icon and a word. Source chips stay neutral
-              so they cannot be mistaken for a result.
+              {t(
+                "Every inspection status pairs a hue with an icon and a word. Source chips stay neutral so they cannot be mistaken for a result.",
+              )}
             </p>
             <div className="status-key">
               {statusKey.map((status) => (

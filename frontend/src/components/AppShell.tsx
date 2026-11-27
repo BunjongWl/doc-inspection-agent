@@ -5,6 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import { StatusBadge, type StatusKind } from "@/components/StatusBadge";
 import { fetchBackendHealth, fetchRuntimeInfo, type ConnectionState, type RuntimeInfo } from "@/lib/api";
+import { useLanguage } from "@/lib/i18n";
 
 type AppShellProps = {
   active: "inspection" | "profiles";
@@ -64,6 +65,7 @@ function ConnectionIcon({ state }: { state: ConnectionState }) {
 }
 
 export function AppShell({ active, children }: AppShellProps) {
+  const { locale, setLocale, t } = useLanguage();
   const [connection, setConnection] = useState<ConnectionState>("checking");
   const [runtime, setRuntime] = useState<RuntimeInfo | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -123,57 +125,82 @@ export function AppShell({ active, children }: AppShellProps) {
   return (
     <div className="shell">
       <a className="skip-link" href="#main">
-        Skip to content
+        {t("Skip to content")}
       </a>
       <header className="site-header">
         <div className="container header-inner">
-          <Link href="/" className="brand" aria-label="Doc Inspection home">
+          <Link href="/" className="brand" aria-label={t("Doc Inspection home")}>
             <span className="brand-mark" aria-hidden="true">
               DI
             </span>
             <span className="brand-copy">
               <span className="brand-name">Doc Inspection</span>
-              <span className="brand-note">Sample workspace</span>
+              <span className="brand-note">{t("Sample workspace")}</span>
             </span>
           </Link>
-          <nav className="site-nav" aria-label="Primary">
+          <nav className="site-nav" aria-label={t("Primary")}>
             <Link
               href="/"
               className="nav-link"
               aria-current={active === "inspection" ? "page" : undefined}
             >
-              Document inspection
+              {t("Document inspection")}
             </Link>
             <Link
               href="/profiles"
               className="nav-link"
               aria-current={active === "profiles" ? "page" : undefined}
             >
-              Profile Studio
+              {t("Profile Studio")}
             </Link>
           </nav>
           <div className="header-tools">
+            <div
+              className="lang-toggle"
+              role="group"
+              aria-label={t("Switch interface language")}
+              data-lang-toggle
+            >
+              <button
+                type="button"
+                className="lang-option"
+                aria-pressed={locale === "th"}
+                aria-label={t("Thai")}
+                onClick={() => setLocale("th")}
+              >
+                TH
+              </button>
+              <button
+                type="button"
+                className="lang-option"
+                aria-pressed={locale === "en"}
+                aria-label={t("English")}
+                onClick={() => setLocale("en")}
+              >
+                EN
+              </button>
+            </div>
             <StatusBadge status={runtimeStatus} />
             {runtime?.provider_mode === "live" && runtime.topology ? (
-              <span className="meta-chip" data-topology-chip title="AI runtime topology">
-                {topologyLabels[runtime.topology] ?? "Unconfigured"}
+              <span className="meta-chip" data-topology-chip title={t("AI runtime topology")}>
+                {t(topologyLabels[runtime.topology] ?? "Unconfigured")}
               </span>
             ) : null}
             <span
               className={`connection connection--${connection}`}
               role="status"
               aria-live="polite"
-              title={`Backend health: ${connection}`}
+              title={t("Backend health: {state}", { state: t(connectionLabels[connection]) })}
             >
               <ConnectionIcon state={connection} />
               <span>
-                <span className="sr-only">Backend </span>
-                {connectionLabels[connection]}
+                <span className="sr-only">{t("Backend")} </span>
+                {t(connectionLabels[connection])}
               </span>
             </span>
             {connection === "offline" ? (
               <button type="button" className="button-secondary button-small" onClick={retry}>
-                Retry
+                {t("Retry")}
               </button>
             ) : null}
           </div>
@@ -184,8 +211,10 @@ export function AppShell({ active, children }: AppShellProps) {
       </main>
       <footer className="footer">
         <div className="container footer-inner">
-          <p className="footer-text">Sample data and mock services only. No real documents or credentials.</p>
-          <p className="footer-text">Public demo build</p>
+          <p className="footer-text">
+            {t("Sample data and mock services only. No real documents or credentials.")}
+          </p>
+          <p className="footer-text">{t("Public demo build")}</p>
         </div>
       </footer>
     </div>

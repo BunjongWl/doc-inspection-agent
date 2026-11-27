@@ -3,6 +3,7 @@
 import { useEffect, useState, type CSSProperties } from "react";
 
 import { fetchConfirmedCsv, fetchConfirmedJson, type ConfirmedCsv, type ConfirmedJsonFeed } from "@/lib/api";
+import { useLanguage, type Translate } from "@/lib/i18n";
 import { tokens } from "@/styles/tokens";
 
 type CsvExportPanelProps = {
@@ -297,23 +298,24 @@ function DownloadIcon() {
   );
 }
 
-function downloadHelp(state: LoadState, refreshing: boolean, rows: number) {
+function downloadHelp(state: LoadState, refreshing: boolean, rows: number, t: Translate) {
   if (state === "loading") {
-    return "Reading the confirmed records from the mock backend.";
+    return t("Reading the confirmed records from the mock backend.");
   }
   if (state === "error") {
-    return "No download is offered until the export answers again.";
+    return t("No download is offered until the export answers again.");
   }
   if (refreshing) {
-    return "Refreshing the confirmed rows from the mock backend.";
+    return t("Refreshing the confirmed rows from the mock backend.");
   }
   if (rows === 0) {
-    return "The download unlocks after the first record is confirmed.";
+    return t("The download unlocks after the first record is confirmed.");
   }
-  return "Downloads the exact data served by the confirmed CSV and JSON endpoints.";
+  return t("Downloads the exact data served by the confirmed CSV and JSON endpoints.");
 }
 
 export function CsvExportPanel({ refreshKey = 0 }: CsvExportPanelProps) {
+  const { t } = useLanguage();
   const [data, setData] = useState<ConfirmedCsv | null>(null);
   const [jsonData, setJsonData] = useState<ConfirmedJsonFeed | null>(null);
   const [state, setState] = useState<LoadState>("loading");
@@ -346,7 +348,7 @@ export function CsvExportPanel({ refreshKey = 0 }: CsvExportPanelProps) {
         setError(
           reason instanceof Error && reason.message.trim().length > 0
             ? reason.message
-            : "The confirmed export did not answer. Check the mock backend and try again.",
+            : t("The confirmed export did not answer. Check the mock backend and try again."),
         );
         setState("error");
         setRefreshing(false);
@@ -400,16 +402,20 @@ export function CsvExportPanel({ refreshKey = 0 }: CsvExportPanelProps) {
           <div className="section-heading">
             <div style={{ minWidth: 0 }}>
               <h2 className="section-title" id="csv-export-title">
-                Confirmed-only CSV export
+                {t("Confirmed-only CSV export")}
               </h2>
-              <p className="section-note">Preview the file the backend serves, then download that same text.</p>
+              <p className="section-note">
+                {t("Preview the file the backend serves, then download that same text.")}
+              </p>
             </div>
             <span className="meta-chip">
               {isReady
-                ? `${rows.length} confirmed ${rows.length === 1 ? "row" : "rows"}`
+                ? rows.length === 1
+                  ? t("{count} confirmed row", { count: 1 })
+                  : t("{count} confirmed rows", { count: rows.length })
                 : state === "error"
-                  ? "Export unavailable"
-                  : "Waiting for the export"}
+                  ? t("Export unavailable")
+                  : t("Waiting for the export")}
             </span>
           </div>
 
@@ -418,10 +424,11 @@ export function CsvExportPanel({ refreshKey = 0 }: CsvExportPanelProps) {
               <ShieldCheckIcon />
             </span>
             <div style={{ minWidth: 0 }}>
-              <p style={styles.noticeTitle}>Human in the loop</p>
+              <p style={styles.noticeTitle}>{t("Human in the loop")}</p>
               <p style={styles.noticeText}>
-                Only CONFIRMED records appear in this CSV export. A staged record that still needs review is never
-                written into the file: a person must confirm it in the review step above first.
+                {t(
+                  "Only CONFIRMED records appear in this CSV export. A staged record that still needs review is never written into the file: a person must confirm it in the review step above first.",
+                )}
               </p>
             </div>
           </div>
@@ -436,7 +443,7 @@ export function CsvExportPanel({ refreshKey = 0 }: CsvExportPanelProps) {
               style={canDownload ? undefined : styles.buttonDisabled}
             >
               <DownloadIcon />
-              Download confirmed.csv
+              {t("Download confirmed.csv")}
             </button>
             <button
               type="button"
@@ -447,7 +454,7 @@ export function CsvExportPanel({ refreshKey = 0 }: CsvExportPanelProps) {
               style={canDownloadJson ? undefined : styles.buttonDisabled}
             >
               <DownloadIcon />
-              Download confirmed.json
+              {t("Download confirmed.json")}
             </button>
             {state === "error" ? null : (
               <button
@@ -457,11 +464,11 @@ export function CsvExportPanel({ refreshKey = 0 }: CsvExportPanelProps) {
                 onClick={() => setAttempt((value) => value + 1)}
                 style={state === "loading" ? styles.buttonDisabled : undefined}
               >
-                Refresh export
+                {t("Refresh export")}
               </button>
             )}
             <p style={styles.caption} id="csv-download-help" role="status" aria-live="polite">
-              {downloadHelp(state, refreshing, rows.length)}
+              {downloadHelp(state, refreshing, rows.length, t)}
             </p>
           </div>
 
@@ -478,11 +485,11 @@ export function CsvExportPanel({ refreshKey = 0 }: CsvExportPanelProps) {
               <span style={styles.stateIconDanger} aria-hidden="true">
                 <AlertIcon />
               </span>
-              <h3 style={styles.stateTitle}>The confirmed export could not be read</h3>
-              <p style={styles.stateText}>{error ?? "The mock backend did not answer."}</p>
+              <h3 style={styles.stateTitle}>{t("The confirmed export could not be read")}</h3>
+              <p style={styles.stateText}>{error ?? t("The mock backend did not answer.")}</p>
               <div style={styles.stateActions}>
                 <button type="button" className="button-secondary" onClick={() => setAttempt((value) => value + 1)}>
-                  Retry export
+                  {t("Retry export")}
                 </button>
               </div>
             </div>
@@ -493,12 +500,16 @@ export function CsvExportPanel({ refreshKey = 0 }: CsvExportPanelProps) {
               <span style={styles.stateIcon} aria-hidden="true">
                 <TableIcon />
               </span>
-              <h3 style={styles.stateTitle}>No confirmed records yet</h3>
+              <h3 style={styles.stateTitle}>{t("No confirmed records yet")}</h3>
               <p style={styles.stateText}>
                 {columns.length > 0
-                  ? `The file holds only its header row (${columns.join(", ")}). `
-                  : "The file holds no rows yet. "}
-                Staged inspections stay out of this export until a person confirms one in the review step above.
+                  ? t("The file holds only its header row ({columns}). ", {
+                      columns: columns.join(", "),
+                    })
+                  : t("The file holds no rows yet. ")}
+                {t(
+                  "Staged inspections stay out of this export until a person confirms one in the review step above.",
+                )}
               </p>
             </div>
           ) : null}
@@ -506,12 +517,25 @@ export function CsvExportPanel({ refreshKey = 0 }: CsvExportPanelProps) {
           {isReady && rows.length > 0 ? (
             <div data-csv-state="populated">
               <p style={styles.summary}>
-                {rows.length} {rows.length === 1 ? "row" : "rows"} · {columns.length} columns · the preview scrolls
-                inside its own frame and keeps the header in view.
+                {t(
+                  "{rows} {rowLabel} · {cols} columns · the preview scrolls inside its own frame and keeps the header in view.",
+                  {
+                    rows: rows.length,
+                    rowLabel: t(rows.length === 1 ? "row" : "rows"),
+                    cols: columns.length,
+                  },
+                )}
               </p>
-              <div style={styles.tableFrame} role="region" aria-label="Confirmed CSV preview" tabIndex={0}>
+              <div
+                style={styles.tableFrame}
+                role="region"
+                aria-label={t("Confirmed CSV preview")}
+                tabIndex={0}
+              >
                 <table style={styles.table}>
-                  <caption className="sr-only">Confirmed records exactly as they appear in confirmed.csv</caption>
+                  <caption className="sr-only">
+                    {t("Confirmed records exactly as they appear in confirmed.csv")}
+                  </caption>
                   <thead>
                     <tr>
                       {columns.map((column) => (
@@ -545,7 +569,9 @@ export function CsvExportPanel({ refreshKey = 0 }: CsvExportPanelProps) {
               </div>
               {jsonData ? (
                 <details style={styles.jsonDetails}>
-                  <summary style={styles.jsonSummary}>Preview confirmed.json API payload</summary>
+                  <summary style={styles.jsonSummary}>
+                    {t("Preview confirmed.json API payload")}
+                  </summary>
                   <pre style={styles.jsonFrame} data-json-preview="confirmed">{jsonData.raw}</pre>
                 </details>
               ) : null}

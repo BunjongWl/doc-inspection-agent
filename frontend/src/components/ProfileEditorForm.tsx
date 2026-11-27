@@ -11,6 +11,7 @@ import {
   type ProfileDefinition,
   type ProfileRule,
 } from "@/lib/api";
+import { localizeDefaultText, useLanguage, type Translate } from "@/lib/i18n";
 import { tokens } from "@/styles/tokens";
 
 type ProfileEditorFormProps = {
@@ -374,74 +375,90 @@ function duplicateValue(values: string[]): string | null {
   return null;
 }
 
-function validateProfile(draft: ProfileDefinition): Record<string, string> {
+function validateProfile(draft: ProfileDefinition, t: Translate): Record<string, string> {
   const errors: Record<string, string> = {};
 
   if (!draft.name) {
-    errors.name = "Enter a profile name. It is the title a reviewer sees.";
+    errors.name = t("Enter a profile name. It is the title a reviewer sees.");
   }
   if (!draft.department) {
-    errors.department = "Enter the department this profile serves.";
+    errors.department = t("Enter the department this profile serves.");
   }
   if (!draft.action_label) {
-    errors.action_label = "Enter the action label a reviewer clicks, such as Review material request.";
+    errors.action_label = t("Enter the action label a reviewer clicks, such as Review material request.");
   }
 
   if (draft.input_types.length === 0) {
-    errors.input_types = "Keep at least one input type. The intake page needs to know what a document provides.";
+    errors.input_types = t(
+      "Keep at least one input type. The intake page needs to know what a document provides.",
+    );
   } else if (draft.input_types.some((value) => !value)) {
-    errors.input_types = "Every input type needs a name. Type a name or remove the blank row.";
+    errors.input_types = t("Every input type needs a name. Type a name or remove the blank row.");
   } else {
     const repeated = duplicateValue(draft.input_types);
     if (repeated) {
-      errors.input_types = `Duplicate input type: ${repeated}. Each input type is listed once.`;
+      errors.input_types = t("Duplicate input type: {value}. Each input type is listed once.", {
+        value: repeated,
+      });
     }
   }
 
   if (draft.fields.length === 0) {
-    errors.fields = "Keep at least one field. A profile with no fields cannot inspect a document.";
+    errors.fields = t("Keep at least one field. A profile with no fields cannot inspect a document.");
   } else if (draft.fields.some((value) => !value)) {
-    errors.fields = "Every field needs a name. Type a name or remove the blank row.";
+    errors.fields = t("Every field needs a name. Type a name or remove the blank row.");
   } else {
     const repeated = duplicateValue(draft.fields);
     if (repeated) {
-      errors.fields = `Duplicate field name: ${repeated}. Each field is checked once, so rename or remove the repeat.`;
+      errors.fields = t(
+        "Duplicate field name: {value}. Each field is checked once, so rename or remove the repeat.",
+        { value: repeated },
+      );
     }
   }
 
   if (draft.warning_conditions.some((value) => !value)) {
-    errors.warning_conditions = "Every warning condition needs a name. Type a name or remove the blank row.";
+    errors.warning_conditions = t(
+      "Every warning condition needs a name. Type a name or remove the blank row.",
+    );
   }
 
   if (draft.lookup_api.some((value) => !value)) {
-    errors.lookup_api = "Every lookup endpoint needs a value. Type an endpoint or remove the blank row.";
+    errors.lookup_api = t("Every lookup endpoint needs a value. Type an endpoint or remove the blank row.");
   } else {
     const repeated = duplicateValue(draft.lookup_api);
     if (repeated) {
-      errors.lookup_api = `Duplicate lookup endpoint: ${repeated}. Each endpoint is listed once.`;
+      errors.lookup_api = t("Duplicate lookup endpoint: {value}. Each endpoint is listed once.", {
+        value: repeated,
+      });
     }
   }
 
   draft.rules.forEach((rule, index) => {
     if (!rule.rule_name) {
-      errors[`rule.${index}.rule_name`] = "Enter a rule name. The checklist uses it as the label.";
+      errors[`rule.${index}.rule_name`] = t("Enter a rule name. The checklist uses it as the label.");
     }
     const required = requiredFieldsOf(rule);
     if (!required) {
       return;
     }
     if (required.some((value) => !value)) {
-      errors[`rule.${index}.required_fields`] = "Every required field needs a name. Type a name or remove the blank row.";
+      errors[`rule.${index}.required_fields`] = t(
+        "Every required field needs a name. Type a name or remove the blank row.",
+      );
       return;
     }
     const repeated = duplicateValue(required);
     if (repeated) {
-      errors[`rule.${index}.required_fields`] = `Duplicate required field: ${repeated}. Each field is required once.`;
+      errors[`rule.${index}.required_fields`] = t(
+        "Duplicate required field: {value}. Each field is required once.",
+        { value: repeated },
+      );
     }
   });
 
   if (draft.rules.length > 0 && draft.rules.every((rule) => rule.enabled === false)) {
-    errors.rules = "Keep at least one rule enabled. The inspection needs an active check to run.";
+    errors.rules = t("Keep at least one rule enabled. The inspection needs an active check to run.");
   }
 
   return errors;
@@ -472,6 +489,7 @@ function ListEditor({
   onAdd: () => void;
   onRemove: (index: number) => void;
 }) {
+  const { t } = useLanguage();
   return (
     <div style={fieldStackStyle}>
       {showLabel ? <p style={labelStyle}>{label}</p> : null}
@@ -496,10 +514,10 @@ function ListEditor({
               type="button"
               className="button-secondary button-small"
               onClick={() => onRemove(index)}
-              aria-label={`Remove ${label.toLowerCase()} ${index + 1}`}
+              aria-label={t("Remove {label} {number}", { label, number: index + 1 })}
               disabled={disabled}
             >
-              Remove
+              {t("Remove")}
             </button>
           </div>
         ))}
@@ -525,6 +543,7 @@ function ListEditor({
 }
 
 export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorFormProps) {
+  const { locale, t } = useLanguage();
   const [selectedId, setSelectedId] = useState(initialProfileId ?? profiles[0]?.profile_id ?? "");
   const [draft, setDraft] = useState<ProfileDefinition | null>(null);
   const [saved, setSaved] = useState<ProfileDefinition | null>(null);
@@ -559,7 +578,7 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
           setServerError(
             error instanceof ApiError
               ? error.message
-              : "This profile could not be loaded. Check the mock backend and retry.",
+              : t("This profile could not be loaded. Check the mock backend and retry."),
           );
         }
       });
@@ -727,7 +746,7 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
       return;
     }
     const normalized = normalizeProfile(draft);
-    const errors = validateProfile(normalized);
+    const errors = validateProfile(normalized, t);
     setFieldErrors(errors);
     setServerError("");
     if (Object.keys(errors).length > 0) {
@@ -749,7 +768,7 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
       setServerError(
         error instanceof ApiError
           ? error.message
-          : "This profile could not be saved. Check the mock backend and try again.",
+          : t("This profile could not be saved. Check the mock backend and try again."),
       );
     }
   };
@@ -759,10 +778,10 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
       <section className="card" aria-labelledby="profile-editor-title">
         <div className="card-body">
           <h2 className="section-title" id="profile-editor-title">
-            Profile editor
+            {t("Profile editor")}
           </h2>
           <p className="section-note">
-            No sample profiles were loaded, so there is nothing to edit yet.
+            {t("No sample profiles were loaded, so there is nothing to edit yet.")}
           </p>
         </div>
       </section>
@@ -784,17 +803,18 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
           <div className="section-heading">
             <div>
               <h2 className="section-title" id="profile-select-title">
-                Choose a profile
+                {t("Choose a profile")}
               </h2>
               <p className="section-note">
-                Pick one of the three sample profiles to edit. Its saved version loads before any
-                change is made.
+                {t("Pick one of the three sample profiles to edit. Its saved version loads before any change is made.")}
               </p>
             </div>
-            <span className="meta-chip">{profiles.length} sample profiles</span>
+            <span className="meta-chip">
+              {t("{count} sample profiles", { count: profiles.length })}
+            </span>
           </div>
           <fieldset style={{ margin: 0, padding: 0, border: 0, minWidth: 0 }} disabled={saveState === "saving"}>
-            <legend className="sr-only">Inspection profile</legend>
+            <legend className="sr-only">{t("Inspection profile")}</legend>
             <div style={selectorGridStyle}>
               {profiles.map((profile) => {
                 const selected = profile.profile_id === selectedId;
@@ -818,15 +838,15 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                           overflowWrap: "anywhere",
                         }}
                       >
-                        {profile.name}
+                        {localizeDefaultText(profile.name, locale)}
                       </span>
-                      <span style={helpStyle}>{profile.department}</span>
+                      <span style={helpStyle}>{localizeDefaultText(profile.department, locale)}</span>
                       <span className="chip-row" style={{ marginTop: tokens.space.x1 }}>
                         <span className="meta-chip">{profile.mode}</span>
                         {selected ? (
                           <span className="badge badge--neutral">
                             <CheckIcon />
-                            Selected
+                            {t("Selected")}
                           </span>
                         ) : null}
                       </span>
@@ -841,11 +861,16 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
             <div style={confirmStyle} role="group" aria-labelledby="switch-confirm-title">
               <div style={fieldStackStyle}>
                 <p id="switch-confirm-title" style={groupTitleStyle}>
-                  Discard unsaved changes?
+                  {t("Discard unsaved changes?")}
                 </p>
                 <p style={helpStyle}>
-                  Your edits to {currentProfile.name} are not saved. Switching to{" "}
-                  {pendingSwitch.name} reloads its saved version and discards them.
+                  {t(
+                    "Your edits to {current} are not saved. Switching to {target} reloads its saved version and discards them.",
+                    {
+                      current: localizeDefaultText(currentProfile.name, locale),
+                      target: localizeDefaultText(pendingSwitch.name, locale),
+                    },
+                  )}
                 </p>
               </div>
               <div className="action-row">
@@ -854,10 +879,10 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                   className="button-secondary button-small"
                   onClick={() => setPendingSwitch(null)}
                 >
-                  Keep editing
+                  {t("Keep editing")}
                 </button>
                 <button type="button" className="button-primary button-small" onClick={confirmSwitch}>
-                  Discard and switch
+                  {t("Discard and switch")}
                 </button>
               </div>
             </div>
@@ -870,28 +895,28 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
           <div className="section-heading">
             <div>
               <h2 className="section-title" id="profile-editor-title">
-                Edit profile
+                {t("Edit profile")}
               </h2>
               <p className="section-note">
-                Saving checks the profile with the mock backend before it replaces the stored file.
+                {t("Saving checks the profile with the mock backend before it replaces the stored file.")}
               </p>
             </div>
             {saveState === "saved" ? (
               <span className="badge badge--success" role="status">
                 <CheckIcon />
-                Profile saved
+                {t("Profile saved")}
               </span>
             ) : dirty ? (
-              <span className="meta-chip">Unsaved changes</span>
+              <span className="meta-chip">{t("Unsaved changes")}</span>
             ) : (
-              <span className="meta-chip">No changes yet</span>
+              <span className="meta-chip">{t("No changes yet")}</span>
             )}
           </div>
 
           {loadState === "loading" ? (
             <div style={{ marginTop: tokens.space.x4 }}>
               <span className="sr-only" role="status">
-                Loading the profile
+                {t("Loading the profile")}
               </span>
               <div className="skeleton-stack" aria-hidden="true">
                 <div className="skeleton skeleton-title" />
@@ -907,7 +932,7 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
               <span className="state-icon state-icon--danger" aria-hidden="true">
                 <AlertIcon style={{ width: tokens.size.iconMedium, height: tokens.size.iconMedium }} />
               </span>
-              <h3 className="state-title">This profile could not be loaded</h3>
+              <h3 className="state-title">{t("This profile could not be loaded")}</h3>
               <p className="state-text">{serverError}</p>
               <div className="state-actions">
                 <button
@@ -915,7 +940,7 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                   className="button-secondary"
                   onClick={() => setLoadAttempt((value) => value + 1)}
                 >
-                  Retry
+                  {t("Retry")}
                 </button>
               </div>
             </div>
@@ -933,7 +958,7 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
               <div style={identityStyle}>
                 <span className="meta-chip identifier">{draft.profile_id}</span>
                 <span className="meta-chip">{draft.mode}</span>
-                <span className="meta-chip">Mode and ID stay locked</span>
+                <span className="meta-chip">{t("Mode and ID stay locked")}</span>
               </div>
 
               {Object.keys(fieldErrors).length > 0 ? (
@@ -941,8 +966,13 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                   <AlertIcon style={bannerIconStyle} />
                   <p style={bannerTextStyle}>
                     {Object.keys(fieldErrors).length === 1
-                      ? "One field needs attention before this profile can be saved. Fix the highlighted field below."
-                      : `${Object.keys(fieldErrors).length} fields need attention before this profile can be saved. Fix the highlighted fields below.`}
+                      ? t(
+                          "One field needs attention before this profile can be saved. Fix the highlighted field below.",
+                        )
+                      : t(
+                          "{count} fields need attention before this profile can be saved. Fix the highlighted fields below.",
+                          { count: Object.keys(fieldErrors).length },
+                        )}
                   </p>
                 </div>
               ) : null}
@@ -957,7 +987,7 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
               <div style={metadataGridStyle}>
                 <div style={fieldStackStyle}>
                   <label style={labelStyle} htmlFor="profile-name">
-                    Profile name
+                    {t("Profile name")}
                   </label>
                   <input
                     id="profile-name"
@@ -979,7 +1009,7 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
 
                 <div style={fieldStackStyle}>
                   <label style={labelStyle} htmlFor="profile-department">
-                    Department
+                    {t("Department")}
                   </label>
                   <input
                     id="profile-department"
@@ -1001,7 +1031,7 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
 
                 <div style={fieldStackStyle}>
                   <label style={labelStyle} htmlFor="profile-action-label">
-                    Action label
+                    {t("Action label")}
                   </label>
                   <input
                     id="profile-action-label"
@@ -1024,16 +1054,16 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
 
               <div className="card-section" style={groupStackStyle}>
                 <div>
-                  <h3 style={groupTitleStyle}>Input types</h3>
+                  <h3 style={groupTitleStyle}>{t("Input types")}</h3>
                   <p style={helpStyle}>
-                    What each document provides to this inspection, in the form name:type.
+                    {t("What each document provides to this inspection, in the form name:type.")}
                   </p>
                 </div>
                 <ListEditor
                   idPrefix="profile-input-type"
-                  addLabel="Add input type"
-                  label="Input types"
-                  help="At least one input type is required."
+                  addLabel={t("Add input type")}
+                  label={t("Input types")}
+                  help={t("At least one input type is required.")}
                   values={draft.input_types}
                   error={fieldErrors.input_types}
                   disabled={saveState === "saving"}
@@ -1046,16 +1076,16 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
 
               <div className="card-section" style={groupStackStyle}>
                 <div>
-                  <h3 style={groupTitleStyle}>Fields</h3>
+                  <h3 style={groupTitleStyle}>{t("Fields")}</h3>
                   <p style={helpStyle}>
-                    The values this profile extracts or compares. Each name appears once.
+                    {t("The values this profile extracts or compares. Each name appears once.")}
                   </p>
                 </div>
                 <ListEditor
                   idPrefix="profile-field"
-                  addLabel="Add field"
-                  label="Fields"
-                  help="At least one field is required, and no two fields may share a name."
+                  addLabel={t("Add field")}
+                  label={t("Fields")}
+                  help={t("At least one field is required, and no two fields may share a name.")}
                   values={draft.fields}
                   error={fieldErrors.fields}
                   disabled={saveState === "saving"}
@@ -1069,14 +1099,18 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
               <div className="card-section" style={groupStackStyle}>
                 <div style={rulesHeaderStyle}>
                   <div>
-                    <h3 style={groupTitleStyle}>Rules</h3>
+                    <h3 style={groupTitleStyle}>{t("Rules")}</h3>
                     <p style={helpStyle}>
-                      Each rule is one check in the reviewer checklist. Required-field lists name the
-                      fields a document must contain.
+                      {t(
+                        "Each rule is one check in the reviewer checklist. Required-field lists name the fields a document must contain.",
+                      )}
                     </p>
                   </div>
                   <span className="meta-chip">
-                    {enabledRuleCount} of {draft.rules.length} checks enabled
+                    {t("{enabled} of {total} checks enabled", {
+                      enabled: enabledRuleCount,
+                      total: draft.rules.length,
+                    })}
                   </span>
                 </div>
                 {fieldErrors.rules ? (
@@ -1086,7 +1120,9 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                   </p>
                 ) : null}
                 {draft.rules.length === 0 ? (
-                  <p className="caption">No rules yet. Add one if this profile needs a check.</p>
+                  <p className="caption">
+                    {t("No rules yet. Add one if this profile needs a check.")}
+                  </p>
                 ) : null}
                 <div style={groupStackStyle}>
                   {draft.rules.map((rule, ruleIndex) => {
@@ -1102,20 +1138,24 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                               type="checkbox"
                               checked={enabled}
                               onChange={(event) => updateRuleEnabled(ruleIndex, event.target.checked)}
-                              aria-label={`Focus check enabled: ${rule.rule_name || `rule ${ruleIndex + 1}`}`}
+                              aria-label={t("Focus check enabled: {name}", {
+                                name: rule.rule_name || t("Rule {number} name", { number: ruleIndex + 1 }),
+                              })}
                               aria-invalid={fieldErrors.rules ? true : undefined}
                               aria-describedby={fieldErrors.rules ? "profile-rules-error" : undefined}
                               disabled={saveState === "saving"}
                               style={checkboxStyle}
                             />
-                            <span>Focus check enabled</span>
+                            <span>{t("Focus check enabled")}</span>
                           </label>
-                          <span className="badge badge--neutral">{enabled ? "Enabled" : "Skipped"}</span>
+                          <span className="badge badge--neutral">
+                            {t(enabled ? "Enabled" : "Skipped")}
+                          </span>
                         </div>
                         <div style={rowStyle}>
                           <div style={{ ...fieldStackStyle, ...growStyle }}>
                             <label style={labelStyle} htmlFor={`profile-rule-${ruleIndex}-name`}>
-                              Rule {ruleIndex + 1} name
+                              {t("Rule {number} name", { number: ruleIndex + 1 })}
                             </label>
                             <input
                               id={`profile-rule-${ruleIndex}-name`}
@@ -1146,19 +1186,19 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                             type="button"
                             className="button-secondary button-small"
                             onClick={() => removeRule(ruleIndex)}
-                            aria-label={`Remove rule ${ruleIndex + 1}`}
+                            aria-label={t("Remove rule {number}", { number: ruleIndex + 1 })}
                             disabled={saveState === "saving"}
                           >
-                            Remove rule
+                            {t("Remove rule")}
                           </button>
                         </div>
 
                         {required ? (
                           <ListEditor
                             idPrefix={`profile-rule-${ruleIndex}-required`}
-                            addLabel="Add required field"
-                            label="Required fields"
-                            help="A document missing any of these fields is checked as incomplete."
+                            addLabel={t("Add required field")}
+                            label={t("Required fields")}
+                            help={t("A document missing any of these fields is checked as incomplete.")}
                             values={required}
                             error={fieldErrors[`rule.${ruleIndex}.required_fields`]}
                             disabled={saveState === "saving"}
@@ -1170,7 +1210,11 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                           />
                         ) : null}
 
-                        {settings ? <p className="caption">Read-only rule settings: {settings}</p> : null}
+                        {settings ? (
+                          <p className="caption">
+                            {t("Read-only rule settings: {settings}", { settings })}
+                          </p>
+                        ) : null}
                       </div>
                     );
                   })}
@@ -1182,23 +1226,23 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                     onClick={addRule}
                     disabled={saveState === "saving"}
                   >
-                    Add rule
+                    {t("Add rule")}
                   </button>
                 </div>
               </div>
 
               <div className="card-section" style={groupStackStyle}>
                 <div>
-                  <h3 style={groupTitleStyle}>Warning conditions</h3>
+                  <h3 style={groupTitleStyle}>{t("Warning conditions")}</h3>
                   <p style={helpStyle}>
-                    Situations the reviewer should see as a warning rather than a clean result.
+                    {t("Situations the reviewer should see as a warning rather than a clean result.")}
                   </p>
                 </div>
                 <ListEditor
                   idPrefix="profile-warning"
-                  addLabel="Add warning condition"
-                  label="Warning conditions"
-                  help="Each condition is one warning name, such as signature_unclear."
+                  addLabel={t("Add warning condition")}
+                  label={t("Warning conditions")}
+                  help={t("Each condition is one warning name, such as signature_unclear.")}
                   values={draft.warning_conditions}
                   error={fieldErrors.warning_conditions}
                   disabled={saveState === "saving"}
@@ -1211,17 +1255,20 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
 
               <div className="card-section" style={groupStackStyle}>
                 <div>
-                  <h3 style={groupTitleStyle}>Integration endpoints</h3>
+                  <h3 style={groupTitleStyle}>{t("Integration endpoints")}</h3>
                   <p style={helpStyle}>
-                    Optional service paths this workflow can call, shared with the downstream system that pulls
-                    confirmed records.
+                    {t(
+                      "Optional service paths this workflow can call, shared with the downstream system that pulls confirmed records.",
+                    )}
                   </p>
                 </div>
                 <ListEditor
                   idPrefix="profile-lookup-api"
-                  addLabel="Add lookup endpoint"
-                  label="Lookup API endpoints"
-                  help="0 or more templates, such as /api/mock-etl/purchase-orders/{purchase_order_number}."
+                  addLabel={t("Add lookup endpoint")}
+                  label={t("Lookup API endpoints")}
+                  help={t(
+                    "0 or more templates, such as /api/mock-etl/purchase-orders/{purchase_order_number}.",
+                  )}
                   values={draft.lookup_api}
                   error={fieldErrors.lookup_api}
                   disabled={saveState === "saving"}
@@ -1231,11 +1278,12 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                 />
                 <div style={fieldStackStyle}>
                   <label style={labelStyle} htmlFor="profile-export-endpoint">
-                    Confirmed export endpoint
+                    {t("Confirmed export endpoint")}
                   </label>
                   <p style={helpStyle}>
-                    Optional. The downstream system pulls confirmed records from GET /api/exports/confirmed.json;
-                    leave this blank when the workflow stands alone.
+                    {t(
+                      "Optional. The downstream system pulls confirmed records from GET /api/exports/confirmed.json; leave this blank when the workflow stands alone.",
+                    )}
                   </p>
                   <input
                     id="profile-export-endpoint"
@@ -1249,13 +1297,13 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
               </div>
 
               <details style={detailsStyle}>
-                <summary style={summaryStyle}>Read-only schema preview</summary>
+                <summary style={summaryStyle}>{t("Read-only schema preview")}</summary>
                 <pre style={preStyle}>{JSON.stringify(draft, null, 2)}</pre>
               </details>
 
               <div className="action-row">
                 <button type="submit" className="button-primary" disabled={saveState === "saving"}>
-                  {saveState === "saving" ? "Saving profile" : "Save profile"}
+                  {saveState === "saving" ? t("Saving profile") : t("Save profile")}
                 </button>
                 <button
                   type="button"
@@ -1263,14 +1311,14 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                   onClick={revert}
                   disabled={saveState === "saving" || !dirty}
                 >
-                  Revert to saved
+                  {t("Revert to saved")}
                 </button>
                 <p className="caption">
                   {saveState === "saved"
-                    ? "The stored profile now matches this form."
+                    ? t("The stored profile now matches this form.")
                     : dirty
-                      ? "Unsaved changes stay here until you save or revert."
-                      : "This form matches the stored profile."}
+                      ? t("Unsaved changes stay here until you save or revert.")
+                      : t("This form matches the stored profile.")}
                 </p>
               </div>
             </form>

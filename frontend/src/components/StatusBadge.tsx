@@ -1,3 +1,7 @@
+"use client";
+
+import { useLanguage } from "@/lib/i18n";
+
 export type StatusKind =
   | "PASS"
   | "FAIL"
@@ -92,11 +96,12 @@ function StatusIcon({ name }: { name: Presentation["icon"] }) {
 }
 
 export function StatusBadge({ status }: { status: StatusKind }) {
+  const { t } = useLanguage();
   const presentation = presentations[status];
   return (
     <span className={`badge badge--${presentation.tone}`}>
       <StatusIcon name={presentation.icon} />
-      {presentation.label}
+      {t(presentation.label)}
     </span>
   );
 }

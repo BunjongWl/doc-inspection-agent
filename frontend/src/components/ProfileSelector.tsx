@@ -3,6 +3,7 @@
 import type { CSSProperties } from "react";
 
 import type { ProfileDefinition } from "@/lib/api";
+import { localizeDefaultText, useLanguage } from "@/lib/i18n";
 import { tokens } from "@/styles/tokens";
 
 type ProfileSelectorProps = {
@@ -118,12 +119,14 @@ function CheckIcon() {
 }
 
 export function ProfileSelector({ profiles, selectedId, disabled, onChange }: ProfileSelectorProps) {
+  const { locale, t } = useLanguage();
   return (
     <fieldset style={groupStyle} disabled={disabled}>
-      <legend style={legendStyle}>Inspection profile</legend>
+      <legend style={legendStyle}>{t("Inspection profile")}</legend>
       <p style={hintStyle}>
-        Choosing a profile switches the inputs below to the documents it compares and the checks it
-        runs. All profiles use sample data only.
+        {t(
+          "Choosing a profile switches the inputs below to the documents it compares and the checks it runs. All profiles use sample data only.",
+        )}
       </p>
       <div style={gridStyle}>
         {profiles.map((profile) => {
@@ -139,15 +142,15 @@ export function ProfileSelector({ profiles, selectedId, disabled, onChange }: Pr
                   onChange={() => onChange(profile.profile_id)}
                   style={radioStyle}
                 />
-                <span style={nameStyle}>{profile.name}</span>
+                <span style={nameStyle}>{localizeDefaultText(profile.name, locale)}</span>
               </span>
-              <span style={departmentStyle}>{profile.department}</span>
+              <span style={departmentStyle}>{localizeDefaultText(profile.department, locale)}</span>
               <span style={metaRowStyle}>
                 <span className="meta-chip">{profile.mode}</span>
                 {selected ? (
                   <span className="badge badge--neutral">
                     <CheckIcon />
-                    Selected
+                    {t("Selected")}
                   </span>
                 ) : null}
               </span>

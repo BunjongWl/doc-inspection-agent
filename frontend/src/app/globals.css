@@ -522,6 +522,39 @@ button {
   color: var(--color-neutral-strong);
 }
 
+.lang-toggle {
+  display: inline-flex;
+  align-items: stretch;
+  overflow: hidden;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+}
+
+.lang-option {
+  display: inline-flex;
+  min-height: var(--control-height-compact);
+  align-items: center;
+  justify-content: center;
+  padding-inline: var(--space-2);
+  border: 0;
+  background: transparent;
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  line-height: var(--text-caption--line-height);
+  cursor: pointer;
+}
+
+.lang-option:hover {
+  color: var(--color-ink);
+}
+
+.lang-option[aria-pressed="true"] {
+  background: var(--color-strip);
+  color: var(--color-ink);
+}
+
 .connection {
   display: inline-flex;
   align-items: center;

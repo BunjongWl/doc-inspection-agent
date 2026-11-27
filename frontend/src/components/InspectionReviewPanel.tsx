@@ -18,6 +18,7 @@ import {
   type ReviewPayload,
   type ReviewStatus,
 } from "@/lib/api";
+import { localizeDefaultText, useLanguage, type Translate } from "@/lib/i18n";
 import { tokens } from "@/styles/tokens";
 
 type InspectionReviewPanelProps = {
@@ -386,15 +387,15 @@ function FieldError({ id, message }: { id: string; message?: string | null }) {
   );
 }
 
-function displayText(value: unknown) {
+function displayText(value: unknown, t: Translate) {
   if (value === null || value === undefined) {
-    return "none";
+    return t("none");
   }
   if (typeof value === "string" && value.trim().length === 0) {
-    return "none";
+    return t("none");
   }
   if (Array.isArray(value) && value.length === 0) {
-    return "none";
+    return t("none");
   }
   return describeValue(value);
 }
@@ -406,18 +407,18 @@ function isBooleanEditorField(field: string, value: unknown) {
   return typeof value === "boolean" || booleanFieldPattern.test(field);
 }
 
-function booleanFieldLabel(field: string, value: boolean) {
+function booleanFieldLabel(field: string, value: boolean, t: Translate) {
   if (field.endsWith(".is_tax_invoice")) {
-    return value ? "Tax invoice" : "Not a tax invoice";
+    return value ? t("Tax invoice") : t("Not a tax invoice");
   }
-  return value ? "Signed" : "No signature";
+  return value ? t("Signed") : t("No signature");
 }
 
-function fieldDisplayText(field: string, value: unknown) {
+function fieldDisplayText(field: string, value: unknown, t: Translate) {
   if (typeof value === "boolean" && signatureFieldPattern.test(field)) {
-    return `${value ? "true" : "false"} (${booleanFieldLabel(field, value)})`;
+    return `${value ? "true" : "false"} (${booleanFieldLabel(field, value, t)})`;
   }
-  return displayText(value);
+  return displayText(value, t);
 }
 
 function valueForInput(value: unknown) {
@@ -510,21 +511,22 @@ function evidenceFor(result: InspectionResult, field: string) {
   return { confidence, source };
 }
 
-function latencyText(result: InspectionResult) {
+function latencyText(result: InspectionResult, t: Translate) {
   if (typeof result.latency_sec !== "number" || Number.isNaN(result.latency_sec)) {
-    return "none";
+    return t("none");
   }
   return `${result.latency_sec.toFixed(2)} s`;
 }
 
-function errorMessage(error: unknown) {
+function errorMessage(error: unknown, t: Translate) {
   if (error instanceof Error && error.message.trim().length > 0) {
     return error.message;
   }
-  return "The review request did not complete. Check the mock backend and try again.";
+  return t("The review request did not complete. Check the mock backend and try again.");
 }
 
 export function InspectionReviewPanel({ inspection, profile, onStatusChange }: InspectionReviewPanelProps) {
+  const { locale, t } = useLanguage();
   const [review, setReview] = useState<ReviewPayload | null>(null);
   const [checklist, setChecklist] = useState<ChecklistItem[]>([]);
   const [loadState, setLoadState] = useState<LoadState>("loading");
@@ -577,7 +579,7 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
         if (!mounted) {
           return;
         }
-        setLoadError(errorMessage(error));
+        setLoadError(errorMessage(error, t));
         setLoadState("error");
       });
     return () => {
@@ -608,7 +610,7 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
       setActorError(null);
       return true;
     }
-    setActorError("Enter the reviewer name before saving an edit, rechecking or confirming.");
+    setActorError(t("Enter the reviewer name before saving an edit, rechecking or confirming."));
     return false;
   };
 
@@ -623,7 +625,7 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
     const actorOk = requireActor();
     const reasonMissing = editReason.trim().length === 0;
     if (reasonMissing) {
-      setEditError("Enter a reason for this field edit before saving.");
+      setEditError(t("Enter a reason for this field edit before saving."));
     }
     if (!actorOk || reasonMissing) {
       if (!actorOk) {
@@ -642,9 +644,13 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
         reason: editReason.trim(),
       });
       applyReview(payload, false);
-      setNotice(`Saved the edit to ${editField}. Run recheck to recalculate the checklist.`);
+      setNotice(
+        t("Saved the edit to {field}. Run recheck to recalculate the checklist.", {
+          field: editField,
+        }),
+      );
     } catch (error: unknown) {
-      setEditServerError(errorMessage(error));
+      setEditServerError(errorMessage(error, t));
     } finally {
       setBusy(null);
     }
@@ -666,9 +672,9 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
     try {
       const payload = await recheckInspection(inspection.inspection_id, actor.trim());
       applyReview(payload);
-      setNotice("Checklist recalculated from the current human values.");
+      setNotice(t("Checklist recalculated from the current human values."));
     } catch (error: unknown) {
-      setEditServerError(errorMessage(error));
+      setEditServerError(errorMessage(error, t));
     } finally {
       setBusy(null);
     }
@@ -685,7 +691,7 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
     const actorOk = requireActor();
     const reasonMissing = confirmReason.trim().length === 0;
     if (reasonMissing) {
-      setConfirmError("Enter a reason for confirmation before pressing the action.");
+      setConfirmError(t("Enter a reason for confirmation before pressing the action."));
     }
     if (!actorOk || reasonMissing) {
       if (!actorOk) {
@@ -703,12 +709,14 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
       });
       applyReview(payload);
       setConfirmReason("");
-      setNotice("The record is confirmed by a person and is ready for the confirmed-only export.");
+      setNotice(
+        t("The record is confirmed by a person and is ready for the confirmed-only export."),
+      );
     } catch (error: unknown) {
       if (error instanceof ApiError && error.status === 409) {
         setConflict(error.message);
       } else {
-        setConfirmError(errorMessage(error));
+        setConfirmError(errorMessage(error, t));
       }
     } finally {
       setBusy(null);
@@ -724,13 +732,13 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
           <div className="section-heading">
             <div>
               <h2 className="section-title" id="review-title">
-                Inspection review
+                {t("Inspection review")}
               </h2>
-              <p className="section-note">Loading the staged record and its audit trail…</p>
+              <p className="section-note">{t("Loading the staged record and its audit trail…")}</p>
             </div>
           </div>
           <p className="section-note" role="status">
-            Reading the review state from the mock backend.
+            {t("Reading the review state from the mock backend.")}
           </p>
         </div>
       </section>
@@ -744,20 +752,20 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
           <div className="section-heading">
             <div>
               <h2 className="section-title" id="review-title">
-                Inspection review
+                {t("Inspection review")}
               </h2>
-              <p className="section-note">The staged record could not be opened.</p>
+              <p className="section-note">{t("The staged record could not be opened.")}</p>
             </div>
           </div>
           <div className="state-panel" role="alert">
             <span className="state-icon state-icon--danger" aria-hidden="true">
               <AlertIcon />
             </span>
-            <h3 className="state-title">Review could not be loaded</h3>
-            <p className="state-text">{loadError ?? "The mock backend did not answer."}</p>
+            <h3 className="state-title">{t("Review could not be loaded")}</h3>
+            <p className="state-text">{loadError ?? t("The mock backend did not answer.")}</p>
             <div style={styles.stateActions}>
               <button type="button" className="button-secondary" onClick={retry}>
-                Retry
+                {t("Retry")}
               </button>
             </div>
           </div>
@@ -769,7 +777,9 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
   const original = review.original_result;
   const extractedFields = flattenFieldPaths(original.extracted_data);
   const passing = checklist.filter((item) => item.status === "PASS").length;
-  const actionLabel = profile?.action_label?.trim() || "Confirm record";
+  const actionLabel = profile?.action_label?.trim()
+    ? localizeDefaultText(profile.action_label.trim(), locale)
+    : t("Confirm record");
   const editedCount = extractedFields.filter(
     (field) =>
       !sameValue(readPath(original.extracted_data, field), readPath(review.human_values, field)),
@@ -783,11 +793,12 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
         <div className="section-heading">
           <div style={{ minWidth: 0 }}>
             <h2 className="section-title" id="review-title">
-              Inspection review
+              {t("Inspection review")}
             </h2>
             <p className="section-note">
-              A person decides here. The AI result stays visible, and nothing is confirmed until the profile action
-              is pressed.
+              {t(
+                "A person decides here. The AI result stays visible, and nothing is confirmed until the profile action is pressed.",
+              )}
             </p>
           </div>
           <StatusBadge status={review.status} />
@@ -795,59 +806,64 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
 
         <dl style={styles.summaryGrid}>
           <div>
-            <dt style={styles.summaryLabel}>Inspection ID</dt>
+            <dt style={styles.summaryLabel}>{t("Inspection ID")}</dt>
             <dd style={styles.summaryValue}>
               <span className="identifier">{review.inspection_id}</span>
             </dd>
           </div>
           <div>
-            <dt style={styles.summaryLabel}>Profile</dt>
+            <dt style={styles.summaryLabel}>{t("Profile")}</dt>
             <dd style={styles.summaryValue}>
               <span className="identifier">{review.profile_id}</span>
             </dd>
           </div>
           <div>
-            <dt style={styles.summaryLabel}>Mode</dt>
+            <dt style={styles.summaryLabel}>{t("Mode")}</dt>
             <dd style={styles.summaryValue}>{original.mode}</dd>
           </div>
           <div>
-            <dt style={styles.summaryLabel}>AI result</dt>
+            <dt style={styles.summaryLabel}>{t("AI result")}</dt>
             <dd style={styles.summaryValue}>
               <StatusBadge status={original.overall_status} />
             </dd>
           </div>
           <div>
-            <dt style={styles.summaryLabel}>Processing node</dt>
+            <dt style={styles.summaryLabel}>{t("Processing node")}</dt>
             <dd style={styles.summaryValue}>
               <StatusBadge status={runtimeStatusFor(original.processing_node)} />
               <span className="identifier">{original.processing_node}</span>
             </dd>
           </div>
           <div>
-            <dt style={styles.summaryLabel}>Latency</dt>
-            <dd style={styles.summaryValue}>{latencyText(original)}</dd>
+            <dt style={styles.summaryLabel}>{t("Latency")}</dt>
+            <dd style={styles.summaryValue}>{latencyText(original, t)}</dd>
           </div>
           <div>
-            <dt style={styles.summaryLabel}>Checks passing</dt>
+            <dt style={styles.summaryLabel}>{t("Checks passing")}</dt>
             <dd style={styles.summaryValue}>
-              {passing} of {checklist.length}
+              {t("{passing} of {total}", { passing, total: checklist.length })}
             </dd>
           </div>
           <div>
-            <dt style={styles.summaryLabel}>Human edits</dt>
+            <dt style={styles.summaryLabel}>{t("Human edits")}</dt>
             <dd style={styles.summaryValue}>
-              {editedCount} of {extractedFields.length} fields
+              {t("{edited} of {total} fields", {
+                edited: editedCount,
+                total: extractedFields.length,
+              })}
             </dd>
           </div>
         </dl>
 
         <div style={styles.section}>
-          <h3 style={styles.subheading}>Reviewer</h3>
-          <p style={styles.note}>Every edit, recheck and confirmation is written to the audit trail with this name.</p>
+          <h3 style={styles.subheading}>{t("Reviewer")}</h3>
+          <p style={styles.note}>
+            {t("Every edit, recheck and confirmation is written to the audit trail with this name.")}
+          </p>
           <div style={styles.actorRow}>
             <div style={styles.field}>
               <label htmlFor="review-actor" style={styles.label}>
-                Reviewer name
+                {t("Reviewer name")}
               </label>
               <input
                 id="review-actor"
@@ -871,9 +887,11 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
         </div>
 
         <div style={styles.section}>
-          <h3 style={styles.subheading}>Extracted fields</h3>
+          <h3 style={styles.subheading}>{t("Extracted fields")}</h3>
           <p style={styles.note}>
-            Original AI values stay visible after a human edit. Evidence appears when the mock OCR reported it.
+            {t(
+              "Original AI values stay visible after a human edit. Evidence appears when the mock OCR reported it.",
+            )}
           </p>
           <div style={styles.fieldList}>
             {extractedFields.map((field) => {
@@ -884,29 +902,31 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
               return (
                 <div style={styles.fieldRow} key={field} data-field={field}>
                   <div style={styles.fieldCell}>
-                    <p style={styles.fieldLabel}>Field</p>
+                    <p style={styles.fieldLabel}>{t("Field")}</p>
                     <p style={styles.fieldValueStrong}>{field}</p>
                   </div>
                   <div style={styles.fieldCell}>
-                    <p style={styles.fieldLabel}>Original AI value</p>
-                    <p style={styles.fieldValue}>{fieldDisplayText(field, originalValue)}</p>
+                    <p style={styles.fieldLabel}>{t("Original AI value")}</p>
+                    <p style={styles.fieldValue}>{fieldDisplayText(field, originalValue, t)}</p>
                   </div>
                   <div style={styles.fieldCell}>
-                    <p style={styles.fieldLabel}>Current value</p>
+                    <p style={styles.fieldLabel}>{t("Current value")}</p>
                     <p style={styles.fieldValueStrong}>
-                      <span>{fieldDisplayText(field, humanValue)}</span>
+                      <span>{fieldDisplayText(field, humanValue, t)}</span>
                       {edited ? (
                         <span className="badge badge--info">
                           <PencilIcon />
-                          Edited
+                          {t("Edited")}
                         </span>
                       ) : null}
                     </p>
                     {evidence ? (
                       <p style={styles.evidence}>
                         {evidence.confidence !== undefined
-                          ? `Confidence ${Math.round(evidence.confidence * 100)}%`
-                          : "Confidence not reported"}
+                          ? t("Confidence {percent}%", {
+                              percent: Math.round(evidence.confidence * 100),
+                            })
+                          : t("Confidence not reported")}
                         {evidence.source ? ` · ${evidence.source}` : ""}
                       </p>
                     ) : null}
@@ -917,12 +937,14 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
           </div>
 
           <div style={styles.editForm}>
-            <h3 style={styles.subheading}>Edit one field</h3>
-            <p style={styles.note}>The API records the original value, the new value, the reviewer and the reason.</p>
+            <h3 style={styles.subheading}>{t("Edit one field")}</h3>
+            <p style={styles.note}>
+              {t("The API records the original value, the new value, the reviewer and the reason.")}
+            </p>
             <div style={styles.editGrid}>
               <div style={styles.field}>
                 <label htmlFor="review-edit-field" style={styles.label}>
-                  Field
+                  {t("Field")}
                 </label>
                 <select
                   id="review-edit-field"
@@ -940,7 +962,7 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
               </div>
               <div style={styles.field}>
                 <label htmlFor="review-edit-value" style={styles.label}>
-                  New value
+                  {t("New value")}
                 </label>
                 {selectedBooleanField ? (
                   <>
@@ -952,11 +974,15 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
                       aria-describedby="review-edit-value-help"
                       onChange={(event) => setEditValue(event.target.value)}
                     >
-                      <option value="true">{`true (${booleanFieldLabel(editField, true)})`}</option>
-                      <option value="false">{`false (${booleanFieldLabel(editField, false)})`}</option>
+                      <option value="true">
+                        {t("true ({label})", { label: booleanFieldLabel(editField, true, t) })}
+                      </option>
+                      <option value="false">
+                        {t("false ({label})", { label: booleanFieldLabel(editField, false, t) })}
+                      </option>
                     </select>
                     <p id="review-edit-value-help" style={styles.help}>
-                      Choose true or false. The saved value stays a JSON boolean.
+                      {t("Choose true or false. The saved value stays a JSON boolean.")}
                     </p>
                   </>
                 ) : (
@@ -973,14 +999,14 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
                       onChange={(event) => setEditValue(event.target.value)}
                     />
                     <p id="review-edit-value-help" style={styles.help}>
-                      Text, a number, true or false, or a JSON list. Empty means the value is missing.
+                      {t("Text, a number, true or false, or a JSON list. Empty means the value is missing.")}
                     </p>
                   </>
                 )}
               </div>
               <div style={styles.field}>
                 <label htmlFor="review-edit-reason" style={styles.label}>
-                  Reason for edit
+                  {t("Reason for edit")}
                 </label>
                 <input
                   id="review-edit-reason"
@@ -988,7 +1014,7 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
                   value={editReason}
                   autoComplete="off"
                   spellCheck={false}
-                  placeholder="Read the quantity from page 1"
+                  placeholder={t("Read the quantity from page 1")}
                   disabled={busy !== null}
                   style={styles.input}
                   aria-invalid={editError ? true : undefined}
@@ -1009,47 +1035,54 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
                 disabled={busy !== null || extractedFields.length === 0}
                 onClick={() => void saveEdit()}
               >
-                Save field edit
+                {t("Save field edit")}
               </button>
               <p style={styles.busyText} role="status" aria-live="polite">
-                {busy === "edit" ? "Saving the field edit…" : "An edit is saved before the checklist is recalculated."}
+                {busy === "edit"
+                  ? t("Saving the field edit…")
+                  : t("An edit is saved before the checklist is recalculated.")}
               </p>
             </div>
           </div>
         </div>
 
         <div style={styles.section}>
-          <h3 style={styles.subheading}>Checklist</h3>
+          <h3 style={styles.subheading}>{t("Checklist")}</h3>
           <p style={styles.note}>
-            {passing} of {checklist.length} checks pass.{" "}
             {checklistFresh
-              ? "The table scrolls inside its own frame and keeps its header in view."
-              : "These statuses were not recalculated after the saved edit; run recheck to refresh them."}
+              ? t(
+                  "{passing} of {total} checks pass. The table scrolls inside its own frame and keeps its header in view.",
+                  { passing, total: checklist.length },
+                )
+              : t(
+                  "{passing} of {total} checks pass. These statuses were not recalculated after the saved edit; run recheck to refresh them.",
+                  { passing, total: checklist.length },
+                )}
           </p>
           {checklist.length > 0 ? (
             <div
               style={styles.tableFrame}
               role="region"
-              aria-label="Checklist checks"
+              aria-label={t("Checklist checks")}
               tabIndex={0}
             >
               <table style={styles.table}>
                 <thead>
                   <tr>
                     <th scope="col" style={{ ...styles.tableHead, width: "20%" }}>
-                      Rule
+                      {t("Rule")}
                     </th>
                     <th scope="col" style={{ ...styles.tableHead, width: "20%" }}>
-                      Document value
+                      {t("Document value")}
                     </th>
                     <th scope="col" style={{ ...styles.tableHead, width: "18%" }}>
-                      Reference value
+                      {t("Reference value")}
                     </th>
                     <th scope="col" style={{ ...styles.tableHead, width: "14%" }}>
-                      Status
+                      {t("Status")}
                     </th>
                     <th scope="col" style={{ ...styles.tableHead, width: "28%" }}>
-                      Reason
+                      {t("Reason")}
                     </th>
                   </tr>
                 </thead>
@@ -1057,8 +1090,8 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
                   {checklist.map((item, index) => (
                     <tr key={`${item.rule_name}-${index}`}>
                       <td style={styles.tableCellStrong}>{formatRuleName(item.rule_name)}</td>
-                      <td style={styles.tableCell}>{displayText(item.doc_1_value)}</td>
-                      <td style={styles.tableCell}>{displayText(item.reference_value)}</td>
+                      <td style={styles.tableCell}>{displayText(item.doc_1_value, t)}</td>
+                      <td style={styles.tableCell}>{displayText(item.reference_value, t)}</td>
                       <td style={styles.tableCell}>
                         <StatusBadge status={item.status} />
                       </td>
@@ -1069,20 +1102,21 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
               </table>
             </div>
           ) : (
-            <p style={styles.note}>No checklist items were returned for this record.</p>
+            <p style={styles.note}>{t("No checklist items were returned for this record.")}</p>
           )}
         </div>
 
         <div style={styles.decision} id="review-decision">
-          <h3 style={styles.subheading}>Decision</h3>
+          <h3 style={styles.subheading}>{t("Decision")}</h3>
           <p style={styles.note}>
-            Recheck recalculates every rule from the current values. Confirmation needs every required value and every
-            check to pass.
+            {t(
+              "Recheck recalculates every rule from the current values. Confirmation needs every required value and every check to pass.",
+            )}
           </p>
           <div style={styles.decisionGrid}>
             <div style={styles.field}>
               <label htmlFor="review-confirm-reason" style={styles.label}>
-                Reason for confirmation
+                {t("Reason for confirmation")}
               </label>
               <input
                 id="review-confirm-reason"
@@ -1090,7 +1124,7 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
                 value={confirmReason}
                 autoComplete="off"
                 spellCheck={false}
-                placeholder="Checked every value against the document"
+                placeholder={t("Checked every value against the document")}
                 disabled={busy !== null}
                 style={styles.input}
                 aria-invalid={confirmError ? true : undefined}
@@ -1109,7 +1143,7 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
                 <AlertIcon />
               </span>
               <div>
-                <p style={styles.conflictTitle}>Confirmation blocked</p>
+                <p style={styles.conflictTitle}>{t("Confirmation blocked")}</p>
                 <p style={styles.conflictText}>{conflict}</p>
               </div>
             </div>
@@ -1124,15 +1158,15 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
           ) : null}
           <div style={styles.actionRow}>
             <button type="button" className="button-secondary" disabled={busy !== null} onClick={() => void recheck()}>
-              {busy === "recheck" ? "Rechecking…" : "Recheck checklist"}
+              {busy === "recheck" ? t("Rechecking…") : t("Recheck checklist")}
             </button>
             <button type="button" className="button-primary" disabled={busy !== null} onClick={() => void confirm()}>
-              {busy === "confirm" ? "Confirming…" : actionLabel}
+              {busy === "confirm" ? t("Confirming…") : actionLabel}
             </button>
             <p style={styles.busyText} role="status" aria-live="polite">
               {busy === "confirm"
-                ? "Sending the explicit confirmation to the backend…"
-                : "Confirmation is never automatic."}
+                ? t("Sending the explicit confirmation to the backend…")
+                : t("Confirmation is never automatic.")}
             </p>
           </div>
         </div>

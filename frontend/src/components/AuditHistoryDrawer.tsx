@@ -3,6 +3,7 @@
 import { useState, type CSSProperties } from "react";
 
 import { describeValue, formatRuleName, type AuditEvent } from "@/lib/api";
+import { useLanguage, type Translate } from "@/lib/i18n";
 import { tokens } from "@/styles/tokens";
 
 const styles = {
@@ -136,46 +137,55 @@ function ChevronIcon({ open }: { open: boolean }) {
   );
 }
 
-function displayText(value: unknown) {
+function displayText(value: unknown, t: Translate) {
   if (value === null || value === undefined) {
-    return "none";
+    return t("none");
   }
   if (typeof value === "string" && value.trim().length === 0) {
-    return "none";
+    return t("none");
   }
   if (Array.isArray(value) && value.length === 0) {
-    return "none";
+    return t("none");
   }
   return describeValue(value);
 }
 
-function detailText(event: AuditEvent) {
+function detailText(event: AuditEvent, t: Translate) {
   const details = event.details;
   if (event.event_type === "field_edited") {
-    const field = typeof details.field === "string" ? formatRuleName(details.field) : "Field";
-    const reason = typeof details.reason === "string" ? details.reason : "No reason recorded";
-    return `${field}: ${displayText(details.original_value)} to ${displayText(details.edited_value)}. Reason: ${reason}`;
+    const field = typeof details.field === "string" ? formatRuleName(details.field) : t("Field");
+    const reason = typeof details.reason === "string" ? details.reason : t("No reason recorded");
+    return t("{field}: {from} to {to}. Reason: {reason}", {
+      field,
+      from: displayText(details.original_value, t),
+      to: displayText(details.edited_value, t),
+      reason,
+    });
   }
   if (event.event_type === "rechecked") {
-    const status = typeof details.status === "string" ? details.status : "unknown status";
+    const status = typeof details.status === "string" ? details.status : t("unknown status");
     const checks = Array.isArray(details.unresolved_checks) ? details.unresolved_checks.length : 0;
     const fields = Array.isArray(details.unresolved_fields) ? details.unresolved_fields.length : 0;
-    return `Status became ${status} with ${checks} unresolved checks and ${fields} unresolved fields.`;
+    return t("Status became {status} with {checks} unresolved checks and {fields} unresolved fields.", {
+      status,
+      checks,
+      fields,
+    });
   }
   if (event.event_type === "decision") {
-    const decision = typeof details.decision === "string" ? details.decision : "recorded";
-    const reason = typeof details.reason === "string" ? details.reason : "No reason recorded";
-    return `Record ${decision}. Reason: ${reason}`;
+    const decision = typeof details.decision === "string" ? details.decision : t("recorded");
+    const reason = typeof details.reason === "string" ? details.reason : t("No reason recorded");
+    return t("Record {decision}. Reason: {reason}", { decision, reason });
   }
   return describeValue(details);
 }
 
-function eventTime(value: string) {
+function eventTime(value: string, locale: "en" | "th") {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) {
     return value;
   }
-  return date.toLocaleString("en-GB", {
+  return date.toLocaleString(locale === "th" ? "th-TH" : "en-GB", {
     year: "numeric",
     month: "short",
     day: "2-digit",
@@ -185,12 +195,13 @@ function eventTime(value: string) {
 }
 
 export function AuditHistoryDrawer({ events }: { events: AuditEvent[] }) {
+  const { locale, t } = useLanguage();
   const [open, setOpen] = useState(false);
 
   return (
     <section style={styles.drawer} aria-labelledby="audit-title">
       <h3 className="section-title" id="audit-title" style={{ marginBottom: tokens.space.x2 }}>
-        Audit trail
+        {t("Audit trail")}
       </h3>
       <button
         type="button"
@@ -200,9 +211,11 @@ export function AuditHistoryDrawer({ events }: { events: AuditEvent[] }) {
         onClick={() => setOpen((value) => !value)}
       >
         <span style={styles.toggleLabel}>
-          <span>Append-only history</span>
+          <span>{t("Append-only history")}</span>
           <span style={styles.toggleMeta}>
-            {events.length} {events.length === 1 ? "event" : "events"}
+            {events.length === 1
+              ? t("{count} event", { count: 1 })
+              : t("{count} events", { count: events.length })}
           </span>
         </span>
         <ChevronIcon open={open} />
@@ -215,19 +228,21 @@ export function AuditHistoryDrawer({ events }: { events: AuditEvent[] }) {
                 <span style={styles.dot} aria-hidden="true" />
                 <div style={styles.itemBody}>
                   <div style={styles.itemHead}>
-                    <p style={styles.itemTitle}>{eventLabels[event.event_type] ?? formatRuleName(event.event_type)}</p>
+                    <p style={styles.itemTitle}>
+                      {t(eventLabels[event.event_type] ?? formatRuleName(event.event_type))}
+                    </p>
                   </div>
                   <p style={styles.itemMeta}>
-                    {eventTime(event.occurred_at)} · {event.actor}
+                    {eventTime(event.occurred_at, locale)} · {event.actor}
                   </p>
-                  <p style={styles.itemText}>{detailText(event)}</p>
+                  <p style={styles.itemText}>{detailText(event, t)}</p>
                 </div>
               </li>
             ))}
           </ol>
         ) : (
           <p id="audit-history" style={styles.empty}>
-            No events yet. Field edits, rechecks and the final decision appear here, newest last.
+            {t("No events yet. Field edits, rechecks and the final decision appear here, newest last.")}
           </p>
         )
       ) : null}

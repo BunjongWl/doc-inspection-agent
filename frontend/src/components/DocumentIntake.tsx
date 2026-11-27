@@ -20,6 +20,7 @@ import {
   toDataUrl,
   type DocumentPayload,
 } from "@/lib/png";
+import { useLanguage } from "@/lib/i18n";
 import { tokens } from "@/styles/tokens";
 
 type Slot = "single" | "billing_note" | "invoice" | "purchase_order";
@@ -326,8 +327,9 @@ function DocumentIcon() {
 }
 
 function ImagePreview({ payload }: { payload: DocumentPayload | null }) {
+  const { t } = useLanguage();
   if (!payload) {
-    return <div style={styles.previewEmpty}>No document chosen yet.</div>;
+    return <div style={styles.previewEmpty}>{t("No document chosen yet.")}</div>;
   }
   if (payload.kind === "pdf") {
     return (
@@ -346,13 +348,19 @@ function ImagePreview({ payload }: { payload: DocumentPayload | null }) {
             {payload.name}
           </p>
         </div>
-        <p style={styles.previewMeta}>{describeByteLength(payload.bytes.length)} · PDF document</p>
+        <p style={styles.previewMeta}>
+          {describeByteLength(payload.bytes.length)} · {t("PDF document")}
+        </p>
       </div>
     );
   }
   return (
     <div style={styles.preview}>
-      <img src={toDataUrl(payload)} alt={`Preview of ${payload.name}`} style={styles.previewImage} />
+      <img
+        src={toDataUrl(payload)}
+        alt={t("Preview of {name}", { name: payload.name })}
+        style={styles.previewImage}
+      />
       <p style={styles.previewMeta}>
         {payload.name} · {describeByteLength(payload.bytes.length)}
       </p>
@@ -372,6 +380,7 @@ type ImageFieldProps = {
 };
 
 function ImageField({ id, label, help, payload, error, busy, onFile, onDemo }: ImageFieldProps) {
+  const { t } = useLanguage();
   const helpId = `${id}-help`;
   const errorId = `${id}-error`;
   return (
@@ -400,7 +409,7 @@ function ImageField({ id, label, help, payload, error, busy, onFile, onDemo }: I
       />
       <div className="action-row">
         <label htmlFor={id} className="button-secondary button-small">
-          Choose PDF or PNG
+          {t("Choose PDF or PNG")}
         </label>
         <button
           type="button"
@@ -408,7 +417,7 @@ function ImageField({ id, label, help, payload, error, busy, onFile, onDemo }: I
           onClick={onDemo}
           disabled={busy}
         >
-          Use MOCK / DEMO sample
+          {t("Use MOCK / DEMO sample")}
         </button>
       </div>
       <FieldError id={errorId} message={error} />
@@ -418,6 +427,7 @@ function ImageField({ id, label, help, payload, error, busy, onFile, onDemo }: I
 }
 
 export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
+  const { t } = useLanguage();
   const mode = (profile?.mode ?? "IMAGE_TO_RECORD") as InspectionMode;
   const [single, setSingle] = useState<DocumentPayload | null>(null);
   const [billingNote, setBillingNote] = useState<DocumentPayload | null>(null);
@@ -519,7 +529,9 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
       const message =
         error instanceof DocumentFileError
           ? error.message
-          : `${file.name} could not be read. Choose a PDF or PNG document and try again.`;
+          : t("{name} could not be read. Choose a PDF or PNG document and try again.", {
+              name: file.name,
+            });
       setFieldErrors((current) => ({ ...current, [slot]: message }));
     }
   };
@@ -532,7 +544,9 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
         setContractNo("DEMO-CONTRACT-001");
       }
     } catch {
-      setFormError("The demo sample image could not be built in this browser. Choose a PDF or PNG file instead.");
+      setFormError(
+        t("The demo sample image could not be built in this browser. Choose a PDF or PNG file instead."),
+      );
     }
   };
 
@@ -549,7 +563,9 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
       setFieldErrors({});
       setFormError(null);
     } catch {
-      setFormError("The demo PDF set could not be built in this browser. Choose a PDF or PNG file instead.");
+      setFormError(
+        t("The demo PDF set could not be built in this browser. Choose a PDF or PNG file instead."),
+      );
     }
   };
 
@@ -557,7 +573,7 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
     setCameraError(null);
     if (!navigator.mediaDevices?.getUserMedia) {
       setCameraError(
-        "This browser or device offers no camera. PNG upload still works without it.",
+        t("This browser or device offers no camera. PNG upload still works without it."),
       );
       return;
     }
@@ -570,7 +586,7 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
       streamRef.current = null;
       setCameraState("idle");
       setCameraError(
-        "The camera was denied or is unavailable. Choose a PNG file instead; the rest of the form still works.",
+        t("The camera was denied or is unavailable. Choose a PNG file instead; the rest of the form still works."),
       );
     }
   };
@@ -583,7 +599,7 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
   const capture = async () => {
     const video = videoRef.current;
     if (!video || video.videoWidth === 0) {
-      setCameraError("The camera has no picture yet. Wait a moment, then capture again.");
+      setCameraError(t("The camera has no picture yet. Wait a moment, then capture again."));
       return;
     }
     const canvas = document.createElement("canvas");
@@ -591,7 +607,9 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
     canvas.height = video.videoHeight;
     const context = canvas.getContext("2d");
     if (!context) {
-      setCameraError("The camera picture could not be drawn in this browser. Choose a PNG file instead.");
+      setCameraError(
+        t("The camera picture could not be drawn in this browser. Choose a PNG file instead."),
+      );
       return;
     }
     context.drawImage(video, 0, 0, canvas.width, canvas.height);
@@ -599,7 +617,9 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
       canvas.toBlob(resolve, "image/png");
     });
     if (!blob) {
-      setCameraError("The camera picture could not be encoded as PNG. Capture again or choose a file.");
+      setCameraError(
+        t("The camera picture could not be encoded as PNG. Capture again or choose a file."),
+      );
       return;
     }
     try {
@@ -618,7 +638,7 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
       }
       setCameraError(null);
     } catch {
-      setCameraError("The camera picture was not a usable PNG. Capture again or choose a file.");
+      setCameraError(t("The camera picture was not a usable PNG. Capture again or choose a file."));
     }
   };
 
@@ -626,16 +646,16 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
     const errors: Record<string, string> = {};
     if (showsPair) {
       if (!invoice) {
-        errors.invoice = "Add the invoice document before running the comparison.";
+        errors.invoice = t("Add the invoice document before running the comparison.");
       }
       if (!purchaseOrder) {
-        errors.purchase_order = "Add the purchase order document before running the comparison.";
+        errors.purchase_order = t("Add the purchase order document before running the comparison.");
       }
     } else if (!single) {
-      errors.single = "Add one PDF or PNG document before running the inspection.";
+      errors.single = t("Add one PDF or PNG document before running the inspection.");
     }
     if (showsContract && contractNo.trim().length === 0) {
-      errors.contract_no = "Enter the contract number this return form belongs to.";
+      errors.contract_no = t("Enter the contract number this return form belongs to.");
     }
     return errors;
   };
@@ -662,7 +682,7 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
       } else if (single) {
         result = await inspectImageToRecord(single, controller.signal);
       } else {
-        throw new Error("Add a PDF or PNG document before running the inspection.");
+        throw new Error(t("Add a PDF or PNG document before running the inspection."));
       }
       stopCamera();
       onInspection(result);
@@ -670,7 +690,7 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
       const message =
         error instanceof Error && error.message.trim().length > 0
           ? error.message
-          : "The inspection did not run. Check the mock backend and try again.";
+          : t("The inspection did not run. Check the mock backend and try again.");
       setFormError(message);
     } finally {
       requestRef.current = null;
@@ -680,19 +700,20 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
 
   const captureLabel = showsPair
     ? nextCapture === "billing_note"
-      ? "Capture billing note image (step 1 of 3)"
+      ? t("Capture billing note image (step 1 of 3)")
       : nextCapture === "invoice"
-        ? "Capture invoice image (step 2 of 3)"
-        : "Capture purchase order image (step 3 of 3)"
-    : "Capture document image";
+        ? t("Capture invoice image (step 2 of 3)")
+        : t("Capture purchase order image (step 3 of 3)")
+    : t("Capture document image");
 
   return (
     <form style={styles.body} onSubmit={submit} noValidate>
       {showsPair ? (
         <div style={styles.labelRow}>
           <p style={styles.help}>
-            Compare three billing documents: Bill is optional for a two-document comparison, Inv and PO are
-            required. Each slot accepts a PDF or a PNG.
+            {t(
+              "Compare three billing documents: Bill is optional for a two-document comparison, Inv and PO are required. Each slot accepts a PDF or a PNG.",
+            )}
           </p>
           <button
             type="button"
@@ -700,7 +721,7 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
             onClick={() => void loadDemoPdfSet()}
             disabled={busy}
           >
-            Load 3-doc demo PDF set
+            {t("Load 3-doc demo PDF set")}
           </button>
         </div>
       ) : null}
@@ -709,8 +730,8 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
           <>
             <ImageField
               id="billing_note"
-              label="Billing note — Bill (optional)"
-              help="Step 1 of 3: the supplier billing note. Leave it empty for a two-document comparison."
+              label={t("Billing note — Bill (optional)")}
+              help={t("Step 1 of 3: the supplier billing note. Leave it empty for a two-document comparison.")}
               payload={billingNote}
               error={fieldErrors.billing_note}
               busy={busy}
@@ -719,8 +740,8 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
             />
             <ImageField
               id="invoice"
-              label="Tax invoice — Inv"
-              help="Step 2 of 3: the tax invoice whose header, totals and items are checked."
+              label={t("Tax invoice — Inv")}
+              help={t("Step 2 of 3: the tax invoice whose header, totals and items are checked.")}
               payload={invoice}
               error={fieldErrors.invoice}
               busy={busy}
@@ -729,8 +750,8 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
             />
             <ImageField
               id="purchase_order"
-              label="Purchase order — PO"
-              help="Step 3 of 3: the purchase order the invoice and billing note are checked against."
+              label={t("Purchase order — PO")}
+              help={t("Step 3 of 3: the purchase order the invoice and billing note are checked against.")}
               payload={purchaseOrder}
               error={fieldErrors.purchase_order}
               busy={busy}
@@ -741,12 +762,12 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
         ) : (
           <ImageField
             id="single"
-            label={showsContract ? "Return form document" : "Document"}
-            help={
+            label={t(showsContract ? "Return form document" : "Document")}
+            help={t(
               showsContract
                 ? "The scanned return form, as a PDF or PNG, compared against the contract reference."
-                : "One PDF or PNG file read by the mock OCR service."
-            }
+                : "One PDF or PNG file read by the mock OCR service.",
+            )}
             payload={single}
             error={fieldErrors.single}
             busy={busy}
@@ -756,23 +777,25 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
         )}
 
         <div style={styles.field}>
-          <h3 style={styles.label}>Camera capture</h3>
+          <h3 style={styles.label}>{t("Camera capture")}</h3>
           <p style={styles.help}>
-            {showsPair
-              ? "Three shots in order: billing note, invoice, then purchase order. A missing camera never blocks the file upload."
-              : "One shot from this device's camera. A missing camera never blocks the file upload."}
+            {t(
+              showsPair
+                ? "Three shots in order: billing note, invoice, then purchase order. A missing camera never blocks the file upload."
+                : "One shot from this device's camera. A missing camera never blocks the file upload.",
+            )}
           </p>
           <div style={styles.cameraBox}>
             <video
               ref={videoRef}
               playsInline
               muted
-              aria-label="Live camera preview"
+              aria-label={t("Live camera preview")}
               style={{ ...styles.video, display: cameraState === "live" ? "block" : "none" }}
             />
             {cameraState !== "live" ? (
               <p style={styles.cameraPlaceholder}>
-                {cameraState === "starting" ? "Waiting for the camera…" : "The camera is off."}
+                {cameraState === "starting" ? t("Waiting for the camera…") : t("The camera is off.")}
               </p>
             ) : null}
           </div>
@@ -783,7 +806,7 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
                   {captureLabel}
                 </button>
                 <button type="button" className="button-secondary button-small" onClick={stopCamera}>
-                  Stop camera
+                  {t("Stop camera")}
                 </button>
               </>
             ) : (
@@ -793,7 +816,7 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
                 onClick={() => void startCamera()}
                 disabled={cameraState === "starting" || busy}
               >
-                Start camera
+                {t("Start camera")}
               </button>
             )}
           </div>
@@ -811,10 +834,10 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
       {showsContract ? (
         <div style={styles.field}>
           <label htmlFor="contract_no" style={styles.label}>
-            Contract number
+            {t("Contract number")}
           </label>
           <p id="contract_no-help" style={styles.help}>
-            The mock reference lookup compares the return form against the contract with this number.
+            {t("The mock reference lookup compares the return form against the contract with this number.")}
           </p>
           <input
             id="contract_no"
@@ -846,12 +869,12 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
         <div style={styles.field}>
           <div style={styles.labelRow}>
             <label htmlFor="fixture_id" style={styles.label}>
-              Sample scenario
+              {t("Sample scenario")}
             </label>
-            <span className="badge badge--neutral">MOCK / DEMO</span>
+            <span className="badge badge--neutral">{t("MOCK / DEMO")}</span>
           </div>
           <p id="fixture_id-help" style={styles.help}>
-            Chooses which synthetic fixture the mock services return. No real system is read.
+            {t("Chooses which synthetic fixture the mock services return. No real system is read.")}
           </p>
           <select
             id="fixture_id"
@@ -863,7 +886,7 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
           >
             {fixtureOptions[mode].map((option) => (
               <option value={option.value} key={option.value}>
-                {option.label}
+                {t(option.label)}
               </option>
             ))}
           </select>
@@ -872,12 +895,12 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
 
       <div style={styles.submitRow}>
         <button type="submit" className="button-primary" disabled={busy}>
-          {busy ? "Running inspection…" : "Run inspection"}
+          {busy ? t("Running inspection…") : t("Run inspection")}
         </button>
         <p style={styles.busyText} role="status" aria-live="polite">
           {busy
-            ? "Sending the document to the mock backend and waiting for the result…"
-            : "The result is staged for a person to review; nothing is confirmed here."}
+            ? t("Sending the document to the mock backend and waiting for the result…")
+            : t("The result is staged for a person to review; nothing is confirmed here.")}
         </p>
       </div>
 
@@ -887,7 +910,7 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
             <AlertIcon />
           </span>
           <div>
-            <p style={styles.formErrorTitle}>The inspection did not run</p>
+            <p style={styles.formErrorTitle}>{t("The inspection did not run")}</p>
             <p style={styles.formErrorText}>{formError}</p>
           </div>
         </div>
