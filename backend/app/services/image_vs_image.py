@@ -7,6 +7,7 @@ from backend.app.contracts import CheckStatus, ChecklistItem, InspectionMode, In
 from backend.app.profiles.registry import ProfileRegistry
 from backend.app.providers.mock import MockOCRProvider
 from backend.app.repositories import SQLiteRepository
+from backend.app.services.document_media import normalize_document_bytes
 
 
 class ImageVsImageService:
@@ -22,8 +23,8 @@ class ImageVsImageService:
         self.ocr_provider = MockOCRProvider(self.fixture_path)
 
     def inspect(self, invoice_image: bytes, purchase_order_image: bytes, fixture_id: str = "matching") -> dict[str, object]:
-        self._validate_png(invoice_image, "invoice")
-        self._validate_png(purchase_order_image, "purchase order")
+        invoice_image = normalize_document_bytes(invoice_image, "invoice image")
+        purchase_order_image = normalize_document_bytes(purchase_order_image, "purchase order image")
         profile = self.profile_registry.load("IMAGE_VS_IMAGE")
         invoice_result = self.ocr_provider.extract(invoice_image, profile, f"{fixture_id}_invoice")
         purchase_order_result = self.ocr_provider.extract(purchase_order_image, profile, f"{fixture_id}_purchase_order")
@@ -61,10 +62,6 @@ class ImageVsImageService:
             }
         )
         return {**result.model_dump(mode="json"), "inspection_id": inspection_id, "processing_source": "mock-ocr"}
-
-    def _validate_png(self, image_bytes: bytes, label: str) -> None:
-        if not image_bytes or not image_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
-            raise ValueError(f"A non-empty PNG {label} image is required")
 
     def _compare(self, rule_name: str, label: str, first, second) -> ChecklistItem:
         if first is None or second is None or first == "" or second == "":

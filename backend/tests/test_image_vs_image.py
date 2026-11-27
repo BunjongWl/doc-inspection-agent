@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from backend.app.config import Settings
 from backend.app.main import create_app
 from backend.app.repositories import SQLiteRepository
+from backend.app.services.document_media import create_blank_pdf_bytes
 from backend.app.services.image_vs_image import ImageVsImageService
 from backend.app.profiles.registry import ProfileRegistry
 
@@ -65,7 +66,7 @@ def test_unreadable_and_invalid_images_are_rejected_or_need_review(tmp_path):
     result = service.inspect(PNG_BYTES, PNG_BYTES, "unreadable")
     assert result["overall_status"] == "NEEDS_REVIEW"
     assert any("missing" in item["reason"] for item in result["checklist"])
-    with pytest.raises(ValueError, match="non-empty PNG purchase order"):
+    with pytest.raises(ValueError, match="non-empty PNG or PDF purchase order image"):
         service.inspect(PNG_BYTES, b"not-png", "matching")
 
 
@@ -92,6 +93,29 @@ def test_route_requires_both_valid_uploads_and_is_registered(tmp_path):
 
     assert rejected.status_code == 400
     assert "purchase order" in rejected.json()["detail"]
+
+
+def test_pdf_documents_are_accepted_in_place_of_png(tmp_path):
+    service = ImageVsImageService(SQLiteRepository(str(tmp_path / "inspection.sqlite3")), ProfileRegistry())
+    pdf_bytes = create_blank_pdf_bytes()
+
+    result = service.inspect(pdf_bytes, pdf_bytes, "matching")
+
+    assert result["overall_status"] == "READY_TO_APPROVE"
+    assert all(item["status"] == "PASS" for item in result["checklist"])
+
+
+def test_route_accepts_base64_pdf_and_rejects_corrupt_pdf(tmp_path):
+    settings = Settings(database_path=str(tmp_path / "inspection.sqlite3"))
+    client = TestClient(create_app(settings=settings))
+    pdf_bytes = create_blank_pdf_bytes()
+
+    accepted = post_image_vs_image(client, invoice=pdf_bytes, purchase_order=pdf_bytes)
+    rejected = post_image_vs_image(client, invoice=b"%PDF-1.7\ncorrupt", purchase_order=pdf_bytes)
+
+    assert accepted.status_code == 200
+    assert accepted.json()["processing_source"] == "mock-ocr"
+    assert rejected.status_code == 400
 
 
 def test_multi_item_rows_match_regardless_of_order(tmp_path):

@@ -39,6 +39,9 @@ pnpm-debug.log*
 *.sqlite
 *.sqlite3
 
+# --- Local uploads (never commit sample or real documents) ---
+uploads/
+
 # --- OS / editor ---
 .DS_Store
 Thumbs.db

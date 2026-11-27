@@ -62,8 +62,9 @@ def create_app(
 
     @app.post("/api/inspections/image-to-record")
     async def image_to_record(request: Request) -> dict[str, object]:
-        if request.headers.get("content-type", "").split(";", maxsplit=1)[0].strip().lower() != "image/png":
-            raise HTTPException(status_code=415, detail="Only image/png uploads are accepted")
+        media_type = request.headers.get("content-type", "").split(";", maxsplit=1)[0].strip().lower()
+        if media_type not in {"image/png", "application/pdf"}:
+            raise HTTPException(status_code=415, detail="Only image/png and application/pdf uploads are accepted")
         image_bytes = await request.body()
         try:
             return app.state.image_to_record_service.inspect(image_bytes)

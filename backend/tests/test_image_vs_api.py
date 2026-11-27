@@ -6,6 +6,7 @@ from backend.app.config import Settings
 from backend.app.main import create_app
 from backend.app.profiles.registry import ProfileRegistry
 from backend.app.repositories import SQLiteRepository
+from backend.app.services.document_media import create_blank_pdf_bytes
 from backend.app.services.image_vs_api import ImageVsAPIService
 
 
@@ -78,6 +79,35 @@ def test_provider_exception_is_converted_to_reviewable_warning(tmp_path):
     assert result["overall_status"] == "NEEDS_REVIEW"
     assert all(item["status"] == "WARNING" for item in result["checklist"])
     assert all("provider is unavailable" in item["reason"] for item in result["checklist"])
+
+
+def test_pdf_return_form_is_accepted_in_place_of_png(tmp_path):
+    result = service_for(tmp_path).inspect(create_blank_pdf_bytes(), "DEMO-CONTRACT-001")
+
+    assert result["overall_status"] == "READY_TO_APPROVE"
+    assert result["reference_status"] == "available"
+
+
+def test_route_accepts_base64_pdf_and_rejects_corrupt_pdf(tmp_path):
+    settings = Settings(database_path=str(tmp_path / "inspection.sqlite3"))
+    client = TestClient(create_app(settings=settings))
+    payload = {
+        "fixture_id": "matching",
+        "contract_no": "DEMO-CONTRACT-001",
+    }
+
+    accepted = client.post(
+        "/api/inspections/image-vs-api",
+        json={**payload, "image_base64": base64.b64encode(create_blank_pdf_bytes()).decode("ascii")},
+    )
+    rejected = client.post(
+        "/api/inspections/image-vs-api",
+        json={**payload, "image_base64": base64.b64encode(b"%PDF-1.7\ncorrupt").decode("ascii")},
+    )
+
+    assert accepted.status_code == 200
+    assert accepted.json()["overall_status"] == "READY_TO_APPROVE"
+    assert rejected.status_code == 400
 
 
 def test_route_returns_staged_reviewable_result_and_rejects_non_png(tmp_path):

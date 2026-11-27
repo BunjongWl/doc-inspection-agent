@@ -10,6 +10,7 @@ from backend.app.profiles.registry import ProfileRegistry
 from backend.app.providers.interfaces import OCRResult
 from backend.app.providers.mock import MockOCRProvider, MockReasoningProvider
 from backend.app.repositories import SQLiteRepository
+from backend.app.services.document_media import create_blank_pdf_bytes
 from backend.app.services.image_to_record import ImageToRecordService
 
 
@@ -151,6 +152,38 @@ def test_ancillary_chunk_between_idat_chunks_is_rejected_before_providers(tmp_pa
     assert not (tmp_path / "inspection.sqlite3").exists()
 
 
+def test_pdf_upload_returns_reviewable_staged_record(tmp_path):
+    settings = Settings(database_path=str(tmp_path / "inspection.sqlite3"))
+    client = TestClient(create_app(settings=settings))
+    response = post_upload(client, "application/pdf", create_blank_pdf_bytes())
+    result = response.json()
+    staged = SQLiteRepository(settings.database_path).get_inspection(result["inspection_id"])
+
+    assert response.status_code == 200
+    assert result["extracted_data"]["requester"] == "Sample Requester"
+    assert result["overall_status"] == "READY_TO_APPROVE"
+    assert staged["status"] == "READY_TO_APPROVE"
+
+
+def test_pdf_content_type_with_parameters_is_accepted(tmp_path):
+    settings = Settings(database_path=str(tmp_path / "inspection.sqlite3"))
+    client = TestClient(create_app(settings=settings))
+
+    response = post_upload(client, "application/pdf; charset=binary", create_blank_pdf_bytes())
+
+    assert response.status_code == 200
+
+
+def test_pdf_content_type_with_junk_body_is_rejected(tmp_path):
+    settings = Settings(database_path=str(tmp_path / "inspection.sqlite3"))
+    client = TestClient(create_app(settings=settings))
+
+    junk = post_upload(client, "application/pdf", b"not-pdf")
+
+    assert junk.status_code == 400
+    assert not (tmp_path / "inspection.sqlite3").exists()
+
+
 @pytest.mark.parametrize(
     ("content_type", "body", "status_code"),
     [
@@ -164,6 +197,9 @@ def test_ancillary_chunk_between_idat_chunks_is_rejected_before_providers(tmp_pa
         ("image/png", png_with_idat(b"not-zlib-data"), 400),
         ("image/png", png_with_idat(zlib.compress(b"\x00\x00")), 400),
         ("image/png", png_with_ancillary_between_idat(), 400),
+        ("application/pdf", b"", 400),
+        ("application/pdf", b"not-pdf", 400),
+        ("application/pdf", b"%PDF-1.7\ncorrupt", 400),
     ],
 )
 def test_invalid_upload_is_rejected_without_creating_database(tmp_path, content_type, body, status_code):

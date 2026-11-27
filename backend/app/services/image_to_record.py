@@ -6,6 +6,7 @@ from uuid import uuid4
 from backend.app.profiles.registry import ProfileRegistry
 from backend.app.providers.interfaces import OCRProvider, ReasoningProvider
 from backend.app.repositories import SQLiteRepository
+from backend.app.services.document_media import normalize_document_bytes
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 PNG_CHANNELS = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
@@ -141,7 +142,7 @@ class ImageToRecordService:
         self.reasoning_provider = reasoning_provider
 
     def inspect(self, image_bytes: bytes) -> dict[str, object]:
-        validate_png(image_bytes)
+        image_bytes = normalize_document_bytes(image_bytes, "document image", strict_png_chunks=True)
         profile = self.profile_registry.load("IMAGE_TO_RECORD")
         ocr_result = self.ocr_provider.extract(image_bytes, profile)
         result = self.reasoning_provider.evaluate(profile, ocr_result)
