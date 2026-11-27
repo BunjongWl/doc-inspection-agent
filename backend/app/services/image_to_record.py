@@ -45,6 +45,7 @@ def validate_png(image_bytes: bytes) -> None:
     header = None
     has_palette = False
     idat_parts = []
+    idat_run_ended = False
     ends_with_iend = False
     while position < len(image_bytes):
         if position + 8 > len(image_bytes):
@@ -61,6 +62,8 @@ def validate_png(image_bytes: bytes) -> None:
         expected_crc = struct.unpack(">I", image_bytes[data_end:crc_end])[0]
         if zlib.crc32(chunk_type + data) & 0xFFFFFFFF != expected_crc:
             raise _invalid_png("a chunk checksum does not match")
+        if chunk_type != b"IDAT" and idat_parts:
+            idat_run_ended = True
         if header is None and chunk_type != b"IHDR":
             raise _invalid_png("IHDR is not the first chunk")
         if chunk_type == b"IHDR":
@@ -76,6 +79,8 @@ def validate_png(image_bytes: bytes) -> None:
                 raise _invalid_png("PLTE has the wrong length")
             has_palette = True
         elif chunk_type == b"IDAT":
+            if idat_run_ended:
+                raise _invalid_png("IDAT chunks are not consecutive")
             idat_parts.append(data)
         elif chunk_type == b"IEND":
             if length != 0:

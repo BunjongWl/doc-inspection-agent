@@ -36,6 +36,29 @@ def png_with_idat(data):
     return PNG_SIGNATURE + png_header() + png_chunk(b"IDAT", data) + png_chunk(b"IEND", b"")
 
 
+def split_idat_png():
+    compressed = zlib.compress(b"\x00\x00\x00\x00")
+    return (
+        PNG_SIGNATURE
+        + png_header()
+        + png_chunk(b"IDAT", compressed[:3])
+        + png_chunk(b"IDAT", compressed[3:])
+        + png_chunk(b"IEND", b"")
+    )
+
+
+def png_with_ancillary_between_idat():
+    compressed = zlib.compress(b"\x00\x00\x00\x00")
+    return (
+        PNG_SIGNATURE
+        + png_header()
+        + png_chunk(b"IDAT", compressed[:3])
+        + png_chunk(b"tEXt", b"Comment\x00Synthetic")
+        + png_chunk(b"IDAT", compressed[3:])
+        + png_chunk(b"IEND", b"")
+    )
+
+
 def corrupt_checksum():
     image = bytearray(valid_png())
     image[len(PNG_SIGNATURE) + 8 + 13] ^= 0xFF
@@ -110,6 +133,37 @@ def test_missing_required_fields_are_staged_for_review(tmp_path):
     assert SQLiteRepository(str(tmp_path / "inspection.sqlite3")).get_inspection(result["inspection_id"])["status"] == "NEEDS_REVIEW"
 
 
+def test_valid_png_with_adjacent_split_idat_chunks_succeeds(tmp_path):
+    app = create_app(Settings(database_path=str(tmp_path / "inspection.sqlite3")))
+    result = asyncio.run(endpoint_for(app)(make_request("image/png", split_idat_png())))
+    staged = SQLiteRepository(str(tmp_path / "inspection.sqlite3")).get_inspection(result["inspection_id"])
+
+    assert result["overall_status"] == "READY_TO_APPROVE"
+    assert staged["status"] == "READY_TO_APPROVE"
+
+
+def test_ancillary_chunk_between_idat_chunks_is_rejected_before_providers(tmp_path):
+    class UnusedOCR:
+        def extract(self, image_bytes, selected_profile, fixture_id=None):
+            raise AssertionError("the OCR provider must not run for an invalid PNG")
+
+    class UnusedReasoning:
+        def evaluate(self, selected_profile, ocr_result):
+            raise AssertionError("the reasoning provider must not run for an invalid PNG")
+
+    service = ImageToRecordService(
+        SQLiteRepository(str(tmp_path / "inspection.sqlite3")),
+        ProfileRegistry(),
+        UnusedOCR(),
+        UnusedReasoning(),
+    )
+
+    with pytest.raises(ValueError, match="IDAT chunks are not consecutive"):
+        service.inspect(png_with_ancillary_between_idat())
+
+    assert not (tmp_path / "inspection.sqlite3").exists()
+
+
 @pytest.mark.parametrize(
     ("content_type", "body", "status_code"),
     [
@@ -122,6 +176,7 @@ def test_missing_required_fields_are_staged_for_review(tmp_path):
         ("image/png", corrupt_checksum(), 400),
         ("image/png", png_with_idat(b"not-zlib-data"), 400),
         ("image/png", png_with_idat(zlib.compress(b"\x00\x00")), 400),
+        ("image/png", png_with_ancillary_between_idat(), 400),
     ],
 )
 def test_invalid_upload_is_rejected_without_creating_database(tmp_path, content_type, body, status_code):
