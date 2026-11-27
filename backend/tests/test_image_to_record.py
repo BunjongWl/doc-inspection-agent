@@ -1,10 +1,8 @@
-import asyncio
 import struct
 import zlib
 
 import pytest
-from fastapi import HTTPException
-from starlette.requests import Request
+from fastapi.testclient import TestClient
 
 from backend.app.config import Settings
 from backend.app.main import create_app
@@ -65,36 +63,22 @@ def corrupt_checksum():
     return bytes(image)
 
 
-def make_request(content_type, body):
-    messages = [{"type": "http.request", "body": body, "more_body": False}]
-
-    async def receive():
-        return messages.pop(0)
-
-    return Request(
-        {
-            "type": "http",
-            "method": "POST",
-            "path": "/api/inspections/image-to-record",
-            "headers": [(b"content-type", content_type.encode())],
-            "query_string": b"",
-            "server": ("testserver", 80),
-            "client": ("testclient", 123),
-            "scheme": "http",
-        },
-        receive,
+def post_upload(client, content_type, body):
+    return client.post(
+        "/api/inspections/image-to-record",
+        content=body,
+        headers={"content-type": content_type},
     )
 
 
-def endpoint_for(app):
-    return next(route.endpoint for route in app.routes if getattr(route, "path", None) == "/api/inspections/image-to-record")
-
-
 def test_image_to_record_returns_reviewable_staged_record(tmp_path):
-    app = create_app(Settings(database_path=str(tmp_path / "inspection.sqlite3")))
-    result = asyncio.run(endpoint_for(app)(make_request("image/png", valid_png())))
-    staged = SQLiteRepository(str(tmp_path / "inspection.sqlite3")).get_inspection(result["inspection_id"])
+    settings = Settings(database_path=str(tmp_path / "inspection.sqlite3"))
+    client = TestClient(create_app(settings=settings))
+    response = post_upload(client, "image/png", valid_png())
+    result = response.json()
+    staged = SQLiteRepository(settings.database_path).get_inspection(result["inspection_id"])
 
+    assert response.status_code == 200
     assert result["extracted_data"]["date"] == "2026-11-26"
     assert result["extracted_data"]["requester"] == "Sample Requester"
     assert result["extracted_data"]["items"] == ["Sample Cable"]
@@ -134,10 +118,13 @@ def test_missing_required_fields_are_staged_for_review(tmp_path):
 
 
 def test_valid_png_with_adjacent_split_idat_chunks_succeeds(tmp_path):
-    app = create_app(Settings(database_path=str(tmp_path / "inspection.sqlite3")))
-    result = asyncio.run(endpoint_for(app)(make_request("image/png", split_idat_png())))
-    staged = SQLiteRepository(str(tmp_path / "inspection.sqlite3")).get_inspection(result["inspection_id"])
+    settings = Settings(database_path=str(tmp_path / "inspection.sqlite3"))
+    client = TestClient(create_app(settings=settings))
+    response = post_upload(client, "image/png", split_idat_png())
+    result = response.json()
+    staged = SQLiteRepository(settings.database_path).get_inspection(result["inspection_id"])
 
+    assert response.status_code == 200
     assert result["overall_status"] == "READY_TO_APPROVE"
     assert staged["status"] == "READY_TO_APPROVE"
 
@@ -180,10 +167,10 @@ def test_ancillary_chunk_between_idat_chunks_is_rejected_before_providers(tmp_pa
     ],
 )
 def test_invalid_upload_is_rejected_without_creating_database(tmp_path, content_type, body, status_code):
-    app = create_app(Settings(database_path=str(tmp_path / "inspection.sqlite3")))
+    settings = Settings(database_path=str(tmp_path / "inspection.sqlite3"))
+    client = TestClient(create_app(settings=settings))
 
-    with pytest.raises(HTTPException) as error:
-        asyncio.run(endpoint_for(app)(make_request(content_type, body)))
+    response = post_upload(client, content_type, body)
 
-    assert error.value.status_code == status_code
+    assert response.status_code == status_code
     assert not (tmp_path / "inspection.sqlite3").exists()
