@@ -1,8 +1,10 @@
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
 
 from backend.app.config import Settings
 from backend.app.routes.export import create_export_router
 from backend.app.routes.inspections import create_image_vs_api_router, create_inspection_router
+from backend.app.routes.profile_routes import create_profile_router
 from backend.app.profiles.registry import ProfileRegistry
 from backend.app.providers.mock import MockOCRProvider, MockReasoningProvider
 from backend.app.repositories import SQLiteRepository
@@ -21,29 +23,38 @@ def create_app(
 ) -> FastAPI:
     app = FastAPI(title="Configurable Document Inspection Agent")
     app.state.settings = settings or Settings()
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(app.state.settings.allowed_origins),
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    profile_registry = ProfileRegistry(app.state.settings.profile_directory)
+    app.state.profile_registry = profile_registry
     app.state.image_to_record_service = image_to_record_service or ImageToRecordService(
         repository=SQLiteRepository(app.state.settings.database_path),
-        profile_registry=ProfileRegistry(),
+        profile_registry=profile_registry,
         ocr_provider=MockOCRProvider(),
         reasoning_provider=MockReasoningProvider(),
     )
     app.state.review_service = review_service or ReviewService(
         repository=SQLiteRepository(app.state.settings.database_path),
-        profile_registry=ProfileRegistry(),
+        profile_registry=profile_registry,
     )
     app.include_router(create_review_router(app.state.review_service))
     app.state.export_service = ExportService(SQLiteRepository(app.state.settings.database_path))
     app.include_router(create_export_router(app.state.export_service))
     app.state.image_vs_image_service = ImageVsImageService(
         repository=SQLiteRepository(app.state.settings.database_path),
-        profile_registry=ProfileRegistry(),
+        profile_registry=profile_registry,
     )
     app.include_router(create_inspection_router(app.state.image_vs_image_service))
     app.state.image_vs_api_service = ImageVsAPIService(
         repository=SQLiteRepository(app.state.settings.database_path),
-        profile_registry=ProfileRegistry(),
+        profile_registry=profile_registry,
     )
     app.include_router(create_image_vs_api_router(app.state.image_vs_api_service))
+    app.include_router(create_profile_router(profile_registry))
 
     @app.get("/health")
     def health() -> dict[str, str]:
