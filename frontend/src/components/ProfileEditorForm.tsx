@@ -20,7 +20,7 @@ type ProfileEditorFormProps = {
 
 type LoadState = "loading" | "ready" | "error";
 type SaveState = "idle" | "saving" | "saved";
-type ListKey = "input_types" | "fields" | "warning_conditions";
+type ListKey = "input_types" | "fields" | "warning_conditions" | "lookup_api";
 type PendingSwitch = { id: string; name: string };
 
 const stackStyle: CSSProperties = {
@@ -349,6 +349,8 @@ function normalizeProfile(draft: ProfileDefinition): ProfileDefinition {
     input_types: draft.input_types.map((value) => value.trim()),
     fields: draft.fields.map((value) => value.trim()),
     warning_conditions: draft.warning_conditions.map((value) => value.trim()),
+    lookup_api: draft.lookup_api.map((value) => value.trim()),
+    export_endpoint: draft.export_endpoint?.trim() ? draft.export_endpoint.trim() : null,
     rules: draft.rules.map((rule) => {
       const required = requiredFieldsOf(rule);
       const next = {
@@ -409,6 +411,15 @@ function validateProfile(draft: ProfileDefinition): Record<string, string> {
 
   if (draft.warning_conditions.some((value) => !value)) {
     errors.warning_conditions = "Every warning condition needs a name. Type a name or remove the blank row.";
+  }
+
+  if (draft.lookup_api.some((value) => !value)) {
+    errors.lookup_api = "Every lookup endpoint needs a value. Type an endpoint or remove the blank row.";
+  } else {
+    const repeated = duplicateValue(draft.lookup_api);
+    if (repeated) {
+      errors.lookup_api = `Duplicate lookup endpoint: ${repeated}. Each endpoint is listed once.`;
+    }
   }
 
   draft.rules.forEach((rule, index) => {
@@ -1196,6 +1207,45 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                   onAdd={() => addToList("warning_conditions")}
                   onRemove={(index) => removeFromList("warning_conditions", index)}
                 />
+              </div>
+
+              <div className="card-section" style={groupStackStyle}>
+                <div>
+                  <h3 style={groupTitleStyle}>Integration endpoints</h3>
+                  <p style={helpStyle}>
+                    Optional service paths this workflow can call, shared with the downstream system that pulls
+                    confirmed records.
+                  </p>
+                </div>
+                <ListEditor
+                  idPrefix="profile-lookup-api"
+                  addLabel="Add lookup endpoint"
+                  label="Lookup API endpoints"
+                  help="0 or more templates, such as /api/mock-etl/purchase-orders/{purchase_order_number}."
+                  values={draft.lookup_api}
+                  error={fieldErrors.lookup_api}
+                  disabled={saveState === "saving"}
+                  onChange={(index, value) => updateList("lookup_api", index, value)}
+                  onAdd={() => addToList("lookup_api")}
+                  onRemove={(index) => removeFromList("lookup_api", index)}
+                />
+                <div style={fieldStackStyle}>
+                  <label style={labelStyle} htmlFor="profile-export-endpoint">
+                    Confirmed export endpoint
+                  </label>
+                  <p style={helpStyle}>
+                    Optional. The downstream system pulls confirmed records from GET /api/exports/confirmed.json;
+                    leave this blank when the workflow stands alone.
+                  </p>
+                  <input
+                    id="profile-export-endpoint"
+                    type="text"
+                    value={draft.export_endpoint ?? ""}
+                    onChange={(event) => updateDraft({ export_endpoint: event.target.value })}
+                    disabled={saveState === "saving"}
+                    style={inputStyle(false)}
+                  />
+                </div>
               </div>
 
               <details style={detailsStyle}>

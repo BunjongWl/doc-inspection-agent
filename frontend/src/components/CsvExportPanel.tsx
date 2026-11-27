@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type CSSProperties } from "react";
 
-import { fetchConfirmedCsv, type ConfirmedCsv } from "@/lib/api";
+import { fetchConfirmedCsv, fetchConfirmedJson, type ConfirmedCsv, type ConfirmedJsonFeed } from "@/lib/api";
 import { tokens } from "@/styles/tokens";
 
 type CsvExportPanelProps = {
@@ -192,6 +192,34 @@ const styles = {
     color: tokens.color.inkSecondary,
     cursor: "not-allowed",
   },
+  jsonDetails: {
+    marginTop: tokens.space.x3,
+    paddingTop: tokens.space.x3,
+    borderTop: `1px solid ${tokens.color.border}`,
+    minWidth: 0,
+  },
+  jsonSummary: {
+    cursor: "pointer",
+    fontSize: tokens.type.body.size,
+    fontWeight: 600,
+    lineHeight: tokens.type.sectionTitle.lineHeight,
+    color: tokens.color.ink,
+  },
+  jsonFrame: {
+    maxHeight: "320px",
+    margin: `${tokens.space.x2} 0 0`,
+    padding: tokens.space.x3,
+    overflow: "auto",
+    border: `1px solid ${tokens.color.border}`,
+    borderRadius: tokens.radius.control,
+    background: tokens.color.surface,
+    color: tokens.color.ink,
+    fontFamily: "ui-monospace, \"Cascadia Mono\", \"Segoe UI Mono\", monospace",
+    fontSize: tokens.type.caption.size,
+    lineHeight: tokens.type.caption.lineHeight,
+    whiteSpace: "pre-wrap" as const,
+    overflowWrap: "anywhere" as const,
+  },
 } satisfies Record<string, CSSProperties>;
 
 function ShieldCheckIcon() {
@@ -282,11 +310,12 @@ function downloadHelp(state: LoadState, refreshing: boolean, rows: number) {
   if (rows === 0) {
     return "The download unlocks after the first record is confirmed.";
   }
-  return "Downloads the exact text served by GET /api/exports/confirmed.csv.";
+  return "Downloads the exact data served by the confirmed CSV and JSON endpoints.";
 }
 
 export function CsvExportPanel({ refreshKey = 0 }: CsvExportPanelProps) {
   const [data, setData] = useState<ConfirmedCsv | null>(null);
+  const [jsonData, setJsonData] = useState<ConfirmedJsonFeed | null>(null);
   const [state, setState] = useState<LoadState>("loading");
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -300,12 +329,13 @@ export function CsvExportPanel({ refreshKey = 0 }: CsvExportPanelProps) {
     if (data === null) {
       setState("loading");
     }
-    fetchConfirmedCsv(controller.signal)
-      .then((payload) => {
+    Promise.all([fetchConfirmedCsv(controller.signal), fetchConfirmedJson(controller.signal)])
+      .then(([csvPayload, jsonPayload]) => {
         if (!mounted) {
           return;
         }
-        setData(payload);
+        setData(csvPayload);
+        setJsonData(jsonPayload);
         setState("ready");
         setRefreshing(false);
       })
@@ -331,6 +361,7 @@ export function CsvExportPanel({ refreshKey = 0 }: CsvExportPanelProps) {
   const columns = data?.header ?? [];
   const isReady = state === "ready" && data !== null;
   const canDownload = isReady && rows.length > 0;
+  const canDownloadJson = canDownload && jsonData !== null;
 
   const download = () => {
     if (!data || !canDownload) {
@@ -341,6 +372,21 @@ export function CsvExportPanel({ refreshKey = 0 }: CsvExportPanelProps) {
     const link = document.createElement("a");
     link.href = url;
     link.download = "confirmed.csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const downloadJson = () => {
+    if (!jsonData || !canDownloadJson) {
+      return;
+    }
+    const blob = new Blob([jsonData.raw], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "confirmed.json";
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -391,6 +437,17 @@ export function CsvExportPanel({ refreshKey = 0 }: CsvExportPanelProps) {
             >
               <DownloadIcon />
               Download confirmed.csv
+            </button>
+            <button
+              type="button"
+              className="button-secondary"
+              disabled={!canDownloadJson}
+              onClick={downloadJson}
+              aria-describedby="csv-download-help"
+              style={canDownloadJson ? undefined : styles.buttonDisabled}
+            >
+              <DownloadIcon />
+              Download confirmed.json
             </button>
             {state === "error" ? null : (
               <button
@@ -486,6 +543,12 @@ export function CsvExportPanel({ refreshKey = 0 }: CsvExportPanelProps) {
                   </tbody>
                 </table>
               </div>
+              {jsonData ? (
+                <details style={styles.jsonDetails}>
+                  <summary style={styles.jsonSummary}>Preview confirmed.json API payload</summary>
+                  <pre style={styles.jsonFrame} data-json-preview="confirmed">{jsonData.raw}</pre>
+                </details>
+              ) : null}
             </div>
           ) : null}
         </div>

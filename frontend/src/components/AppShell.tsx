@@ -17,6 +17,14 @@ const connectionLabels: Record<ConnectionState, string> = {
   offline: "Offline",
 };
 
+const topologyLabels: Record<string, string> = {
+  single_model: "Single model",
+  split_ocr_llm: "Split OCR + LLM",
+  ocr_only: "OCR only",
+  llm_only: "LLM only",
+  unconfigured: "Unconfigured",
+};
+
 function ConnectionIcon({ state }: { state: ConnectionState }) {
   const common = {
     className: "badge-icon",
@@ -146,6 +154,11 @@ export function AppShell({ active, children }: AppShellProps) {
           </nav>
           <div className="header-tools">
             <StatusBadge status={runtimeStatus} />
+            {runtime?.provider_mode === "live" && runtime.topology ? (
+              <span className="meta-chip" data-topology-chip title="AI runtime topology">
+                {topologyLabels[runtime.topology] ?? "Unconfigured"}
+              </span>
+            ) : null}
             <span
               className={`connection connection--${connection}`}
               role="status"

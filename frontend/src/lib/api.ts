@@ -14,6 +14,7 @@ export type ProfileDefinition = {
   input_types: string[];
   fields: string[];
   lookup_api: string[];
+  export_endpoint?: string | null;
   rules: ProfileRule[];
   action_label: string;
   warning_conditions: string[];
@@ -94,8 +95,12 @@ async function requestJson<T>(path: string, signal?: AbortSignal): Promise<T> {
 
 export type RuntimeInfo = {
   provider_mode: "mock" | "live";
+  topology?: string;
+  ocr_api_style?: string;
   ocr_configured: boolean;
   llm_configured: boolean;
+  ocr_auth_configured?: boolean;
+  llm_auth_configured?: boolean;
 };
 
 export function fetchRuntimeInfo(signal?: AbortSignal) {
@@ -471,6 +476,48 @@ export async function fetchConfirmedCsv(signal?: AbortSignal): Promise<Confirmed
     const raw = await response.text();
     const { header, rows } = parseCsvTable(raw);
     return { raw, header, rows };
+  } finally {
+    guard.release();
+  }
+}
+
+export type ConfirmedJsonFeed = {
+  count: number;
+  records: Record<string, unknown>[];
+  raw: string;
+};
+
+export async function fetchConfirmedJson(signal?: AbortSignal): Promise<ConfirmedJsonFeed> {
+  const guard = guardRequest(signal, exportTimeoutMs);
+  try {
+    let response: Response;
+    try {
+      response = await fetch("/api/exports/confirmed.json", {
+        method: "GET",
+        signal: guard.signal,
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+      });
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") {
+        throw new Error("The confirmed JSON feed timed out before the mock backend answered. Try again.");
+      }
+      throw new Error(
+        "The confirmed JSON feed could not be reached. Check that the FastAPI service runs on port 8098, then try again.",
+      );
+    }
+    if (!response.ok) {
+      throw new Error(await describeFailure(response));
+    }
+    const raw = await response.text();
+    const payload = JSON.parse(raw) as { count?: unknown; records?: unknown };
+    const records = Array.isArray(payload.records)
+      ? payload.records.filter(
+          (record): record is Record<string, unknown> => Boolean(record) && typeof record === "object",
+        )
+      : [];
+    const count = typeof payload.count === "number" ? payload.count : records.length;
+    return { count, records, raw };
   } finally {
     guard.release();
   }
