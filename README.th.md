@@ -232,6 +232,7 @@ LLM_MODEL=your-reasoning-model
 | `POST` | `/api/inspections/image-vs-image` | ตรวจชุดวางบิลสองหรือสามฉบับ |
 | `POST` | `/api/inspections/image-vs-api` | ตรวจเอกสารเทียบกับข้อมูลอ้างอิงจำลอง |
 | `POST` | `/api/inspections/image-to-record` | ตรวจเอกสาร PDF หรือ PNG หนึ่งฉบับจาก raw body |
+| `GET` | `/api/inspections` | แสดงรายการผลตรวจล่าสุดที่จัดเก็บไว้และยืนยันแล้ว เรียงจากใหม่ที่สุด จำกัดด้วย `limit` |
 | `GET` | `/api/inspections/{inspection_id}` | อ่านผลตรวจที่จัดเก็บไว้และค่าที่มีผลจริง |
 | `PATCH` | `/api/inspections/{inspection_id}/fields` | แก้ไขหนึ่งฟิลด์ด้วย `field`, `value`, `actor`, `reason` |
 | `POST` | `/api/inspections/{inspection_id}/recheck` | คำนวณ checklist และสถานะรวมใหม่ |

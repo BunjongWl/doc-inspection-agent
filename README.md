@@ -279,6 +279,7 @@ All routes are served by the backend on `8098` and proxied under the same paths 
 | `POST` | `/api/inspections/image-vs-image` | Inspect a two- or three-document billing set |
 | `POST` | `/api/inspections/image-vs-api` | Inspect a document against mock reference data |
 | `POST` | `/api/inspections/image-to-record` | Inspect one PDF or PNG document as a raw body |
+| `GET` | `/api/inspections` | List recent staged and confirmed inspections, newest first, bounded by `limit` |
 | `GET` | `/api/inspections/{inspection_id}` | Read the staged inspection and its effective values |
 | `PATCH` | `/api/inspections/{inspection_id}/fields` | Edit one field with `field`, `value`, `actor`, `reason` |
 | `POST` | `/api/inspections/{inspection_id}/recheck` | Recompute the checklist and overall status |

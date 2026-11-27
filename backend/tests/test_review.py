@@ -73,6 +73,56 @@ def review_client(repository, service):
     return TestClient(app)
 
 
+def checklist_item(rule_name, status):
+    return {
+        "rule_name": rule_name,
+        "doc_1_value": None,
+        "reference_value": None,
+        "status": status,
+        "reason": "Synthetic checklist item",
+    }
+
+
+def seed_inspection(repository, inspection_id, status, updated_at, checklist, events=()):
+    repository.create_inspection(
+        {
+            "inspection_id": inspection_id,
+            "profile_id": "IMAGE_TO_RECORD",
+            "mode": "IMAGE_TO_RECORD",
+            "status": status,
+            "result": {
+                "profile_id": "IMAGE_TO_RECORD",
+                "mode": "IMAGE_TO_RECORD",
+                "overall_status": "NEEDS_REVIEW",
+                "extracted_data": {
+                    "date": "2026-11-26",
+                    "requester": "Sample Requester",
+                    "items": ["Sample Cable"],
+                    "quantity": [2],
+                    "unit": ["pieces"],
+                    "signature_present": True,
+                },
+                "checklist": checklist,
+                "processing_node": "mock-reasoning",
+                "latency_sec": 0,
+                "field_evidence": {},
+            },
+            "created_at": "2026-11-26T00:00:00Z",
+            "updated_at": updated_at,
+        }
+    )
+    for event_type, details in events:
+        repository.append_audit_event(
+            inspection_id,
+            {
+                "event_type": event_type,
+                "actor": "sample-reviewer",
+                "occurred_at": updated_at,
+                "details": details,
+            },
+        )
+
+
 def test_edit_preserves_original_and_appends_audit_event(tmp_path):
     repository, service = setup_review(tmp_path)
 
@@ -503,3 +553,102 @@ def test_mock_etl_refresh_preserves_explicit_purchase_order_edits(tmp_path):
     assert checks["item_identity_match"]["status"] == "PASS"
     assert checks["total_match"]["status"] == "PASS"
     assert checks["po_approver_signature_check"]["status"] == "PASS"
+
+
+def test_recent_inspections_returns_empty_payload_on_fresh_database_and_rejects_invalid_limit(tmp_path):
+    client = TestClient(create_app(settings=Settings(database_path=str(tmp_path / "fresh.sqlite3"))))
+
+    empty = client.get("/api/inspections")
+    assert empty.status_code == 200
+    assert empty.json() == {"count": 0, "inspections": []}
+
+    for invalid_limit in ("0", "101", "not-a-number"):
+        rejected = client.get("/api/inspections", params={"limit": invalid_limit})
+        assert rejected.status_code == 422
+
+
+def test_recent_inspections_orders_newest_first_and_reports_latest_counts(tmp_path):
+    repository = SQLiteRepository(str(tmp_path / "inspection.sqlite3"))
+    repository.initialize()
+    stale_checklist = [checklist_item(f"check_{index}", "PASS" if index < 7 else "WARNING") for index in range(10)]
+    rechecked_checklist = [checklist_item(f"check_{index}", "PASS" if index < 9 else "WARNING") for index in range(10)]
+    seed_inspection(
+        repository,
+        "sample-staged-001",
+        "NEEDS_REVIEW",
+        "2026-11-26T00:00:00Z",
+        stale_checklist,
+        [("field_edited", {"field": "quantity", "original_value": [], "edited_value": [2], "reason": "Counted"})],
+    )
+    seed_inspection(
+        repository,
+        "sample-rechecked-001",
+        "NEEDS_REVIEW",
+        "2026-11-26T01:00:00Z",
+        stale_checklist,
+        [
+            ("field_edited", {"field": "quantity", "original_value": [], "edited_value": [2], "reason": "Counted"}),
+            ("rechecked", {"status": "NEEDS_REVIEW", "unresolved_fields": [], "unresolved_checks": ["check_9"], "checklist": rechecked_checklist}),
+        ],
+    )
+    seed_inspection(
+        repository,
+        "sample-confirmed-001",
+        "CONFIRMED",
+        "2026-11-26T02:00:00Z",
+        stale_checklist,
+        [("decision", {"decision": "confirmed", "reason": "All values checked"})],
+    )
+    client = TestClient(create_app(settings=Settings(database_path=repository.database_path)))
+
+    listing = client.get("/api/inspections")
+
+    assert listing.status_code == 200
+    body = listing.json()
+    assert body["count"] == 3
+    assert [item["inspection_id"] for item in body["inspections"]] == [
+        "sample-confirmed-001",
+        "sample-rechecked-001",
+        "sample-staged-001",
+    ]
+    newest, rechecked, staged = body["inspections"]
+    assert newest["status"] == "CONFIRMED"
+    assert newest["checks_passed"] == 6
+    assert newest["checks_total"] == 6
+    assert newest["audit_count"] == 1
+    assert rechecked["checks_passed"] == 9
+    assert rechecked["checks_total"] == 10
+    assert rechecked["audit_count"] == 2
+    assert staged["checks_passed"] == 7
+    assert staged["checks_total"] == 10
+    assert staged["audit_count"] == 1
+    for item in body["inspections"]:
+        assert item["profile_id"] == "IMAGE_TO_RECORD"
+        assert item["mode"] == "IMAGE_TO_RECORD"
+        assert item["overall_status"] == "NEEDS_REVIEW"
+        assert item["created_at"] == "2026-11-26T00:00:00Z"
+        assert item["updated_at"]
+
+    limited = client.get("/api/inspections", params={"limit": 1})
+    assert limited.status_code == 200
+    assert limited.json() == {"count": 1, "inspections": [newest]}
+
+
+def test_confirmation_response_includes_recalculated_all_pass_checklist(tmp_path):
+    repository, service = setup_review(tmp_path)
+    client = review_client(repository, service)
+
+    client.patch(
+        "/api/inspections/sample-inspection-001/fields",
+        json={"field": "quantity", "value": [2], "actor": "sample-reviewer", "reason": "Read quantity from page"},
+    )
+    confirmed = client.post(
+        "/api/inspections/sample-inspection-001/confirm",
+        json={"action": "confirm", "actor": "sample-reviewer", "reason": "All values checked"},
+    )
+
+    assert confirmed.status_code == 200
+    body = confirmed.json()
+    assert body["status"] == "CONFIRMED"
+    assert body["checklist"]
+    assert all(item["status"] == "PASS" for item in body["checklist"])

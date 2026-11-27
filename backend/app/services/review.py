@@ -144,7 +144,40 @@ class ReviewService:
             raise ReviewError(f"checks are unresolved: {', '.join(unresolved_checks)}", 409)
         self.repository.set_inspection_status(inspection_id, "CONFIRMED", self._now())
         self._append_event(inspection_id, "decision", actor, {"decision": "confirmed", "reason": reason})
-        return self.get(inspection_id)
+        review = self.get(inspection_id)
+        review["checklist"] = checklist
+        return review
+
+    def list_recent(self, limit: int = 20) -> dict[str, Any]:
+        records = self.repository.list_inspections(limit)
+        return {"count": len(records), "inspections": [self._summary(record) for record in records]}
+
+    def _summary(self, record: dict[str, Any]) -> dict[str, Any]:
+        if record["latest_recheck_checklist"] is not None:
+            checklist = record["latest_recheck_checklist"]
+        elif record["status"] == "CONFIRMED":
+            checklist = self._confirmed_checklist(record["inspection_id"])
+        else:
+            checklist = record["result"].get("checklist") or []
+        return {
+            "inspection_id": record["inspection_id"],
+            "profile_id": record["profile_id"],
+            "mode": record["mode"],
+            "status": record["status"],
+            "overall_status": record["result"].get("overall_status"),
+            "checks_passed": sum(1 for item in checklist if item.get("status") == "PASS"),
+            "checks_total": len(checklist),
+            "audit_count": record["audit_count"],
+            "created_at": record["created_at"],
+            "updated_at": record["updated_at"],
+        }
+
+    def _confirmed_checklist(self, inspection_id: str) -> list[dict[str, Any]]:
+        record = self._record_or_404(inspection_id)
+        events = self.repository.list_audit_events(inspection_id)
+        effective_values = self._human_values(record["result"].get("extracted_data", {}), events)
+        profile = self.profile_registry.load(record["profile_id"])
+        return self._recalculated_checklist(record, profile, effective_values, events)
 
     def _record_or_404(self, inspection_id: str) -> dict[str, Any]:
         self.repository.initialize()

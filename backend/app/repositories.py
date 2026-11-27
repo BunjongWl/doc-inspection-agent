@@ -56,6 +56,62 @@ class SQLiteRepository:
             "updated_at": row["updated_at"],
         }
 
+    def list_inspections(self, limit: int = 20) -> list[dict[str, Any]]:
+        self.initialize()
+        with closing(connect_database(self.database_path)) as connection:
+            rows = connection.execute(
+                """
+                SELECT
+                    i.inspection_id,
+                    i.profile_id,
+                    i.mode,
+                    i.status,
+                    i.result_json,
+                    i.created_at,
+                    i.updated_at,
+                    (
+                        SELECT COUNT(*)
+                        FROM audit_events AS a
+                        WHERE a.inspection_id = i.inspection_id
+                    ) AS audit_count,
+                    (
+                        SELECT a.details_json
+                        FROM audit_events AS a
+                        WHERE a.inspection_id = i.inspection_id AND a.event_type = 'rechecked'
+                        ORDER BY a.event_id DESC
+                        LIMIT 1
+                    ) AS latest_recheck_json
+                FROM inspections AS i
+                ORDER BY i.updated_at DESC, i.rowid DESC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+        inspections: list[dict[str, Any]] = []
+        try:
+            for row in rows:
+                latest_recheck = None
+                if row["latest_recheck_json"] is not None:
+                    checklist = json.loads(row["latest_recheck_json"]).get("checklist")
+                    if isinstance(checklist, list):
+                        latest_recheck = checklist
+                inspections.append(
+                    {
+                        "inspection_id": row["inspection_id"],
+                        "profile_id": row["profile_id"],
+                        "mode": row["mode"],
+                        "status": row["status"],
+                        "result": json.loads(row["result_json"]),
+                        "audit_count": int(row["audit_count"]),
+                        "latest_recheck_checklist": latest_recheck,
+                        "created_at": row["created_at"],
+                        "updated_at": row["updated_at"],
+                    }
+                )
+        except json.JSONDecodeError as error:
+            raise ValueError("stored inspection data is invalid JSON") from error
+        return inspections
+
     def set_inspection_status(self, inspection_id: str, status: str, updated_at: str) -> None:
         with closing(connect_database(self.database_path)) as connection:
             cursor = connection.execute(

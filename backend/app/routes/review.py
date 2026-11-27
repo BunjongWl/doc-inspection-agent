@@ -1,6 +1,6 @@
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.app.services.review import ReviewError, ReviewService
@@ -37,6 +37,10 @@ def create_review_router(service: ReviewService) -> APIRouter:
             return operation(*args)
         except ReviewError as error:
             raise HTTPException(status_code=error.status_code, detail=str(error)) from error
+
+    @router.get("")
+    def list_recent(limit: int = Query(default=20, ge=1, le=100)) -> dict[str, Any]:
+        return run(service.list_recent, limit)
 
     @router.get("/{inspection_id}")
     def get_review(inspection_id: str) -> dict[str, Any]:
