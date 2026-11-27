@@ -1,18 +1,41 @@
 export const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
 
-export type PngPayload = {
+export const PDF_SIGNATURE = [0x25, 0x50, 0x44, 0x46, 0x2d] as const;
+
+export type DocumentKind = "png" | "pdf";
+
+export type DocumentPayload = {
   name: string;
   bytes: Uint8Array<ArrayBuffer>;
   base64: string;
+  kind: DocumentKind;
+  mimeType: "image/png" | "application/pdf";
 };
 
-export class PngFileError extends Error {}
+export class DocumentFileError extends Error {}
 
 export function hasPngSignature(bytes: Uint8Array): boolean {
   if (bytes.length < PNG_SIGNATURE.length) {
     return false;
   }
   return PNG_SIGNATURE.every((value, index) => bytes[index] === value);
+}
+
+export function hasPdfSignature(bytes: Uint8Array): boolean {
+  if (bytes.length < PDF_SIGNATURE.length) {
+    return false;
+  }
+  return PDF_SIGNATURE.every((value, index) => bytes[index] === value);
+}
+
+export function documentKindOf(bytes: Uint8Array): DocumentKind | null {
+  if (hasPngSignature(bytes)) {
+    return "png";
+  }
+  if (hasPdfSignature(bytes)) {
+    return "pdf";
+  }
+  return null;
 }
 
 export function toBase64(bytes: Uint8Array): string {
@@ -24,8 +47,8 @@ export function toBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-export function toDataUrl(payload: PngPayload): string {
-  return `data:image/png;base64,${payload.base64}`;
+export function toDataUrl(payload: DocumentPayload): string {
+  return `data:${payload.mimeType};base64,${payload.base64}`;
 }
 
 export function describeByteLength(byteLength: number): string {
@@ -38,19 +61,31 @@ export function describeByteLength(byteLength: number): string {
   return `${Math.round(byteLength / 104857.6) / 10} MB`;
 }
 
-export async function readPngBlob(blob: Blob, name: string): Promise<PngPayload> {
+export async function readDocumentBlob(blob: Blob, name: string): Promise<DocumentPayload> {
   const bytes = new Uint8Array(await blob.arrayBuffer());
-  if (!hasPngSignature(bytes)) {
-    throw new PngFileError(`${name} is not a PNG image. Choose a file that starts with the PNG signature.`);
+  const kind = documentKindOf(bytes);
+  if (!kind) {
+    throw new DocumentFileError(
+      `${name} is not a PDF or PNG document. Choose a file that starts with the PNG signature or the %PDF- header.`,
+    );
   }
-  if (bytes.length <= PNG_SIGNATURE.length) {
-    throw new PngFileError(`${name} holds no image data. Choose a PNG document with visible content.`);
+  if (bytes.length <= PDF_SIGNATURE.length) {
+    throw new DocumentFileError(`${name} holds no document data. Choose a PDF or PNG document with visible content.`);
   }
-  return { name, bytes, base64: toBase64(bytes) };
+  if (kind === "png" && bytes.length <= PNG_SIGNATURE.length) {
+    throw new DocumentFileError(`${name} holds no image data. Choose a PNG document with visible content.`);
+  }
+  return {
+    name,
+    bytes,
+    base64: toBase64(bytes),
+    kind,
+    mimeType: kind === "png" ? "image/png" : "application/pdf",
+  };
 }
 
-export async function readPngFile(file: File): Promise<PngPayload> {
-  return readPngBlob(file, file.name);
+export async function readDocumentFile(file: File): Promise<DocumentPayload> {
+  return readDocumentBlob(file, file.name);
 }
 
 function crc32(bytes: Uint8Array): number {
@@ -82,7 +117,11 @@ async function deflate(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<Array
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
-export async function createDemoPng(label: string): Promise<PngPayload> {
+function slugFor(label: string) {
+  return label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+}
+
+export async function createDemoPng(label: string): Promise<DocumentPayload> {
   const header = new Uint8Array(13);
   const headerView = new DataView(header.buffer);
   headerView.setUint32(0, 1);
@@ -107,6 +146,51 @@ export async function createDemoPng(label: string): Promise<PngPayload> {
     bytes.set(chunk, offset);
     offset += chunk.length;
   }
-  const name = `mock-demo-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}.png`;
-  return { name, bytes, base64: toBase64(bytes) };
+  return {
+    name: `mock-demo-${slugFor(label)}.png`,
+    bytes,
+    base64: toBase64(bytes),
+    kind: "png",
+    mimeType: "image/png",
+  };
+}
+
+function escapePdfText(value: string) {
+  return value.replaceAll("\\", "\\\\").replaceAll("(", "\\(").replaceAll(")", "\\)");
+}
+
+function buildDemoPdfText(label: string): string {
+  const encoder = new TextEncoder();
+  const content = `BT\n/F1 14 Tf\n24 150 Td\n(${escapePdfText(label)}) Tj\nET\n`;
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+    `<< /Length ${encoder.encode(content).length} >>\nstream\n${content}endstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  let pdf = "%PDF-1.4\n";
+  const offsets: number[] = [];
+  objects.forEach((body, index) => {
+    offsets.push(encoder.encode(pdf).length);
+    pdf += `${index + 1} 0 obj\n${body}\nendobj\n`;
+  });
+  const xrefOffset = encoder.encode(pdf).length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const offset of offsets) {
+    pdf += `${String(offset).padStart(10, "0")} 00000 n \n`;
+  }
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
+  return pdf;
+}
+
+export async function createDemoPdf(label: string): Promise<DocumentPayload> {
+  const bytes = new TextEncoder().encode(buildDemoPdfText(label));
+  return {
+    name: `mock-demo-${slugFor(label)}.pdf`,
+    bytes,
+    base64: toBase64(bytes),
+    kind: "pdf",
+    mimeType: "application/pdf",
+  };
 }

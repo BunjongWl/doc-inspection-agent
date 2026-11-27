@@ -11,17 +11,18 @@ import {
   type ProfileDefinition,
 } from "@/lib/api";
 import {
+  createDemoPdf,
   createDemoPng,
   describeByteLength,
-  PngFileError,
-  readPngBlob,
-  readPngFile,
+  DocumentFileError,
+  readDocumentBlob,
+  readDocumentFile,
   toDataUrl,
-  type PngPayload,
+  type DocumentPayload,
 } from "@/lib/png";
 import { tokens } from "@/styles/tokens";
 
-type Slot = "single" | "invoice" | "purchase_order";
+type Slot = "single" | "billing_note" | "invoice" | "purchase_order";
 
 type CameraState = "idle" | "starting" | "live";
 
@@ -38,6 +39,9 @@ type FixtureOption = {
 const fixtureOptions: Record<InspectionMode, FixtureOption[]> = {
   IMAGE_TO_RECORD: [],
   IMAGE_VS_IMAGE: [
+    { value: "synthetic_set_1", label: "3-doc billing set 1 (clean tax invoice and signed PO)" },
+    { value: "synthetic_set_2", label: "3-doc billing set 2 (non-tax invoice, discount lines)" },
+    { value: "synthetic_set_3", label: "3-doc billing set 3 (unsigned PO and missing tax header)" },
     { value: "matching", label: "Matching invoice and purchase order" },
     { value: "mismatch", label: "Quantity and total mismatch" },
     { value: "ambiguous", label: "Ambiguous item rows" },
@@ -134,6 +138,33 @@ const styles = {
     objectFit: "contain" as const,
     borderRadius: tokens.radius.control,
     background: tokens.color.surface,
+  },
+  previewStrip: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.space.x2,
+    padding: tokens.space.x2,
+    border: `1px solid ${tokens.color.border}`,
+    borderRadius: tokens.radius.control,
+    background: tokens.color.surface,
+    minWidth: 0,
+  },
+  previewStripIcon: {
+    flex: "none",
+    display: "inline-flex",
+    width: tokens.size.iconMedium,
+    height: tokens.size.iconMedium,
+    color: tokens.color.inkSecondary,
+  },
+  previewStripName: {
+    margin: 0,
+    minWidth: 0,
+    flex: "1 1 auto",
+    overflowWrap: "anywhere" as const,
+    fontSize: tokens.type.caption.size,
+    fontWeight: tokens.type.caption.weight,
+    lineHeight: tokens.type.caption.lineHeight,
+    color: tokens.color.ink,
   },
   previewMeta: {
     margin: 0,
@@ -275,9 +306,49 @@ function FieldError({ id, message }: { id: string; message?: string }) {
   );
 }
 
-function ImagePreview({ payload }: { payload: PngPayload | null }) {
+function DocumentIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z" />
+      <path d="M14 3v6h6" />
+      <path d="M8 13h8" />
+      <path d="M8 17h5" />
+    </svg>
+  );
+}
+
+function ImagePreview({ payload }: { payload: DocumentPayload | null }) {
   if (!payload) {
-    return <div style={styles.previewEmpty}>No image chosen yet.</div>;
+    return <div style={styles.previewEmpty}>No document chosen yet.</div>;
+  }
+  if (payload.kind === "pdf") {
+    return (
+      <div style={styles.preview}>
+        <div style={styles.previewStrip}>
+          <span style={styles.previewStripIcon} aria-hidden="true">
+            <DocumentIcon />
+          </span>
+          <span
+            className="badge badge--neutral"
+            style={{ flex: "none", border: `1px solid ${tokens.color.border}` }}
+          >
+            PDF
+          </span>
+          <p style={styles.previewStripName} title={payload.name}>
+            {payload.name}
+          </p>
+        </div>
+        <p style={styles.previewMeta}>{describeByteLength(payload.bytes.length)} · PDF document</p>
+      </div>
+    );
   }
   return (
     <div style={styles.preview}>
@@ -293,7 +364,7 @@ type ImageFieldProps = {
   id: Slot;
   label: string;
   help: string;
-  payload: PngPayload | null;
+  payload: DocumentPayload | null;
   error?: string;
   busy: boolean;
   onFile: (file: File) => void;
@@ -315,7 +386,7 @@ function ImageField({ id, label, help, payload, error, busy, onFile, onDemo }: I
         id={id}
         className="sr-only"
         type="file"
-        accept="image/png,.png"
+        accept="image/png,application/pdf,.png,.pdf"
         disabled={busy}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? `${helpId} ${errorId}` : helpId}
@@ -329,7 +400,7 @@ function ImageField({ id, label, help, payload, error, busy, onFile, onDemo }: I
       />
       <div className="action-row">
         <label htmlFor={id} className="button-secondary button-small">
-          Choose PNG file
+          Choose PDF or PNG
         </label>
         <button
           type="button"
@@ -348,12 +419,13 @@ function ImageField({ id, label, help, payload, error, busy, onFile, onDemo }: I
 
 export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
   const mode = (profile?.mode ?? "IMAGE_TO_RECORD") as InspectionMode;
-  const [single, setSingle] = useState<PngPayload | null>(null);
-  const [invoice, setInvoice] = useState<PngPayload | null>(null);
-  const [purchaseOrder, setPurchaseOrder] = useState<PngPayload | null>(null);
+  const [single, setSingle] = useState<DocumentPayload | null>(null);
+  const [billingNote, setBillingNote] = useState<DocumentPayload | null>(null);
+  const [invoice, setInvoice] = useState<DocumentPayload | null>(null);
+  const [purchaseOrder, setPurchaseOrder] = useState<DocumentPayload | null>(null);
   const [contractNo, setContractNo] = useState("");
   const [fixtureId, setFixtureId] = useState(fixtureOptions[mode][0]?.value ?? "matching");
-  const [nextCapture, setNextCapture] = useState<"invoice" | "purchase_order">("invoice");
+  const [nextCapture, setNextCapture] = useState<"billing_note" | "invoice" | "purchase_order">("billing_note");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [cameraState, setCameraState] = useState<CameraState>("idle");
@@ -377,11 +449,12 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
   useEffect(() => {
     const nextMode = (profile?.mode ?? "IMAGE_TO_RECORD") as InspectionMode;
     setSingle(null);
+    setBillingNote(null);
     setInvoice(null);
     setPurchaseOrder(null);
     setContractNo("");
     setFixtureId(fixtureOptions[nextMode][0]?.value ?? "matching");
-    setNextCapture("invoice");
+    setNextCapture("billing_note");
     setFieldErrors({});
     setFormError(null);
     setCameraError(null);
@@ -417,9 +490,12 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
   const showsContract = mode === "IMAGE_VS_API";
   const showsFixture = fixtureOptions[mode].length > 0;
 
-  const applyPayload = (slot: Slot, payload: PngPayload) => {
+  const applyPayload = (slot: Slot, payload: DocumentPayload) => {
     if (slot === "single") {
       setSingle(payload);
+    }
+    if (slot === "billing_note") {
+      setBillingNote(payload);
     }
     if (slot === "invoice") {
       setInvoice(payload);
@@ -437,13 +513,13 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
 
   const handleFile = async (slot: Slot, file: File) => {
     try {
-      const payload = await readPngFile(file);
+      const payload = await readDocumentFile(file);
       applyPayload(slot, payload);
     } catch (error) {
       const message =
-        error instanceof PngFileError
+        error instanceof DocumentFileError
           ? error.message
-          : `${file.name} could not be read. Choose a PNG image and try again.`;
+          : `${file.name} could not be read. Choose a PDF or PNG document and try again.`;
       setFieldErrors((current) => ({ ...current, [slot]: message }));
     }
   };
@@ -456,7 +532,24 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
         setContractNo("DEMO-CONTRACT-001");
       }
     } catch {
-      setFormError("The demo sample image could not be built in this browser. Choose a PNG file instead.");
+      setFormError("The demo sample image could not be built in this browser. Choose a PDF or PNG file instead.");
+    }
+  };
+
+  const loadDemoPdfSet = async () => {
+    try {
+      const [bill, invoiceDocument, purchaseOrderDocument] = await Promise.all([
+        createDemoPdf(`${mode} billing note sample`),
+        createDemoPdf(`${mode} invoice sample`),
+        createDemoPdf(`${mode} purchase order sample`),
+      ]);
+      setBillingNote(bill);
+      setInvoice(invoiceDocument);
+      setPurchaseOrder(purchaseOrderDocument);
+      setFieldErrors({});
+      setFormError(null);
+    } catch {
+      setFormError("The demo PDF set could not be built in this browser. Choose a PDF or PNG file instead.");
     }
   };
 
@@ -510,10 +603,16 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
       return;
     }
     try {
-      const payload = await readPngBlob(blob, `camera-capture-${mode.toLowerCase()}.png`);
+      const payload = await readDocumentBlob(blob, `camera-capture-${mode.toLowerCase()}.png`);
       if (showsPair) {
         applyPayload(nextCapture, payload);
-        setNextCapture(nextCapture === "invoice" ? "purchase_order" : "invoice");
+        setNextCapture(
+          nextCapture === "billing_note"
+            ? "invoice"
+            : nextCapture === "invoice"
+              ? "purchase_order"
+              : "billing_note",
+        );
       } else {
         applyPayload("single", payload);
       }
@@ -527,13 +626,13 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
     const errors: Record<string, string> = {};
     if (showsPair) {
       if (!invoice) {
-        errors.invoice = "Add the invoice PNG before running the comparison.";
+        errors.invoice = "Add the invoice document before running the comparison.";
       }
       if (!purchaseOrder) {
-        errors.purchase_order = "Add the purchase order PNG before running the comparison.";
+        errors.purchase_order = "Add the purchase order document before running the comparison.";
       }
     } else if (!single) {
-      errors.single = "Add one PNG document image before running the inspection.";
+      errors.single = "Add one PDF or PNG document before running the inspection.";
     }
     if (showsContract && contractNo.trim().length === 0) {
       errors.contract_no = "Enter the contract number this return form belongs to.";
@@ -557,13 +656,13 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
     try {
       let result: InspectionResult;
       if (mode === "IMAGE_VS_IMAGE" && invoice && purchaseOrder) {
-        result = await inspectImageVsImage({ invoice, purchaseOrder, fixtureId }, controller.signal);
+        result = await inspectImageVsImage({ invoice, purchaseOrder, billingNote, fixtureId }, controller.signal);
       } else if (mode === "IMAGE_VS_API" && single) {
         result = await inspectImageVsApi({ image: single, contractNo, fixtureId }, controller.signal);
       } else if (single) {
         result = await inspectImageToRecord(single, controller.signal);
       } else {
-        throw new Error("Add a PNG document image before running the inspection.");
+        throw new Error("Add a PDF or PNG document before running the inspection.");
       }
       stopCamera();
       onInspection(result);
@@ -580,20 +679,48 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
   };
 
   const captureLabel = showsPair
-    ? nextCapture === "invoice"
-      ? "Capture invoice image (step 1)"
-      : "Capture purchase order image (step 2)"
+    ? nextCapture === "billing_note"
+      ? "Capture billing note image (step 1 of 3)"
+      : nextCapture === "invoice"
+        ? "Capture invoice image (step 2 of 3)"
+        : "Capture purchase order image (step 3 of 3)"
     : "Capture document image";
 
   return (
     <form style={styles.body} onSubmit={submit} noValidate>
+      {showsPair ? (
+        <div style={styles.labelRow}>
+          <p style={styles.help}>
+            Compare three billing documents: Bill is optional for a two-document comparison, Inv and PO are
+            required. Each slot accepts a PDF or a PNG.
+          </p>
+          <button
+            type="button"
+            className="button-secondary button-small"
+            onClick={() => void loadDemoPdfSet()}
+            disabled={busy}
+          >
+            Load 3-doc demo PDF set
+          </button>
+        </div>
+      ) : null}
       <div style={styles.fieldGrid}>
         {showsPair ? (
           <>
             <ImageField
+              id="billing_note"
+              label="Billing note — Bill (optional)"
+              help="Step 1 of 3: the supplier billing note. Leave it empty for a two-document comparison."
+              payload={billingNote}
+              error={fieldErrors.billing_note}
+              busy={busy}
+              onFile={(file) => void handleFile("billing_note", file)}
+              onDemo={() => void handleDemo("billing_note")}
+            />
+            <ImageField
               id="invoice"
-              label="Invoice image (PNG)"
-              help="Step 1 of 2: the invoice side of the comparison."
+              label="Tax invoice — Inv"
+              help="Step 2 of 3: the tax invoice whose header, totals and items are checked."
               payload={invoice}
               error={fieldErrors.invoice}
               busy={busy}
@@ -602,8 +729,8 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
             />
             <ImageField
               id="purchase_order"
-              label="Purchase order image (PNG)"
-              help="Step 2 of 2: the purchase order the invoice is checked against."
+              label="Purchase order — PO"
+              help="Step 3 of 3: the purchase order the invoice and billing note are checked against."
               payload={purchaseOrder}
               error={fieldErrors.purchase_order}
               busy={busy}
@@ -614,11 +741,11 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
         ) : (
           <ImageField
             id="single"
-            label={showsContract ? "Return form image (PNG)" : "Document image (PNG)"}
+            label={showsContract ? "Return form document" : "Document"}
             help={
               showsContract
-                ? "The scanned return form compared against the contract reference."
-                : "One PNG file read by the mock OCR service."
+                ? "The scanned return form, as a PDF or PNG, compared against the contract reference."
+                : "One PDF or PNG file read by the mock OCR service."
             }
             payload={single}
             error={fieldErrors.single}
@@ -632,8 +759,8 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
           <h3 style={styles.label}>Camera capture</h3>
           <p style={styles.help}>
             {showsPair
-              ? "Two shots in order: invoice first, then the purchase order. A missing camera never blocks PNG upload."
-              : "One shot from this device's camera. A missing camera never blocks PNG upload."}
+              ? "Three shots in order: billing note, invoice, then purchase order. A missing camera never blocks the file upload."
+              : "One shot from this device's camera. A missing camera never blocks the file upload."}
           </p>
           <div style={styles.cameraBox}>
             <video
@@ -749,7 +876,7 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
         </button>
         <p style={styles.busyText} role="status" aria-live="polite">
           {busy
-            ? "Sending the PNG to the mock backend and waiting for the result…"
+            ? "Sending the document to the mock backend and waiting for the result…"
             : "The result is staged for a person to review; nothing is confirmed here."}
         </p>
       </div>

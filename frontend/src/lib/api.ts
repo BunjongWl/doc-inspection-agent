@@ -1,4 +1,4 @@
-import type { PngPayload } from "@/lib/png";
+import type { DocumentPayload } from "@/lib/png";
 
 export type ProfileRule = {
   rule_name: string;
@@ -89,6 +89,16 @@ async function requestJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   } finally {
     guard.release();
   }
+}
+
+export type RuntimeInfo = {
+  provider_mode: "mock" | "live";
+  ocr_configured: boolean;
+  llm_configured: boolean;
+};
+
+export function fetchRuntimeInfo(signal?: AbortSignal) {
+  return requestJson<RuntimeInfo>("/api/runtime", signal);
 }
 
 export function fetchProfiles(signal?: AbortSignal) {
@@ -214,33 +224,42 @@ async function requestInspection<T>(
   }
 }
 
-export function inspectImageToRecord(image: PngPayload, signal?: AbortSignal) {
+export function inspectImageToRecord(image: DocumentPayload, signal?: AbortSignal) {
   return requestInspection<InspectionResult>(
     "/api/inspections/image-to-record",
-    new Blob([image.bytes], { type: "image/png" }),
-    "image/png",
+    new Blob([image.bytes], { type: image.mimeType }),
+    image.mimeType,
     signal,
   );
 }
 
 export function inspectImageVsImage(
-  input: { invoice: PngPayload; purchaseOrder: PngPayload; fixtureId: string },
+  input: {
+    invoice: DocumentPayload;
+    purchaseOrder: DocumentPayload;
+    billingNote?: DocumentPayload | null;
+    fixtureId: string;
+  },
   signal?: AbortSignal,
 ) {
+  const body: Record<string, string> = {
+    invoice_image_base64: input.invoice.base64,
+    purchase_order_image_base64: input.purchaseOrder.base64,
+    fixture_id: input.fixtureId,
+  };
+  if (input.billingNote) {
+    body.billing_note_image_base64 = input.billingNote.base64;
+  }
   return requestInspection<InspectionResult>(
     "/api/inspections/image-vs-image",
-    JSON.stringify({
-      invoice_image_base64: input.invoice.base64,
-      purchase_order_image_base64: input.purchaseOrder.base64,
-      fixture_id: input.fixtureId,
-    }),
+    JSON.stringify(body),
     "application/json",
     signal,
   );
 }
 
 export function inspectImageVsApi(
-  input: { image: PngPayload; contractNo: string; fixtureId: string },
+  input: { image: DocumentPayload; contractNo: string; fixtureId: string },
   signal?: AbortSignal,
 ) {
   return requestInspection<InspectionResult>(
@@ -463,7 +482,11 @@ export function formatRuleName(value: string) {
 
 export function describeValue(value: unknown) {
   if (Array.isArray(value)) {
-    return value.length === 0 ? "none" : value.join(", ");
+    return value.length === 0
+      ? "none"
+      : value
+          .map((item) => (item && typeof item === "object" ? JSON.stringify(item) : String(item)))
+          .join(", ");
   }
   if (value === null || value === undefined) {
     return "not set";

@@ -33,6 +33,7 @@ const statusKey: StatusKind[] = [
   "READY_TO_APPROVE",
   "CONFIRMED",
   "MOCK",
+  "LIVE",
 ];
 
 function DocumentIcon() {
@@ -147,8 +148,8 @@ function ResultCard({ result, reviewStatus }: { result: InspectionResult | null;
             </span>
             <h3 className="state-title">Nothing run yet</h3>
             <p className="state-text">
-              Choose a profile above, add a PNG from a file or the camera, then run the inspection.
-              Every result stays staged until a person reviews it below.
+              Choose a profile above, add a PDF or PNG from a file or the camera, then run the
+              inspection. Every result stays staged until a person reviews it below.
             </p>
           </div>
         </div>
@@ -262,7 +263,7 @@ export default function InspectionPage() {
           <p className="eyebrow">Inspection workspace</p>
           <h1 className="page-title">Document inspection</h1>
           <p className="page-lead">
-            Pick a sample profile, add a document as a PNG file or a camera shot, and send every field
+            Pick a sample profile, add a document as a PDF or PNG file or a camera shot, and send every field
             to a person for review. This preview uses sample profiles and mock services only.
           </p>
         </header>

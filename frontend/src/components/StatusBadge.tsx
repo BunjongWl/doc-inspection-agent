@@ -6,6 +6,7 @@ export type StatusKind =
   | "READY_TO_APPROVE"
   | "CONFIRMED"
   | "MOCK"
+  | "LIVE"
   | "DEMO"
   | "MOCK_OCR"
   | "MOCK_REASONING"
@@ -27,6 +28,7 @@ const presentations: Record<StatusKind, Presentation> = {
   NEEDS_REVIEW: { label: "NEEDS_REVIEW", tone: "warning", icon: "warning" },
   FAIL: { label: "FAIL", tone: "danger", icon: "cross" },
   MOCK: { label: "MOCK / DEMO", tone: "neutral", icon: "tag" },
+  LIVE: { label: "LIVE MODE", tone: "neutral", icon: "tag" },
   DEMO: { label: "MOCK / DEMO", tone: "neutral", icon: "tag" },
   MOCK_OCR: { label: "mock-ocr", tone: "neutral", icon: "tag" },
   MOCK_REASONING: { label: "mock-reasoning", tone: "neutral", icon: "tag" },

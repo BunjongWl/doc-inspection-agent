@@ -3,7 +3,7 @@
 import { useEffect, useState, type CSSProperties } from "react";
 
 import { AuditHistoryDrawer } from "@/components/AuditHistoryDrawer";
-import { StatusBadge } from "@/components/StatusBadge";
+import { StatusBadge, type StatusKind } from "@/components/StatusBadge";
 import {
   ApiError,
   confirmInspection,
@@ -443,8 +443,40 @@ function sameValue(first: unknown, second: unknown) {
   return JSON.stringify(first) === JSON.stringify(second);
 }
 
+function flattenFieldPaths(value: unknown, prefix = ""): string[] {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return prefix ? [prefix] : [];
+  }
+  const paths: string[] = [];
+  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+    const path = prefix ? `${prefix}.${key}` : key;
+    if (child && typeof child === "object" && !Array.isArray(child)) {
+      paths.push(...flattenFieldPaths(child, path));
+    } else {
+      paths.push(path);
+    }
+  }
+  return paths;
+}
+
+function readPath(source: Record<string, unknown>, path: string): unknown {
+  let current: unknown = source;
+  for (const part of path.split(".")) {
+    if (!current || typeof current !== "object") {
+      return undefined;
+    }
+    current = (current as Record<string, unknown>)[part];
+  }
+  return current;
+}
+
+function runtimeStatusFor(processingNode: string): StatusKind {
+  return processingNode.toLowerCase().includes("mock") ? "MOCK" : "LIVE";
+}
+
 function evidenceFor(result: InspectionResult, field: string) {
-  const evidence = result.field_evidence?.[field];
+  const root = field.split(".")[0];
+  const evidence = result.field_evidence?.[field] ?? result.field_evidence?.[root];
   if (!evidence || typeof evidence !== "object") {
     return null;
   }
@@ -516,7 +548,7 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
         }
         setReview(payload);
         setChecklist(payload.checklist ?? payload.original_result.checklist);
-        setEditField(Object.keys(payload.original_result.extracted_data)[0] ?? "");
+        setEditField(flattenFieldPaths(payload.original_result.extracted_data)[0] ?? "");
         setLoadState("ready");
         onStatusChange?.(payload.status);
       })
@@ -545,7 +577,7 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
 
   const applyReview = (payload: ReviewPayload, fresh = true) => {
     setReview(payload);
-    setChecklist(payload.checklist ?? payload.original_result.checklist);
+    setChecklist(payload.checklist ?? checklist);
     setChecklistFresh(fresh);
     onStatusChange?.(payload.status);
   };
@@ -589,7 +621,7 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
         reason: editReason.trim(),
       });
       applyReview(payload, false);
-      setNotice(`Saved the edit to ${formatRuleName(editField)}. Run recheck to recalculate the checklist.`);
+      setNotice(`Saved the edit to ${editField}. Run recheck to recalculate the checklist.`);
     } catch (error: unknown) {
       setEditServerError(errorMessage(error));
     } finally {
@@ -714,11 +746,12 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
   }
 
   const original = review.original_result;
-  const extractedFields = Object.keys(original.extracted_data);
+  const extractedFields = flattenFieldPaths(original.extracted_data);
   const passing = checklist.filter((item) => item.status === "PASS").length;
   const actionLabel = profile?.action_label?.trim() || "Confirm record";
   const editedCount = extractedFields.filter(
-    (field) => !sameValue(original.extracted_data[field], review.human_values[field]),
+    (field) =>
+      !sameValue(readPath(original.extracted_data, field), readPath(review.human_values, field)),
   ).length;
 
   return (
@@ -763,7 +796,7 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
           <div>
             <dt style={styles.summaryLabel}>Processing node</dt>
             <dd style={styles.summaryValue}>
-              <span className="badge badge--neutral">MOCK / DEMO</span>
+              <StatusBadge status={runtimeStatusFor(original.processing_node)} />
               <span className="identifier">{original.processing_node}</span>
             </dd>
           </div>
@@ -821,15 +854,15 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
           </p>
           <div style={styles.fieldList}>
             {extractedFields.map((field) => {
-              const originalValue = original.extracted_data[field];
-              const humanValue = review.human_values[field];
+              const originalValue = readPath(original.extracted_data, field);
+              const humanValue = readPath(review.human_values, field);
               const edited = !sameValue(originalValue, humanValue);
               const evidence = evidenceFor(original, field);
               return (
                 <div style={styles.fieldRow} key={field} data-field={field}>
                   <div style={styles.fieldCell}>
                     <p style={styles.fieldLabel}>Field</p>
-                    <p style={styles.fieldValueStrong}>{formatRuleName(field)}</p>
+                    <p style={styles.fieldValueStrong}>{field}</p>
                   </div>
                   <div style={styles.fieldCell}>
                     <p style={styles.fieldLabel}>Original AI value</p>
@@ -877,7 +910,7 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
                 >
                   {extractedFields.map((field) => (
                     <option value={field} key={field}>
-                      {formatRuleName(field)}
+                      {field}
                     </option>
                   ))}
                 </select>

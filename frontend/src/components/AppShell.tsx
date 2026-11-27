@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 
-import { StatusBadge } from "@/components/StatusBadge";
-import { fetchBackendHealth, type ConnectionState } from "@/lib/api";
+import { StatusBadge, type StatusKind } from "@/components/StatusBadge";
+import { fetchBackendHealth, fetchRuntimeInfo, type ConnectionState, type RuntimeInfo } from "@/lib/api";
 
 type AppShellProps = {
   active: "inspection" | "profiles";
@@ -57,6 +57,7 @@ function ConnectionIcon({ state }: { state: ConnectionState }) {
 
 export function AppShell({ active, children }: AppShellProps) {
   const [connection, setConnection] = useState<ConnectionState>("checking");
+  const [runtime, setRuntime] = useState<RuntimeInfo | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -80,6 +81,26 @@ export function AppShell({ active, children }: AppShellProps) {
   }, [attempt]);
 
   useEffect(() => {
+    const controller = new AbortController();
+    let mounted = true;
+    fetchRuntimeInfo(controller.signal)
+      .then((info) => {
+        if (mounted) {
+          setRuntime(info);
+        }
+      })
+      .catch(() => {
+        if (mounted) {
+          setRuntime(null);
+        }
+      });
+    return () => {
+      mounted = false;
+      controller.abort();
+    };
+  }, [attempt]);
+
+  useEffect(() => {
     const poll = window.setInterval(() => setAttempt((value) => value + 1), 30000);
     return () => window.clearInterval(poll);
   }, []);
@@ -88,6 +109,8 @@ export function AppShell({ active, children }: AppShellProps) {
     setConnection("checking");
     setAttempt((value) => value + 1);
   };
+
+  const runtimeStatus: StatusKind = runtime?.provider_mode === "live" ? "LIVE" : "MOCK";
 
   return (
     <div className="shell">
@@ -122,7 +145,7 @@ export function AppShell({ active, children }: AppShellProps) {
             </Link>
           </nav>
           <div className="header-tools">
-            <StatusBadge status="MOCK" />
+            <StatusBadge status={runtimeStatus} />
             <span
               className={`connection connection--${connection}`}
               role="status"
