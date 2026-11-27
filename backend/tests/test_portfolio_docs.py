@@ -5,6 +5,7 @@ from backend.app.services.evaluation import DEFAULT_CASES_PATH, format_evaluatio
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 README_PATH = REPOSITORY_ROOT / "README.md"
+README_TH_PATH = REPOSITORY_ROOT / "README.th.md"
 PORTFOLIO_PATH = REPOSITORY_ROOT / "DEMO_PORTFOLIO.md"
 FORBIDDEN_MARKERS = (
     "TODO",
@@ -24,6 +25,31 @@ def test_readme_links_to_the_portfolio_document():
     readme = _read(README_PATH)
 
     assert "DEMO_PORTFOLIO.md" in readme
+
+
+def test_readme_links_to_the_thai_guide():
+    readme = _read(README_PATH)
+
+    assert "README.th.md" in readme
+
+
+def test_thai_guide_mirrors_the_setup_and_integration_reference():
+    thai_guide = _read(README_TH_PATH)
+    required_tokens = (
+        "README.md",
+        "DEMO_PORTFOLIO.md",
+        "Preset A",
+        "Preset B",
+        "Preset C",
+        "/api/exports/confirmed.json",
+        "/api/mock-etl/purchase-orders",
+        "8098",
+        "3098",
+    )
+
+    assert any("\u0e00" <= character <= "\u0e7f" for character in thai_guide)
+    for token in required_tokens:
+        assert token in thai_guide
 
 
 def test_portfolio_document_lists_every_evaluation_case_and_the_match_summary():
@@ -60,7 +86,7 @@ def test_portfolio_document_matches_the_live_evaluation_summary():
 
 
 def test_public_documents_hold_no_private_markers():
-    for path in (README_PATH, PORTFOLIO_PATH):
+    for path in (README_PATH, README_TH_PATH, PORTFOLIO_PATH):
         text = _read(path)
 
         for marker in FORBIDDEN_MARKERS:

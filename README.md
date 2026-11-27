@@ -5,6 +5,8 @@ rules, and hands the result to a person for review and confirmation.
 
 ![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
 
+[English](README.md) · [ไทย](README.th.md)
+
 ## About
 
 `doc-inspection-agent` is a document inspection assistant built as a "Mini AI Agent Engineering"
@@ -246,6 +248,9 @@ The frontend `.env.local` holds `PORT`, `BACKEND_BASE_URL`, `NEXT_PUBLIC_BACKEND
 `NEXT_PUBLIC_FRONTEND_PORT`; only the tracked `frontend/.env.example` template is committed.
 
 ## Using the app
+
+The header on every page carries a `TH` / `EN` language toggle that switches the interface language
+at once and remembers the choice in the browser.
 
 1. Pick one of the three sample profiles on the home page. The runtime badge shows whether the
    backend is in `mock` or `live` mode.
