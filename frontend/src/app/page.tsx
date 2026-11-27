@@ -1,0 +1,275 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+
+import { AppShell } from "@/components/AppShell";
+import { StatusBadge, type StatusKind } from "@/components/StatusBadge";
+import { fetchProfiles, type ProfileDefinition } from "@/lib/api";
+
+type LoadState = "loading" | "ready" | "error";
+
+const statusKey: StatusKind[] = [
+  "PASS",
+  "FAIL",
+  "WARNING",
+  "NEEDS_REVIEW",
+  "READY_TO_APPROVE",
+  "CONFIRMED",
+  "MOCK",
+];
+
+function DocumentIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z" />
+      <path d="M14 3v6h6" />
+      <path d="M8 13h8" />
+      <path d="M8 17h5" />
+    </svg>
+  );
+}
+
+function AlertIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 3 2.5 20h19L12 3Z" />
+      <path d="M12 9v5" />
+      <path d="M12 17h.01" />
+    </svg>
+  );
+}
+
+function ProfileSkeletons() {
+  return (
+    <div className="card-grid card-grid--three" aria-hidden="true">
+      {[0, 1, 2].map((index) => (
+        <div className="card" key={index}>
+          <div className="card-body skeleton-stack">
+            <div className="skeleton skeleton-title" />
+            <div className="skeleton skeleton-line skeleton-line--short" />
+            <div className="skeleton skeleton-line" />
+            <div className="skeleton skeleton-line" />
+            <div className="chip-row">
+              <div className="skeleton skeleton-chip" />
+              <div className="skeleton skeleton-chip" />
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ProfileSummary({ profile }: { profile: ProfileDefinition }) {
+  return (
+    <article className="card">
+      <div className="card-body">
+        <div className="card-head">
+          <div className="min-w-0">
+            <h3 className="card-title">{profile.name}</h3>
+            <p className="card-subtitle">{profile.department}</p>
+          </div>
+          <span className="meta-chip">{profile.mode}</span>
+        </div>
+        <div className="card-section">
+          <p className="detail-label">Action</p>
+          <p className="detail-value">{profile.action_label}</p>
+        </div>
+        <div className="card-section">
+          <p className="detail-label">Fields</p>
+          <div className="chip-row">
+            {profile.fields.map((field) => (
+              <span className="meta-chip meta-chip--plain" key={field}>
+                {field}
+              </span>
+            ))}
+          </div>
+        </div>
+        <div className="card-section">
+          <p className="detail-label">Warnings watched</p>
+          <p className="detail-value">{profile.warning_conditions.length}</p>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+export default function InspectionPage() {
+  const [profiles, setProfiles] = useState<ProfileDefinition[]>([]);
+  const [state, setState] = useState<LoadState>("loading");
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let mounted = true;
+    setState("loading");
+    fetchProfiles(controller.signal)
+      .then((data) => {
+        if (mounted) {
+          setProfiles(data);
+          setState("ready");
+        }
+      })
+      .catch(() => {
+        if (mounted) {
+          setState("error");
+        }
+      });
+    return () => {
+      mounted = false;
+      controller.abort();
+    };
+  }, [attempt]);
+
+  const retry = () => setAttempt((value) => value + 1);
+
+  return (
+    <AppShell active="inspection">
+      <div className="section-stack">
+        <header className="page-heading">
+          <p className="eyebrow">Inspection workspace</p>
+          <h1 className="page-title">Document inspection</h1>
+          <p className="page-lead">
+            Compare a document against a sample profile and send every field to a person for review.
+            This preview uses sample profiles and mock services only.
+          </p>
+        </header>
+
+        <section className="card" aria-labelledby="workspace-title">
+          <div className="card-body">
+            <div className="section-heading">
+              <div>
+                <h2 className="section-title" id="workspace-title">
+                  Inspection workspace
+                </h2>
+                <p className="section-note">
+                  Documents are reviewed one at a time; nothing is recorded until a person confirms it.
+                </p>
+              </div>
+              <span className="meta-chip">No document loaded</span>
+            </div>
+            <div className="state-panel">
+              <span className="state-icon" aria-hidden="true">
+                <DocumentIcon />
+              </span>
+              <h3 className="state-title">Nothing loaded yet</h3>
+              <p className="state-text">
+                Document intake and camera capture are not part of this preview. Open Profile Studio
+                to inspect the sample profiles this workspace will run against.
+              </p>
+              <div className="state-actions">
+                <Link href="/profiles" className="button-primary">
+                  Open Profile Studio
+                </Link>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section className="section-block" aria-labelledby="profiles-title" aria-busy={state === "loading"}>
+          <div className="section-heading">
+            <div>
+              <h2 className="section-title" id="profiles-title">
+                Available profiles
+              </h2>
+              <p className="section-note">
+                {state === "ready"
+                  ? `${profiles.length} sample ${profiles.length === 1 ? "profile" : "profiles"} loaded from the mock backend`
+                  : state === "error"
+                    ? "Mock backend unavailable"
+                    : "Checking the mock backend"}
+              </p>
+            </div>
+            <span className="meta-chip">Read-only preview</span>
+          </div>
+
+          {state === "loading" ? (
+            <>
+              <span className="sr-only" role="status">
+                Loading profiles
+              </span>
+              <ProfileSkeletons />
+            </>
+          ) : null}
+
+          {state === "error" ? (
+            <div className="state-panel" role="alert">
+              <span className="state-icon state-icon--danger" aria-hidden="true">
+                <AlertIcon />
+              </span>
+              <h3 className="state-title">Profiles could not be loaded</h3>
+              <p className="state-text">
+                The mock backend did not answer. Check that the FastAPI service is running on port
+                8000, then retry. Inspection stays available once the connection returns.
+              </p>
+              <div className="state-actions">
+                <button type="button" className="button-secondary" onClick={retry}>
+                  Retry
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {state === "ready" && profiles.length === 0 ? (
+            <div className="state-panel">
+              <span className="state-icon" aria-hidden="true">
+                <DocumentIcon />
+              </span>
+              <h3 className="state-title">No profiles available</h3>
+              <p className="state-text">
+                Add a sample profile to the backend profile folder, then retry.
+              </p>
+              <div className="state-actions">
+                <button type="button" className="button-secondary" onClick={retry}>
+                  Retry
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {state === "ready" && profiles.length > 0 ? (
+            <div className="card-grid card-grid--three">
+              {profiles.map((profile) => (
+                <ProfileSummary profile={profile} key={profile.profile_id} />
+              ))}
+            </div>
+          ) : null}
+        </section>
+
+        <section className="card" aria-labelledby="status-key-title">
+          <div className="card-body">
+            <h2 className="section-title" id="status-key-title">
+              Status key
+            </h2>
+            <p className="section-note">
+              Every inspection status pairs a hue with an icon and a word. Source chips stay neutral
+              so they cannot be mistaken for a result.
+            </p>
+            <div className="status-key">
+              {statusKey.map((status) => (
+                <StatusBadge status={status} key={status} />
+              ))}
+            </div>
+          </div>
+        </section>
+      </div>
+    </AppShell>
+  );
+}
