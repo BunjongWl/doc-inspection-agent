@@ -399,6 +399,27 @@ function displayText(value: unknown) {
   return describeValue(value);
 }
 
+const signatureFieldPattern = /(\.signed|\.approver_signed|signature_present)$/;
+const booleanFieldPattern = /(\.signed|\.approver_signed|\.is_tax_invoice|signature_present)$/;
+
+function isBooleanEditorField(field: string, value: unknown) {
+  return typeof value === "boolean" || booleanFieldPattern.test(field);
+}
+
+function booleanFieldLabel(field: string, value: boolean) {
+  if (field.endsWith(".is_tax_invoice")) {
+    return value ? "Tax invoice" : "Not a tax invoice";
+  }
+  return value ? "Signed" : "No signature";
+}
+
+function fieldDisplayText(field: string, value: unknown) {
+  if (typeof value === "boolean" && signatureFieldPattern.test(field)) {
+    return `${value ? "true" : "false"} (${booleanFieldLabel(field, value)})`;
+  }
+  return displayText(value);
+}
+
 function valueForInput(value: unknown) {
   if (value === null || value === undefined) {
     return "";
@@ -753,6 +774,8 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
     (field) =>
       !sameValue(readPath(original.extracted_data, field), readPath(review.human_values, field)),
   ).length;
+  const selectedFieldValue = review.human_values[editField];
+  const selectedBooleanField = isBooleanEditorField(editField, selectedFieldValue);
 
   return (
     <section className="card" aria-labelledby="review-title" aria-busy={busy !== null}>
@@ -866,12 +889,12 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
                   </div>
                   <div style={styles.fieldCell}>
                     <p style={styles.fieldLabel}>Original AI value</p>
-                    <p style={styles.fieldValue}>{displayText(originalValue)}</p>
+                    <p style={styles.fieldValue}>{fieldDisplayText(field, originalValue)}</p>
                   </div>
                   <div style={styles.fieldCell}>
                     <p style={styles.fieldLabel}>Current value</p>
                     <p style={styles.fieldValueStrong}>
-                      <span>{displayText(humanValue)}</span>
+                      <span>{fieldDisplayText(field, humanValue)}</span>
                       {edited ? (
                         <span className="badge badge--info">
                           <PencilIcon />
@@ -919,20 +942,41 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
                 <label htmlFor="review-edit-value" style={styles.label}>
                   New value
                 </label>
-                <input
-                  id="review-edit-value"
-                  type="text"
-                  value={editValue}
-                  autoComplete="off"
-                  spellCheck={false}
-                  disabled={busy !== null}
-                  style={styles.input}
-                  aria-describedby="review-edit-value-help"
-                  onChange={(event) => setEditValue(event.target.value)}
-                />
-                <p id="review-edit-value-help" style={styles.help}>
-                  Text, a number, true or false, or a JSON list. Empty means the value is missing.
-                </p>
+                {selectedBooleanField ? (
+                  <>
+                    <select
+                      id="review-edit-value"
+                      value={editValue === "true" ? "true" : "false"}
+                      disabled={busy !== null}
+                      style={styles.input}
+                      aria-describedby="review-edit-value-help"
+                      onChange={(event) => setEditValue(event.target.value)}
+                    >
+                      <option value="true">{`true (${booleanFieldLabel(editField, true)})`}</option>
+                      <option value="false">{`false (${booleanFieldLabel(editField, false)})`}</option>
+                    </select>
+                    <p id="review-edit-value-help" style={styles.help}>
+                      Choose true or false. The saved value stays a JSON boolean.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <input
+                      id="review-edit-value"
+                      type="text"
+                      value={editValue}
+                      autoComplete="off"
+                      spellCheck={false}
+                      disabled={busy !== null}
+                      style={styles.input}
+                      aria-describedby="review-edit-value-help"
+                      onChange={(event) => setEditValue(event.target.value)}
+                    />
+                    <p id="review-edit-value-help" style={styles.help}>
+                      Text, a number, true or false, or a JSON list. Empty means the value is missing.
+                    </p>
+                  </>
+                )}
               </div>
               <div style={styles.field}>
                 <label htmlFor="review-edit-reason" style={styles.label}>

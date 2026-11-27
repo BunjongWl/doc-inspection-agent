@@ -185,6 +185,44 @@ const ruleStyle: CSSProperties = {
   borderTop: `1px solid ${tokens.color.border}`,
 };
 
+const rulesHeaderStyle: CSSProperties = {
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "flex-start",
+  justifyContent: "space-between",
+  gap: tokens.space.x2,
+  minWidth: 0,
+};
+
+const ruleHeadStyle: CSSProperties = {
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: tokens.space.x2,
+  minWidth: 0,
+};
+
+const enabledLabelStyle: CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: tokens.space.x2,
+  minWidth: 0,
+  fontSize: tokens.type.caption.size,
+  fontWeight: 600,
+  lineHeight: tokens.type.caption.lineHeight,
+  color: tokens.color.ink,
+  cursor: "pointer",
+};
+
+const checkboxStyle: CSSProperties = {
+  flex: "none",
+  width: tokens.size.iconMedium,
+  height: tokens.size.iconMedium,
+  margin: 0,
+  accentColor: tokens.color.ink,
+};
+
 const identityStyle: CSSProperties = {
   display: "flex",
   flexWrap: "wrap",
@@ -296,7 +334,8 @@ function cloneProfile(profile: ProfileDefinition): ProfileDefinition {
     warning_conditions: [...profile.warning_conditions],
     rules: profile.rules.map((rule) => {
       const required = requiredFieldsOf(rule);
-      return required ? { ...rule, required_fields: [...required] } : { ...rule };
+      const base = required ? { ...rule, required_fields: [...required] } : { ...rule };
+      return { ...base, enabled: rule.enabled !== false };
     }),
   };
 }
@@ -312,7 +351,11 @@ function normalizeProfile(draft: ProfileDefinition): ProfileDefinition {
     warning_conditions: draft.warning_conditions.map((value) => value.trim()),
     rules: draft.rules.map((rule) => {
       const required = requiredFieldsOf(rule);
-      const next = { ...rule, rule_name: rule.rule_name.trim() };
+      const next = {
+        ...rule,
+        rule_name: rule.rule_name.trim(),
+        enabled: rule.enabled !== false,
+      };
       return required ? { ...next, required_fields: required.map((value) => value.trim()) } : next;
     }),
   };
@@ -385,6 +428,10 @@ function validateProfile(draft: ProfileDefinition): Record<string, string> {
       errors[`rule.${index}.required_fields`] = `Duplicate required field: ${repeated}. Each field is required once.`;
     }
   });
+
+  if (draft.rules.length > 0 && draft.rules.every((rule) => rule.enabled === false)) {
+    errors.rules = "Keep at least one rule enabled. The inspection needs an active check to run.";
+  }
 
   return errors;
 }
@@ -557,6 +604,17 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
     });
   };
 
+  const updateRuleEnabled = (ruleIndex: number, enabled: boolean) => {
+    if (!draft) {
+      return;
+    }
+    updateDraft({
+      rules: draft.rules.map((rule, index) =>
+        index === ruleIndex ? { ...rule, enabled } : rule,
+      ),
+    });
+  };
+
   const updateRequiredField = (ruleIndex: number, fieldIndex: number, value: string) => {
     if (!draft) {
       return;
@@ -611,7 +669,7 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
     if (!draft) {
       return;
     }
-    updateDraft({ rules: [...draft.rules, { rule_name: "" }] });
+    updateDraft({ rules: [...draft.rules, { rule_name: "", enabled: true }] });
   };
 
   const removeRule = (ruleIndex: number) => {
@@ -702,9 +760,11 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
 
   const ruleSettings = (rule: ProfileRule) =>
     Object.entries(rule)
-      .filter(([key]) => key !== "rule_name" && key !== "required_fields")
+      .filter(([key]) => key !== "rule_name" && key !== "required_fields" && key !== "enabled")
       .map(([key, value]) => `${formatRuleName(key)}: ${describeValue(value)}`)
       .join(" · ");
+
+  const enabledRuleCount = draft ? draft.rules.filter((rule) => rule.enabled !== false).length : 0;
 
   return (
     <div style={stackStyle} data-profile-state={loadState} data-save-state={saveState}>
@@ -996,13 +1056,24 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
               </div>
 
               <div className="card-section" style={groupStackStyle}>
-                <div>
-                  <h3 style={groupTitleStyle}>Rules</h3>
-                  <p style={helpStyle}>
-                    Each rule is one check in the reviewer checklist. Required-field lists name the
-                    fields a document must contain.
-                  </p>
+                <div style={rulesHeaderStyle}>
+                  <div>
+                    <h3 style={groupTitleStyle}>Rules</h3>
+                    <p style={helpStyle}>
+                      Each rule is one check in the reviewer checklist. Required-field lists name the
+                      fields a document must contain.
+                    </p>
+                  </div>
+                  <span className="meta-chip">
+                    {enabledRuleCount} of {draft.rules.length} checks enabled
+                  </span>
                 </div>
+                {fieldErrors.rules ? (
+                  <p id="profile-rules-error" style={errorTextStyle} role="alert">
+                    <AlertIcon style={errorIconStyle} />
+                    {fieldErrors.rules}
+                  </p>
+                ) : null}
                 {draft.rules.length === 0 ? (
                   <p className="caption">No rules yet. Add one if this profile needs a check.</p>
                 ) : null}
@@ -1010,8 +1081,26 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                   {draft.rules.map((rule, ruleIndex) => {
                     const required = requiredFieldsOf(rule);
                     const settings = ruleSettings(rule);
+                    const enabled = rule.enabled !== false;
                     return (
                       <div key={ruleIndex} style={ruleStyle}>
+                        <div style={ruleHeadStyle}>
+                          <label style={enabledLabelStyle} htmlFor={`profile-rule-${ruleIndex}-enabled`}>
+                            <input
+                              id={`profile-rule-${ruleIndex}-enabled`}
+                              type="checkbox"
+                              checked={enabled}
+                              onChange={(event) => updateRuleEnabled(ruleIndex, event.target.checked)}
+                              aria-label={`Focus check enabled: ${rule.rule_name || `rule ${ruleIndex + 1}`}`}
+                              aria-invalid={fieldErrors.rules ? true : undefined}
+                              aria-describedby={fieldErrors.rules ? "profile-rules-error" : undefined}
+                              disabled={saveState === "saving"}
+                              style={checkboxStyle}
+                            />
+                            <span>Focus check enabled</span>
+                          </label>
+                          <span className="badge badge--neutral">{enabled ? "Enabled" : "Skipped"}</span>
+                        </div>
                         <div style={rowStyle}>
                           <div style={{ ...fieldStackStyle, ...growStyle }}>
                             <label style={labelStyle} htmlFor={`profile-rule-${ruleIndex}-name`}>

@@ -2,6 +2,7 @@ import type { DocumentPayload } from "@/lib/png";
 
 export type ProfileRule = {
   rule_name: string;
+  enabled?: boolean;
   [key: string]: unknown;
 };
 
