@@ -1,6 +1,7 @@
 import json
 import os
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,17 @@ class ProfileNotFoundError(ValueError):
 
 class ProfileValidationError(ValueError):
     pass
+
+
+def _replace_with_retry(source: str, target: Path, attempts: int = 5, delay_sec: float = 0.02) -> None:
+    for attempt in range(attempts):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(delay_sec)
 
 
 class ProfileRegistry:
@@ -79,7 +91,7 @@ class ProfileRegistry:
             with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as temporary_file:
                 json.dump(profile.model_dump(mode="json"), temporary_file, indent=2, ensure_ascii=False)
                 temporary_file.write("\n")
-            os.replace(temporary_name, profile_path)
+            _replace_with_retry(temporary_name, profile_path)
         except BaseException:
             if os.path.exists(temporary_name):
                 os.unlink(temporary_name)

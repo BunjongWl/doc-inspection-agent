@@ -37,7 +37,7 @@ AI ไม่เคยอนุมัติสิ่งใดด้วยตั�
 - **Storage** — SQLite จัดเก็บ inspection ที่รอตรวจในตารางหนึ่ง และทุกการกระทำของมนุษย์ในตาราง `audit_events` ไฟล์ฐานข้อมูลอยู่ที่ `backend/data/inspection.sqlite3` ตามค่าเริ่มต้น
 - **Providers** — ค่าเริ่มต้นเป็น `mock` หรือใช้ `live` ผ่าน endpoint แบบ OpenAI-compatible ทั้ง Vision OCR และ Reasoning LLM โดยตั้งค่าจาก environment variable ทั้งหมด
 - **Profiles** — ไฟล์ JSON ใต้ `backend/data/profiles/` แก้ไขได้ผ่าน Profile Studio ที่ `/profiles` หรือผ่าน profile API
-- **Evaluation** — ชุดทดสอบสังเคราะห์ 10 เคส ที่วิ่งผ่าน HTTP route จริงด้วย `TestClient` และตรวจผลการจับคู่ สมาชิกใน CSV และการป้องกันการยืนยันก่อนกำหนด
+- **Evaluation** — ชุดทดสอบสังเคราะห์ 12 เคส ที่วิ่งผ่าน HTTP route จริงด้วย `TestClient` และตรวจผลการจับคู่ สมาชิกใน CSV และการป้องกันการยืนยันก่อนกำหนด
 
 ```text
 backend/
@@ -206,7 +206,7 @@ LLM_MODEL=your-reasoning-model
 
 ความล้มเหลวในโหมด live ไม่ทำให้ข้อมูลเสียหาย หากการเรียก OCR หมดเวลาหรือเชื่อมต่อไม่ได้ การตรวจจะถูกเก็บเป็น `NEEDS_REVIEW` พร้อม `ocr_provider_status` WARNING และเหตุผล หากการเรียก reasoning ล้มเหลวหรือยังไม่ได้ตั้ง endpoint checklist จะถอยกลับไปใช้กฎที่กำหนดไว้ในโปรไฟล์ ซึ่งให้ผลแน่นอนทุกครั้ง
 
-ไฟล์ `frontend/.env.local` เก็บ `PORT`, `BACKEND_BASE_URL`, `NEXT_PUBLIC_BACKEND_PORT` และ `NEXT_PUBLIC_FRONTEND_PORT` โดย commit เฉพาะ template `frontend/.env.example`
+ไฟล์ `frontend/.env.local` เก็บ `PORT`, `BACKEND_BASE_URL`, `NEXT_PUBLIC_BACKEND_PORT`, `NEXT_PUBLIC_FRONTEND_PORT` และ `ALLOWED_DEV_ORIGINS` แบบไม่บังคับ (รายชื่อโฮสต์คั่นด้วยจุลภาคที่ Next.js dev server ยอมรับสำหรับคำขอข้ามต้นกำเนิด โดย `localhost` และ `127.0.0.1` ได้รับอนุญาตเสมอ) โดย commit เฉพาะ template `frontend/.env.example`
 
 ## การใช้งานเว็บ
 
@@ -246,7 +246,8 @@ LLM_MODEL=your-reasoning-model
 | `PUT` | `/api/profiles/{profile_id}` | ตรวจสอบและบันทึกโปรไฟล์หนึ่งรายการ |
 
 `IMAGE_TO_RECORD` รับไฟล์เป็น raw request body พร้อม `Content-Type: image/png` หรือ `application/pdf`
-ส่วน `IMAGE_VS_IMAGE` และ `IMAGE_VS_API` รับ JSON ที่มีฟิลด์เอกสารแบบ base64 (`invoice_image_base64`, `purchase_order_image_base64`, `billing_note_image_base64` แบบไม่บังคับ, `image_base64`, `contract_no` แบบไม่บังคับ และ `fixture_id`)
+ส่วน `IMAGE_VS_IMAGE` และ `IMAGE_VS_API` รับ JSON ที่มีฟิลด์เอกสารแบบ base64 (`invoice_image_base64`, `purchase_order_image_base64` แบบไม่บังคับ, `billing_note_image_base64` แบบไม่บังคับ, `image_base64`, `contract_no` แบบไม่บังคับ และ `fixture_id`)
+`POST /api/inspections/image-vs-image` รับ `purchase_order_number` แบบไม่บังคับ เมื่อไม่ส่ง `purchase_order_image_base64` ระบบจะใช้ Mock PO ETL lookup ดึงใบสั่งซื้ออ้างอิงจากไฟล์สังเคราะห์ `backend/data/fixtures/mock_po_etl.json` และหมายเลขที่ไม่รู้จักจะยังถูกจัดเก็บเป็น `NEEDS_REVIEW` พร้อม WARNING
 ชนิดไฟล์ที่ไม่รองรับตอบ `415` ส่วนเอกสารที่ถอดรหัสไม่ได้หรือเสียหายตอบ `400`
 
 `GET /api/exports/confirmed.json` ตอบ `{"count": <n>, "records": [...]}` และใช้การป้องกันการยืนยันชุดเดียวกับ CSV ดังนั้นเรกคอร์ดที่ยังเป็น `NEEDS_REVIEW` หรือ `READY_TO_APPROVE` จะไม่ปรากฏ
@@ -257,7 +258,7 @@ LLM_MODEL=your-reasoning-model
 
 ```bash
 curl http://127.0.0.1:8098/api/exports/confirmed.json
-curl http://127.0.0.1:8098/api/mock-etl/purchase-orders/PO-1001
+curl http://127.0.0.1:8098/api/mock-etl/purchase-orders/SYN-PO-4500101
 ```
 
 ## การทดสอบและประเมินผล
@@ -274,8 +275,8 @@ backend\.venv\Scripts\python.exe -m pytest -p no:cacheprovider backend/tests -q
 backend\.venv\Scripts\python.exe -m pytest -p no:cacheprovider backend/tests/test_phase3_evaluation.py -q
 ```
 
-benchmark สร้างเอกสารสังเคราะห์เอง รันทั้ง 10 เคสผ่าน HTTP route จริงกับฐานข้อมูลชั่วคราว และตรวจว่าได้ `matched 10/10`
-มีแถว CSV ที่ยืนยันแล้ว 5 แถว และไม่มีแถวที่ยังไม่ยืนยัน 0 แถว รวมถึงตรวจว่าการยืนยันก่อนกำหนดตอบ `409` และ PDF ที่เสียหายตอบ `400` โดยไม่บันทึกเรกคอร์ด
+benchmark สร้างเอกสารสังเคราะห์เอง รันทั้ง 12 เคสผ่าน HTTP route จริงกับฐานข้อมูลชั่วคราว และตรวจว่าได้ `matched 12/12`
+มีแถว CSV ที่ยืนยันแล้ว 6 แถว และไม่มีแถวที่ยังไม่ยืนยัน 0 แถว รวมถึงตรวจว่าการยืนยันก่อนกำหนดตอบ `409` และ PDF ที่เสียหายตอบ `400` โดยไม่บันทึกเรกคอร์ด
 
 รันการตรวจฝั่ง frontend
 
@@ -298,7 +299,7 @@ npm --prefix frontend run build
 
 ## เดโมและพอร์ตโฟลิโอ
 
-ดู [DEMO_PORTFOLIO.md](DEMO_PORTFOLIO.md) สำหรับสคริปต์เดินชม 7 ขั้นตอนใน Demo Day ไดอะแกรมสถาปัตยกรรมและ Human-in-the-Loop ตาราง benchmark `matched 10/10` ที่ทำซ้ำได้ รายการขอบเขตคอมโพเนนต์ และข้อจำกัดที่รู้ของต้นแบบ
+ดู [DEMO_PORTFOLIO.md](DEMO_PORTFOLIO.md) สำหรับสคริปต์เดินชม 7 ขั้นตอนใน Demo Day ไดอะแกรมสถาปัตยกรรมและ Human-in-the-Loop ตาราง benchmark `matched 12/12` ที่ทำซ้ำได้ รายการขอบเขตคอมโพเนนต์ และข้อจำกัดที่รู้ของต้นแบบ
 
 ## แผนงาน
 

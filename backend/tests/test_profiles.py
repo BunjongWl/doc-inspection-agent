@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -6,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
+import backend.app.profiles.registry as profile_registry_module
 from backend.app.config import Settings
 from backend.app.contracts import InspectionResult, ProfileDefinition
 from backend.app.main import create_app
@@ -148,3 +150,26 @@ def test_export_endpoint_round_trips_through_the_profile_routes(tmp_path):
 
     assert normalized_response.status_code == 200
     assert normalized_response.json()["export_endpoint"] is None
+
+
+def test_profile_registry_retries_a_transient_permission_error_on_replace(tmp_path, monkeypatch):
+    profile_directory = tmp_path / "profiles"
+    registry = ProfileRegistry(profile_directory)
+    payload = ProfileRegistry().load("IMAGE_TO_RECORD").model_dump(mode="json")
+    real_replace = os.replace
+    calls = {"count": 0}
+
+    def flaky_replace(source, target):
+        calls["count"] += 1
+        if calls["count"] < 3:
+            raise PermissionError("WinError 5")
+        return real_replace(source, target)
+
+    monkeypatch.setattr(profile_registry_module.os, "replace", flaky_replace)
+
+    saved = registry.save("IMAGE_TO_RECORD", payload)
+
+    assert saved.profile_id == payload["profile_id"]
+    assert calls["count"] == 3
+    assert list(profile_directory.glob("*.tmp")) == []
+    assert json.loads((profile_directory / "image_to_record.json").read_text(encoding="utf-8"))["profile_id"] == "IMAGE_TO_RECORD"

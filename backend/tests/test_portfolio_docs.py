@@ -95,8 +95,23 @@ def test_contributing_guide_covers_setup_verification_and_data_safety():
         assert token in contributing
 
 
+def test_public_markdown_documents_state_the_12_case_benchmark():
+    for path in (README_PATH, README_TH_PATH, PORTFOLIO_PATH):
+        text = _read(path)
+
+        assert "matched 12/12" in text
+        assert "matched 10/10" not in text
+
+
 def test_public_documents_hold_no_private_markers():
-    for path in (README_PATH, README_TH_PATH, PORTFOLIO_PATH, CONTRIBUTING_PATH):
+    for path in (
+        README_PATH,
+        README_TH_PATH,
+        PORTFOLIO_PATH,
+        CONTRIBUTING_PATH,
+        REPOSITORY_ROOT / "frontend" / "next.config.mjs",
+        REPOSITORY_ROOT / "frontend" / ".env.example",
+    ):
         text = _read(path)
 
         for marker in FORBIDDEN_MARKERS:

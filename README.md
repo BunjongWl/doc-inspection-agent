@@ -50,7 +50,7 @@ and mock services only.
   the same way for both providers.
 - **Profiles** — JSON files under `backend/data/profiles/`, editable through the Profile Studio at
   `/profiles` or the profile API.
-- **Evaluation** — a 10-case synthetic benchmark that drives every mode through the real HTTP
+- **Evaluation** — a 12-case synthetic benchmark that drives every mode through the real HTTP
   routes with `TestClient` and asserts the match, the CSV membership and the human-confirmation
   guard.
 
@@ -244,8 +244,10 @@ inspection is stored as `NEEDS_REVIEW` with an `ocr_provider_status` WARNING and
 reasoning call fails or its endpoint is not configured, the checklist falls back to the
 deterministic rule checks for the selected profile.
 
-The frontend `.env.local` holds `PORT`, `BACKEND_BASE_URL`, `NEXT_PUBLIC_BACKEND_PORT` and
-`NEXT_PUBLIC_FRONTEND_PORT`; only the tracked `frontend/.env.example` template is committed.
+The frontend `.env.local` holds `PORT`, `BACKEND_BASE_URL`, `NEXT_PUBLIC_BACKEND_PORT`,
+`NEXT_PUBLIC_FRONTEND_PORT` and optional `ALLOWED_DEV_ORIGINS` (comma-separated hostnames that the
+Next.js dev server accepts for cross-origin requests; `localhost` and `127.0.0.1` are always
+allowed); only the tracked `frontend/.env.example` template is committed.
 
 ## Using the app
 
@@ -294,9 +296,12 @@ All routes are served by the backend on `8098` and proxied under the same paths 
 
 `IMAGE_TO_RECORD` takes the file as the raw request body with `Content-Type: image/png` or
 `application/pdf`. `IMAGE_VS_IMAGE` and `IMAGE_VS_API` take JSON with base64 document fields
-(`invoice_image_base64`, `purchase_order_image_base64`, optional `billing_note_image_base64`,
-`image_base64`, optional `contract_no`, and `fixture_id`). Unsupported upload types return `415`;
-undecodable or corrupt documents return `400`.
+(`invoice_image_base64`, optional `purchase_order_image_base64`, optional `billing_note_image_base64`,
+`image_base64`, optional `contract_no`, and `fixture_id`). `POST /api/inspections/image-vs-image`
+accepts optional `purchase_order_number`: when `purchase_order_image_base64` is omitted, the Mock PO
+ETL lookup supplies the reference purchase order from the synthetic
+`backend/data/fixtures/mock_po_etl.json`, and an unknown number still stages a `NEEDS_REVIEW` record
+with a WARNING. Unsupported upload types return `415`; undecodable or corrupt documents return `400`.
 
 `GET /api/exports/confirmed.json` returns `{"count": <n>, "records": [...]}` and applies the same
 confirmation gate as the CSV export, so a staged `NEEDS_REVIEW` or `READY_TO_APPROVE` record never
@@ -320,8 +325,8 @@ Run the Phase 3 evaluation benchmark on its own:
 backend\.venv\Scripts\python.exe -m pytest -p no:cacheprovider backend/tests/test_phase3_evaluation.py -q
 ```
 
-The benchmark generates its own synthetic documents, runs all 10 cases through the real HTTP
-routes against a temporary database, and asserts `matched 10/10`, 5 confirmed CSV rows and 0
+The benchmark generates its own synthetic documents, runs all 12 cases through the real HTTP
+routes against a temporary database, and asserts `matched 12/12`, 6 confirmed CSV rows and 0
 unconfirmed CSV rows. It also asserts that premature confirmation returns `409` and that a corrupt
 PDF returns `400` without staging a record.
 
@@ -357,7 +362,7 @@ npm --prefix frontend run build
 ## Demo and portfolio
 
 See [DEMO_PORTFOLIO.md](DEMO_PORTFOLIO.md) for the 7-step Demo Day walkthrough, the architecture and
-human-in-the-loop diagrams, the reproduced `matched 10/10` benchmark table, the component boundary
+human-in-the-loop diagrams, the reproduced `matched 12/12` benchmark table, the component boundary
 inventory and the known prototype limitations.
 
 ## Roadmap
