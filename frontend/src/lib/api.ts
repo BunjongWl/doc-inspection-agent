@@ -1,3 +1,5 @@
+import type { PngPayload } from "@/lib/png";
+
 export type ProfileRule = {
   rule_name: string;
   [key: string]: unknown;
@@ -22,11 +24,41 @@ export type BackendHealth = {
 
 export type ConnectionState = "checking" | "online" | "offline";
 
-const requestTimeoutMs = 6000;
+export type InspectionMode = "IMAGE_TO_RECORD" | "IMAGE_VS_IMAGE" | "IMAGE_VS_API";
 
-function guardRequest(signal?: AbortSignal) {
+export type OverallStatus = "READY_TO_APPROVE" | "NEEDS_REVIEW";
+
+export type CheckStatus = "PASS" | "FAIL" | "WARNING";
+
+export type ChecklistItem = {
+  rule_name: string;
+  doc_1_value: unknown;
+  reference_value: unknown;
+  status: CheckStatus;
+  reason: string;
+};
+
+export type InspectionResult = {
+  inspection_id: string;
+  profile_id: string;
+  mode: InspectionMode;
+  overall_status: OverallStatus;
+  extracted_data: Record<string, unknown>;
+  checklist: ChecklistItem[];
+  processing_node: string;
+  latency_sec: number;
+  field_evidence: Record<string, unknown>;
+  processing_source?: string;
+  reference_source?: string;
+  reference_status?: string;
+};
+
+const requestTimeoutMs = 6000;
+const uploadTimeoutMs = 20000;
+
+function guardRequest(signal?: AbortSignal, timeoutMs = requestTimeoutMs) {
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), requestTimeoutMs);
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   const abort = () => controller.abort();
   if (signal?.aborted) {
     controller.abort();
@@ -65,6 +97,105 @@ export function fetchProfiles(signal?: AbortSignal) {
 
 export function fetchBackendHealth(signal?: AbortSignal) {
   return requestJson<BackendHealth>("/backend-health", signal);
+}
+
+async function describeFailure(response: Response): Promise<string> {
+  let body: { detail?: unknown } | null = null;
+  try {
+    body = (await response.json()) as { detail?: unknown };
+  } catch {
+    body = null;
+  }
+  if (body && typeof body.detail === "string" && body.detail.trim().length > 0) {
+    return body.detail;
+  }
+  if (body && Array.isArray(body.detail)) {
+    const messages = body.detail.map((item) => {
+      if (item && typeof item === "object" && "msg" in item) {
+        return String((item as { msg: unknown }).msg);
+      }
+      return String(item);
+    });
+    if (messages.length > 0) {
+      return messages.join("; ");
+    }
+  }
+  return `The mock backend answered ${response.status}. Check the service and try again.`;
+}
+
+async function requestInspection<T>(
+  path: string,
+  body: BodyInit,
+  contentType: string,
+  signal?: AbortSignal,
+): Promise<T> {
+  const guard = guardRequest(signal, uploadTimeoutMs);
+  try {
+    let response: Response;
+    try {
+      response = await fetch(path, {
+        method: "POST",
+        body,
+        signal: guard.signal,
+        cache: "no-store",
+        headers: { "Content-Type": contentType, Accept: "application/json" },
+      });
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") {
+        throw new Error("The inspection timed out before the backend answered. Try again.");
+      }
+      throw new Error(
+        "The mock backend could not be reached. Check that the FastAPI service runs on port 8000, then try again.",
+      );
+    }
+    if (!response.ok) {
+      throw new Error(await describeFailure(response));
+    }
+    return (await response.json()) as T;
+  } finally {
+    guard.release();
+  }
+}
+
+export function inspectImageToRecord(image: PngPayload, signal?: AbortSignal) {
+  return requestInspection<InspectionResult>(
+    "/api/inspections/image-to-record",
+    new Blob([image.bytes], { type: "image/png" }),
+    "image/png",
+    signal,
+  );
+}
+
+export function inspectImageVsImage(
+  input: { invoice: PngPayload; purchaseOrder: PngPayload; fixtureId: string },
+  signal?: AbortSignal,
+) {
+  return requestInspection<InspectionResult>(
+    "/api/inspections/image-vs-image",
+    JSON.stringify({
+      invoice_image_base64: input.invoice.base64,
+      purchase_order_image_base64: input.purchaseOrder.base64,
+      fixture_id: input.fixtureId,
+    }),
+    "application/json",
+    signal,
+  );
+}
+
+export function inspectImageVsApi(
+  input: { image: PngPayload; contractNo: string; fixtureId: string },
+  signal?: AbortSignal,
+) {
+  return requestInspection<InspectionResult>(
+    "/api/inspections/image-vs-api",
+    JSON.stringify({
+      image_base64: input.image.base64,
+      contract_no: input.contractNo.trim() || null,
+      fixture_id: input.fixtureId,
+    }),
+    "application/json",
+    signal,
+  );
 }
 
 export function formatRuleName(value: string) {

@@ -1,13 +1,22 @@
 "use client";
 
-import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 
 import { AppShell } from "@/components/AppShell";
+import { DocumentIntake } from "@/components/DocumentIntake";
+import { ProfileSelector } from "@/components/ProfileSelector";
 import { StatusBadge, type StatusKind } from "@/components/StatusBadge";
-import { fetchProfiles, type ProfileDefinition } from "@/lib/api";
+import { fetchProfiles, type InspectionResult, type ProfileDefinition } from "@/lib/api";
+import { tokens } from "@/styles/tokens";
 
 type LoadState = "loading" | "ready" | "error";
+
+const resultGrid: CSSProperties = {
+  display: "grid",
+  gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+  gap: tokens.space.x3,
+  margin: `${tokens.space.x4} 0 0`,
+};
 
 const statusKey: StatusKind[] = [
   "PASS",
@@ -111,10 +120,84 @@ function ProfileSummary({ profile }: { profile: ProfileDefinition }) {
   );
 }
 
+function ResultCard({ result }: { result: InspectionResult | null }) {
+  if (!result) {
+    return (
+      <section className="card" aria-labelledby="result-title">
+        <div className="card-body">
+          <div className="section-heading">
+            <div>
+              <h2 className="section-title" id="result-title">
+                Latest inspection
+              </h2>
+              <p className="section-note">The result of the last run appears here.</p>
+            </div>
+            <span className="meta-chip">No inspection yet</span>
+          </div>
+          <div className="state-panel">
+            <span className="state-icon" aria-hidden="true">
+              <DocumentIcon />
+            </span>
+            <h3 className="state-title">Nothing run yet</h3>
+            <p className="state-text">
+              Choose a profile above, add a PNG from a file or the camera, then run the inspection.
+              Every result stays staged until a person reviews it in task 015.
+            </p>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  const passing = result.checklist.filter((item) => item.status === "PASS").length;
+  return (
+    <section className="card" aria-labelledby="result-title">
+      <div className="card-body">
+        <div className="section-heading">
+          <div>
+            <h2 className="section-title" id="result-title">
+              Latest inspection
+            </h2>
+            <p className="section-note" role="status">
+              {result.mode} · {result.checklist.length} checks from the mock services
+            </p>
+          </div>
+          <StatusBadge status={result.overall_status} />
+        </div>
+        <dl style={resultGrid}>
+          <div>
+            <dt className="detail-label">Inspection ID</dt>
+            <dd className="detail-value identifier">{result.inspection_id}</dd>
+          </div>
+          <div>
+            <dt className="detail-label">Checks passing</dt>
+            <dd className="detail-value">
+              {passing} of {result.checklist.length}
+            </dd>
+          </div>
+          <div>
+            <dt className="detail-label">Processing</dt>
+            <dd className="detail-value identifier">{result.processing_node}</dd>
+          </div>
+        </dl>
+        <div className="card-section">
+          <div className="chip-row">
+            <span className="meta-chip">Staged for review</span>
+            <span className="meta-chip">Not confirmed</span>
+            <span className="meta-chip">Not exported</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export default function InspectionPage() {
   const [profiles, setProfiles] = useState<ProfileDefinition[]>([]);
   const [state, setState] = useState<LoadState>("loading");
   const [attempt, setAttempt] = useState(0);
+  const [selectedProfileId, setSelectedProfileId] = useState("");
+  const [result, setResult] = useState<InspectionResult | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -124,6 +207,7 @@ export default function InspectionPage() {
       .then((data) => {
         if (mounted) {
           setProfiles(data);
+          setSelectedProfileId((current) => current || data[0]?.profile_id || "");
           setState("ready");
         }
       })
@@ -140,6 +224,13 @@ export default function InspectionPage() {
 
   const retry = () => setAttempt((value) => value + 1);
 
+  const selectProfile = (profileId: string) => {
+    setSelectedProfileId(profileId);
+    setResult(null);
+  };
+
+  const selectedProfile = profiles.find((profile) => profile.profile_id === selectedProfileId) ?? null;
+
   return (
     <AppShell active="inspection">
       <div className="section-stack">
@@ -147,41 +238,59 @@ export default function InspectionPage() {
           <p className="eyebrow">Inspection workspace</p>
           <h1 className="page-title">Document inspection</h1>
           <p className="page-lead">
-            Compare a document against a sample profile and send every field to a person for review.
-            This preview uses sample profiles and mock services only.
+            Pick a sample profile, add a document as a PNG file or a camera shot, and send every field
+            to a person for review. This preview uses sample profiles and mock services only.
           </p>
         </header>
 
-        <section className="card" aria-labelledby="workspace-title">
+        <section className="card" aria-labelledby="intake-title">
           <div className="card-body">
             <div className="section-heading">
               <div>
-                <h2 className="section-title" id="workspace-title">
-                  Inspection workspace
+                <h2 className="section-title" id="intake-title">
+                  Document intake
                 </h2>
                 <p className="section-note">
                   Documents are reviewed one at a time; nothing is recorded until a person confirms it.
                 </p>
               </div>
-              <span className="meta-chip">No document loaded</span>
+              <span className="meta-chip">{result ? "Inspection staged" : "No document run"}</span>
             </div>
-            <div className="state-panel">
-              <span className="state-icon" aria-hidden="true">
-                <DocumentIcon />
-              </span>
-              <h3 className="state-title">Nothing loaded yet</h3>
-              <p className="state-text">
-                Document intake and camera capture are not part of this preview. Open Profile Studio
-                to inspect the sample profiles this workspace will run against.
+
+            {state === "ready" && profiles.length > 0 ? (
+              <>
+                <ProfileSelector
+                  profiles={profiles}
+                  selectedId={selectedProfileId}
+                  onChange={selectProfile}
+                />
+                <DocumentIntake profile={selectedProfile} onInspection={setResult} />
+              </>
+            ) : null}
+
+            {state === "loading" ? (
+              <p className="section-note" role="status">
+                Loading the sample profiles…
               </p>
-              <div className="state-actions">
-                <Link href="/profiles" className="button-primary">
-                  Open Profile Studio
-                </Link>
+            ) : null}
+
+            {state === "ready" && profiles.length === 0 ? (
+              <div className="state-panel">
+                <h3 className="state-title">No profiles available</h3>
+                <p className="state-text">
+                  Add a sample profile to the backend profile folder, then retry.
+                </p>
+                <div className="state-actions">
+                  <button type="button" className="button-secondary" onClick={retry}>
+                    Retry
+                  </button>
+                </div>
               </div>
-            </div>
+            ) : null}
           </div>
         </section>
+
+        <ResultCard result={result} />
 
         <section className="section-block" aria-labelledby="profiles-title" aria-busy={state === "loading"}>
           <div className="section-heading">
@@ -218,23 +327,6 @@ export default function InspectionPage() {
               <p className="state-text">
                 The mock backend did not answer. Check that the FastAPI service is running on port
                 8000, then retry. Inspection stays available once the connection returns.
-              </p>
-              <div className="state-actions">
-                <button type="button" className="button-secondary" onClick={retry}>
-                  Retry
-                </button>
-              </div>
-            </div>
-          ) : null}
-
-          {state === "ready" && profiles.length === 0 ? (
-            <div className="state-panel">
-              <span className="state-icon" aria-hidden="true">
-                <DocumentIcon />
-              </span>
-              <h3 className="state-title">No profiles available</h3>
-              <p className="state-text">
-                Add a sample profile to the backend profile folder, then retry.
               </p>
               <div className="state-actions">
                 <button type="button" className="button-secondary" onClick={retry}>
