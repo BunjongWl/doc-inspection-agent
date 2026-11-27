@@ -1,4 +1,6 @@
 import base64
+import json
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -8,10 +10,12 @@ from backend.app.main import create_app
 from backend.app.repositories import SQLiteRepository
 from backend.app.services.document_media import create_blank_pdf_bytes
 from backend.app.services.image_vs_image import ImageVsImageService
+from backend.app.services.synthetic_samples import generate_synthetic_billing_set
 from backend.app.profiles.registry import ProfileRegistry
 
 
 PNG_BYTES = b"\x89PNG\r\n\x1a\nsynthetic-image"
+FIXTURE_PATH = Path(__file__).resolve().parents[1] / "data" / "fixtures" / "image_vs_image.json"
 
 
 def post_image_vs_image(client, fixture_id="matching", invoice=PNG_BYTES, purchase_order=PNG_BYTES):
@@ -21,6 +25,18 @@ def post_image_vs_image(client, fixture_id="matching", invoice=PNG_BYTES, purcha
             "fixture_id": fixture_id,
             "invoice_image_base64": base64.b64encode(invoice).decode("ascii"),
             "purchase_order_image_base64": base64.b64encode(purchase_order).decode("ascii"),
+        },
+    )
+
+
+def post_three_document_inspection(client, fixture_id, files):
+    return client.post(
+        "/api/inspections/image-vs-image",
+        json={
+            "fixture_id": fixture_id,
+            "billing_note_image_base64": base64.b64encode(files["billing_note"]).decode("ascii"),
+            "invoice_image_base64": base64.b64encode(files["invoice"]).decode("ascii"),
+            "purchase_order_image_base64": base64.b64encode(files["purchase_order"]).decode("ascii"),
         },
     )
 
@@ -179,3 +195,207 @@ def test_duplicate_item_codes_require_human_review(tmp_path):
     assert "Duplicate item code DEMO-CABLE-001" in checks["item_identity_match"]["reason"]
     assert "human review" in checks["item_identity_match"]["reason"]
     assert checks["quantity_match"]["status"] == "WARNING"
+
+
+LEGACY_FIXTURES = (
+    ("matching", "READY_TO_APPROVE"),
+    ("mismatch", "NEEDS_REVIEW"),
+    ("ambiguous", "NEEDS_REVIEW"),
+    ("unreadable", "NEEDS_REVIEW"),
+    ("multi_matching", "READY_TO_APPROVE"),
+    ("multi_mismatch", "NEEDS_REVIEW"),
+    ("multi_extra", "NEEDS_REVIEW"),
+    ("multi_missing", "NEEDS_REVIEW"),
+    ("duplicate", "NEEDS_REVIEW"),
+)
+
+
+@pytest.mark.parametrize("fixture_id,expected", LEGACY_FIXTURES)
+def test_all_legacy_two_document_fixtures_round_trip_over_http(tmp_path, fixture_id, expected):
+    settings = Settings(database_path=str(tmp_path / "inspection.sqlite3"))
+    client = TestClient(create_app(settings=settings))
+
+    response = post_image_vs_image(client, fixture_id)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["overall_status"] == expected
+    assert len(body["checklist"]) == 4
+    assert body["extracted_data"].get("billing_note") is None
+
+
+@pytest.mark.parametrize("media_format", ["pdf", "png"])
+def test_synthetic_set_1_three_document_billing_set_is_ready(tmp_path, media_format):
+    settings = Settings(database_path=str(tmp_path / "inspection.sqlite3"))
+    client = TestClient(create_app(settings=settings))
+    files = generate_synthetic_billing_set("synthetic_set_1", media_format)
+
+    response = post_three_document_inspection(client, "synthetic_set_1", files)
+
+    assert response.status_code == 200
+    body = response.json()
+    checks = {item["rule_name"]: item for item in body["checklist"]}
+    assert body["overall_status"] == "READY_TO_APPROVE"
+    assert len(body["checklist"]) == 8
+    assert all(item["status"] == "PASS" for item in body["checklist"])
+    assert checks["item_identity_match"]["status"] == "PASS"
+    assert checks["tax_invoice_header_check"]["status"] == "PASS"
+    assert checks["po_approver_signature_check"]["status"] == "PASS"
+    assert body["extracted_data"]["billing_note"]["billing_note_number"] == "SYN-BN-101"
+
+
+@pytest.mark.parametrize("media_format", ["pdf", "png"])
+def test_synthetic_set_2_reconciles_discount_and_reversed_rows(tmp_path, media_format):
+    settings = Settings(database_path=str(tmp_path / "inspection.sqlite3"))
+    client = TestClient(create_app(settings=settings))
+    files = generate_synthetic_billing_set("synthetic_set_2", media_format)
+
+    response = post_three_document_inspection(client, "synthetic_set_2", files)
+
+    assert response.status_code == 200
+    body = response.json()
+    checks = {item["rule_name"]: item for item in body["checklist"]}
+    assert body["overall_status"] == "NEEDS_REVIEW"
+    assert checks["item_identity_match"]["status"] == "PASS"
+    assert checks["quantity_match"]["status"] == "PASS"
+    assert checks["po_approver_signature_check"]["status"] == "PASS"
+    assert checks["tax_invoice_header_check"]["status"] == "WARNING"
+
+
+@pytest.mark.parametrize("media_format", ["pdf", "png"])
+def test_synthetic_set_3_flags_tax_header_and_missing_approver(tmp_path, media_format):
+    settings = Settings(database_path=str(tmp_path / "inspection.sqlite3"))
+    client = TestClient(create_app(settings=settings))
+    files = generate_synthetic_billing_set("synthetic_set_3", media_format)
+
+    response = post_three_document_inspection(client, "synthetic_set_3", files)
+
+    assert response.status_code == 200
+    body = response.json()
+    checks = {item["rule_name"]: item for item in body["checklist"]}
+    statuses = [item["status"] for item in body["checklist"]]
+    assert body["overall_status"] == "NEEDS_REVIEW"
+    assert statuses.count("PASS") == 6
+    assert statuses.count("WARNING") == 2
+    assert checks["tax_invoice_header_check"]["status"] == "WARNING"
+    assert checks["po_approver_signature_check"]["status"] == "WARNING"
+    for rule_name in (
+        "billing_invoice_number_match",
+        "billing_total_match",
+        "purchase_order_number_match",
+        "item_identity_match",
+        "quantity_match",
+        "total_match",
+    ):
+        assert checks[rule_name]["status"] == "PASS"
+
+
+def test_evaluate_extracted_recalculates_four_and_eight_checks_deterministically(tmp_path):
+    service = ImageVsImageService(SQLiteRepository(str(tmp_path / "inspection.sqlite3")), ProfileRegistry())
+    samples = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))["samples"]
+    two_documents = {
+        "invoice": samples["matching_invoice"]["extracted_data"],
+        "purchase_order": samples["matching_purchase_order"]["extracted_data"],
+    }
+    three_documents = {
+        "billing_note": samples["synthetic_set_1_billing_note"]["extracted_data"],
+        "invoice": samples["synthetic_set_1_invoice"]["extracted_data"],
+        "purchase_order": samples["synthetic_set_1_purchase_order"]["extracted_data"],
+    }
+
+    first = service.evaluate_extracted(two_documents)
+    second = service.evaluate_extracted(two_documents)
+    billing = service.evaluate_extracted(three_documents)
+
+    assert [item.rule_name for item in first] == [
+        "purchase_order_number_match",
+        "item_identity_match",
+        "quantity_match",
+        "total_match",
+    ]
+    assert [item.rule_name for item in billing] == [
+        "billing_invoice_number_match",
+        "billing_total_match",
+        "purchase_order_number_match",
+        "item_identity_match",
+        "quantity_match",
+        "total_match",
+        "tax_invoice_header_check",
+        "po_approver_signature_check",
+    ]
+    assert [item.model_dump() for item in first] == [item.model_dump() for item in second]
+    assert all(item.status == "PASS" for item in billing)
+
+
+def test_missing_tax_header_and_approver_flags_stay_warnings(tmp_path):
+    service = ImageVsImageService(SQLiteRepository(str(tmp_path / "inspection.sqlite3")), ProfileRegistry())
+    extracted = {
+        "billing_note": {
+            "invoice_number": "SYN-INV-900",
+            "total": "107.00",
+        },
+        "invoice": {
+            "invoice_number": "SYN-INV-900",
+            "purchase_order_number": "SYN-PO-900",
+            "items": [{"item_code": "SYN-900", "name": "Sample Item", "quantity": 1, "unit_price": "100.00"}],
+            "total": "107.00",
+        },
+        "purchase_order": {
+            "purchase_order_number": "SYN-PO-900",
+            "items": [{"item_code": "SYN-900", "name": "Sample Item", "quantity": 1, "unit_price": "100.00"}],
+            "total": "107.00",
+            "approver_signed": None,
+        },
+    }
+
+    checks = {item.rule_name: item for item in service.evaluate_extracted(extracted)}
+
+    assert checks["tax_invoice_header_check"].status == "WARNING"
+    assert checks["po_approver_signature_check"].status == "WARNING"
+    assert checks["item_identity_match"].status == "PASS"
+
+
+def test_discount_net_price_mismatch_fails_item_identity(tmp_path):
+    service = ImageVsImageService(SQLiteRepository(str(tmp_path / "inspection.sqlite3")), ProfileRegistry())
+    extracted = {
+        "billing_note": {"invoice_number": "SYN-INV-901", "total": "450.00"},
+        "invoice": {
+            "invoice_number": "SYN-INV-901",
+            "purchase_order_number": "SYN-PO-901",
+            "items": [{"name": "Sample Widget", "quantity": 2, "unit_price": "250.00", "discount_percent": 10, "line_total": "450.00"}],
+            "total": "450.00",
+            "is_tax_invoice": True,
+        },
+        "purchase_order": {
+            "purchase_order_number": "SYN-PO-901",
+            "items": [{"item_code": "SYN-901", "name": "Sample Widget", "quantity": 2, "unit_price": "200.00", "line_total": "400.00"}],
+            "total": "450.00",
+            "approver_signed": True,
+        },
+    }
+
+    checks = {item.rule_name: item for item in service.evaluate_extracted(extracted)}
+
+    assert checks["item_identity_match"].status == "FAIL"
+    assert "Net unit price does not match" in checks["item_identity_match"].reason
+    assert "225" in checks["item_identity_match"].reason
+    assert "200" in checks["item_identity_match"].reason
+
+
+@pytest.mark.parametrize("billing_note", ["", "not-base64!!"])
+def test_route_rejects_empty_or_invalid_billing_note_before_staging(tmp_path, billing_note):
+    settings = Settings(database_path=str(tmp_path / "inspection.sqlite3"))
+    client = TestClient(create_app(settings=settings))
+
+    response = client.post(
+        "/api/inspections/image-vs-image",
+        json={
+            "fixture_id": "synthetic_set_1",
+            "billing_note_image_base64": billing_note,
+            "invoice_image_base64": base64.b64encode(PNG_BYTES).decode("ascii"),
+            "purchase_order_image_base64": base64.b64encode(PNG_BYTES).decode("ascii"),
+        },
+    )
+
+    assert response.status_code == 400
+    assert not Path(settings.database_path).exists()

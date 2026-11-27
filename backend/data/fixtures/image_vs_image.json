@@ -199,6 +199,132 @@
         "total": "250.00"
       },
       "provider": "mock-ocr"
+    },
+    "synthetic_set_1_billing_note": {
+      "profile_id": "IMAGE_VS_IMAGE",
+      "raw_text": "Synthetic billing note SYN-BN-101 for invoice SYN-INV-101 and purchase order SYN-PO-4500101; total 5350.00",
+      "extracted_data": {
+        "billing_note_number": "SYN-BN-101",
+        "invoice_number": "SYN-INV-101",
+        "purchase_order_number": "SYN-PO-4500101",
+        "items": [
+          {"name": "SPRAY CLEAN", "quantity": 20, "unit": "EA", "unit_price": "250.00", "line_total": "5000.00"}
+        ],
+        "total": "5350.00"
+      },
+      "provider": "mock-ocr"
+    },
+    "synthetic_set_1_invoice": {
+      "profile_id": "IMAGE_VS_IMAGE",
+      "raw_text": "Synthetic tax invoice SYN-INV-101 for purchase order SYN-PO-4500101; item SPRAY CLEAN quantity 20 at 250.00; total 5350.00",
+      "extracted_data": {
+        "invoice_number": "SYN-INV-101",
+        "purchase_order_number": "SYN-PO-4500101",
+        "items": [
+          {"name": "SPRAY CLEAN", "quantity": 20, "unit": "EA", "unit_price": "250.00", "line_total": "5000.00"}
+        ],
+        "total": "5350.00",
+        "is_tax_invoice": true
+      },
+      "provider": "mock-ocr"
+    },
+    "synthetic_set_1_purchase_order": {
+      "profile_id": "IMAGE_VS_IMAGE",
+      "raw_text": "Synthetic purchase order SYN-PO-4500101; item BUY-MAT-901 Spray Cleaner Industrial; quantity 20; total 5350.00; approver signed",
+      "extracted_data": {
+        "purchase_order_number": "SYN-PO-4500101",
+        "items": [
+          {"item_code": "BUY-MAT-901", "name": "Spray Cleaner Industrial", "quantity": 20, "unit": "CAN", "unit_price": "250.00", "line_total": "5000.00"}
+        ],
+        "total": "5350.00",
+        "approver_signed": true
+      },
+      "provider": "mock-ocr"
+    },
+    "synthetic_set_2_billing_note": {
+      "profile_id": "IMAGE_VS_IMAGE",
+      "raw_text": "Synthetic billing note SYN-BN-202 for invoice SYN-INV-202 and purchase order SYN-PO-4500202; total 6420.00",
+      "extracted_data": {
+        "billing_note_number": "SYN-BN-202",
+        "invoice_number": "SYN-INV-202",
+        "purchase_order_number": "SYN-PO-4500202",
+        "items": [
+          {"name": "2.0mm Welding Tip", "quantity": 10, "unit": "EA", "unit_price": "250.00", "discount_percent": 20, "line_total": "2000.00"},
+          {"name": "1.5mm Welding Tip", "quantity": 20, "unit": "EA", "unit_price": "250.00", "discount_percent": 20, "line_total": "4000.00"}
+        ],
+        "total": "6420.00"
+      },
+      "provider": "mock-ocr"
+    },
+    "synthetic_set_2_invoice": {
+      "profile_id": "IMAGE_VS_IMAGE",
+      "raw_text": "Synthetic invoice SYN-INV-202 for purchase order SYN-PO-4500202; welding tips 2.0mm quantity 10 and 1.5mm quantity 20 at gross 250.00 less 20 percent; total 6420.00",
+      "extracted_data": {
+        "invoice_number": "SYN-INV-202",
+        "purchase_order_number": "SYN-PO-4500202",
+        "items": [
+          {"name": "2.0mm Welding Tip", "quantity": 10, "unit": "EA", "unit_price": "250.00", "discount_percent": 20, "line_total": "2000.00"},
+          {"name": "1.5mm Welding Tip", "quantity": 20, "unit": "EA", "unit_price": "250.00", "discount_percent": 20, "line_total": "4000.00"}
+        ],
+        "total": "6420.00",
+        "is_tax_invoice": false
+      },
+      "provider": "mock-ocr"
+    },
+    "synthetic_set_2_purchase_order": {
+      "profile_id": "IMAGE_VS_IMAGE",
+      "raw_text": "Synthetic purchase order SYN-PO-4500202; items Welding Tip 1.5mm quantity 20 and Welding Tip 2.0mm quantity 10 at net 200.00; total 6420.00; approver signed",
+      "extracted_data": {
+        "purchase_order_number": "SYN-PO-4500202",
+        "items": [
+          {"item_code": "SYN-TIP-15", "name": "Welding Tip 1.5mm", "quantity": 20, "unit": "EA", "unit_price": "200.00", "line_total": "4000.00"},
+          {"item_code": "SYN-TIP-20", "name": "Welding Tip 2.0mm", "quantity": 10, "unit": "EA", "unit_price": "200.00", "line_total": "2000.00"}
+        ],
+        "total": "6420.00",
+        "approver_signed": true
+      },
+      "provider": "mock-ocr"
+    },
+    "synthetic_set_3_billing_note": {
+      "profile_id": "IMAGE_VS_IMAGE",
+      "raw_text": "Synthetic billing note SYN-BN-303 for invoice SYN-INV-303 and purchase order SYN-PO-4500303; item SYN-LUBE-77 quantity 4; total 8560.00",
+      "extracted_data": {
+        "billing_note_number": "SYN-BN-303",
+        "invoice_number": "SYN-INV-303",
+        "purchase_order_number": "SYN-PO-4500303",
+        "items": [
+          {"item_code": "SYN-LUBE-77", "name": "Synthetic Lubricant Drum", "quantity": 4, "unit": "DR", "unit_price": "2000.00", "line_total": "8000.00"}
+        ],
+        "total": "8560.00"
+      },
+      "provider": "mock-ocr"
+    },
+    "synthetic_set_3_invoice": {
+      "profile_id": "IMAGE_VS_IMAGE",
+      "raw_text": "Synthetic invoice SYN-INV-303 for purchase order SYN-PO-4500303; item SYN-LUBE-77 Synthetic Lubricant Drum quantity 4; total 8560.00",
+      "extracted_data": {
+        "invoice_number": "SYN-INV-303",
+        "purchase_order_number": "SYN-PO-4500303",
+        "items": [
+          {"item_code": "SYN-LUBE-77", "name": "Synthetic Lubricant Drum", "quantity": 4, "unit": "ถัง", "unit_price": "2000.00", "line_total": "8000.00"}
+        ],
+        "total": "8560.00",
+        "is_tax_invoice": false
+      },
+      "provider": "mock-ocr"
+    },
+    "synthetic_set_3_purchase_order": {
+      "profile_id": "IMAGE_VS_IMAGE",
+      "raw_text": "Synthetic purchase order SYN-PO-4500303; item SYN-LUBE-77 Synthetic Lubricant Drum quantity 4; total 8560.00; no approver signature",
+      "extracted_data": {
+        "purchase_order_number": "SYN-PO-4500303",
+        "items": [
+          {"item_code": "SYN-LUBE-77", "name": "Synthetic Lubricant Drum", "quantity": 4, "unit": "DR", "unit_price": "2000.00", "line_total": "8000.00"}
+        ],
+        "total": "8560.00",
+        "approver_signed": false
+      },
+      "provider": "mock-ocr"
     }
   }
 }

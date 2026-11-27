@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+import re
 from uuid import uuid4
 
 from backend.app.contracts import CheckStatus, ChecklistItem, InspectionMode, InspectionResult, OverallStatus
@@ -22,30 +23,40 @@ class ImageVsImageService:
         self.fixture_path = Path(fixture_path) if fixture_path is not None else Path(__file__).resolve().parents[2] / "data" / "fixtures" / "image_vs_image.json"
         self.ocr_provider = MockOCRProvider(self.fixture_path)
 
-    def inspect(self, invoice_image: bytes, purchase_order_image: bytes, fixture_id: str = "matching") -> dict[str, object]:
+    def inspect(
+        self,
+        invoice_image: bytes,
+        purchase_order_image: bytes,
+        fixture_id: str = "matching",
+        billing_note_image: bytes | None = None,
+    ) -> dict[str, object]:
         invoice_image = normalize_document_bytes(invoice_image, "invoice image")
         purchase_order_image = normalize_document_bytes(purchase_order_image, "purchase order image")
+        if billing_note_image is not None:
+            billing_note_image = normalize_document_bytes(billing_note_image, "billing note image")
         profile = self.profile_registry.load("IMAGE_VS_IMAGE")
         invoice_result = self.ocr_provider.extract(invoice_image, profile, f"{fixture_id}_invoice")
         purchase_order_result = self.ocr_provider.extract(purchase_order_image, profile, f"{fixture_id}_purchase_order")
-        invoice = invoice_result.extracted_data
-        purchase_order = purchase_order_result.extracted_data
-        checklist = [
-            self._compare("purchase_order_number_match", "purchase_order_number", invoice.get("purchase_order_number"), purchase_order.get("purchase_order_number")),
-            self._compare_items(invoice.get("items"), purchase_order.get("items")),
-            self._compare_quantities(invoice.get("items"), purchase_order.get("items")),
-            self._compare_totals(invoice.get("total"), purchase_order.get("total")),
-        ]
-        overall_status = OverallStatus.READY_TO_APPROVE if all(item.status == CheckStatus.PASS for item in checklist) else OverallStatus.NEEDS_REVIEW
+        extracted_data: dict[str, object] = {
+            "invoice": invoice_result.extracted_data,
+            "purchase_order": purchase_order_result.extracted_data,
+        }
+        field_evidence = {**invoice_result.field_evidence, **purchase_order_result.field_evidence}
+        if billing_note_image is not None:
+            billing_note_result = self.ocr_provider.extract(billing_note_image, profile, f"{fixture_id}_billing_note")
+            extracted_data = {"billing_note": billing_note_result.extracted_data, **extracted_data}
+            field_evidence = {**billing_note_result.field_evidence, **field_evidence}
+        checklist = self.evaluate_extracted(extracted_data)
+        overall_status = OverallStatus.READY_TO_APPROVE if checklist and all(item.status == CheckStatus.PASS for item in checklist) else OverallStatus.NEEDS_REVIEW
         result = InspectionResult(
             profile_id=profile.profile_id,
             mode=InspectionMode.IMAGE_VS_IMAGE,
             overall_status=overall_status,
-            extracted_data={"invoice": invoice, "purchase_order": purchase_order},
+            extracted_data=extracted_data,
             checklist=checklist,
             processing_node="mock-ocr+deterministic-checks",
             latency_sec=0,
-            field_evidence={**invoice_result.field_evidence, **purchase_order_result.field_evidence},
+            field_evidence=field_evidence,
         )
         now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         inspection_id = str(uuid4())
@@ -63,6 +74,52 @@ class ImageVsImageService:
         )
         return {**result.model_dump(mode="json"), "inspection_id": inspection_id, "processing_source": "mock-ocr"}
 
+    def evaluate_extracted(self, extracted_data: dict[str, object]) -> list[ChecklistItem]:
+        invoice = self._document(extracted_data.get("invoice")) or {}
+        purchase_order = self._document(extracted_data.get("purchase_order")) or {}
+        billing_note = self._document(extracted_data.get("billing_note"))
+        if billing_note is not None:
+            return [
+                self._compare("billing_invoice_number_match", "billing note invoice number", billing_note.get("invoice_number"), invoice.get("invoice_number")),
+                self._compare("billing_total_match", "billing note total", billing_note.get("total"), invoice.get("total")),
+                self._compare("purchase_order_number_match", "purchase order number", invoice.get("purchase_order_number"), purchase_order.get("purchase_order_number")),
+                self._compare_items(invoice.get("items"), purchase_order.get("items")),
+                self._compare_quantities(invoice.get("items"), purchase_order.get("items")),
+                self._compare_totals(invoice.get("total"), purchase_order.get("total")),
+                self._flag(
+                    "tax_invoice_header_check",
+                    invoice.get("is_tax_invoice") is True,
+                    invoice.get("is_tax_invoice"),
+                    "Invoice carries the tax-invoice header",
+                    "The invoice header does not show a tax invoice; human review is required",
+                ),
+                self._flag(
+                    "po_approver_signature_check",
+                    purchase_order.get("approver_signed") is True,
+                    purchase_order.get("approver_signed"),
+                    "Purchase order shows an approver signature",
+                    "The purchase order has no approver signature; human review is required",
+                ),
+            ]
+        return [
+            self._compare("purchase_order_number_match", "purchase_order_number", invoice.get("purchase_order_number"), purchase_order.get("purchase_order_number")),
+            self._compare_items(invoice.get("items"), purchase_order.get("items")),
+            self._compare_quantities(invoice.get("items"), purchase_order.get("items")),
+            self._compare_totals(invoice.get("total"), purchase_order.get("total")),
+        ]
+
+    def _document(self, value: object) -> dict | None:
+        return value if isinstance(value, dict) else None
+
+    def _flag(self, rule_name: str, passed: bool, value, present_reason: str, warning_reason: str) -> ChecklistItem:
+        return ChecklistItem(
+            rule_name=rule_name,
+            doc_1_value=value,
+            reference_value=True,
+            status=CheckStatus.PASS if passed else CheckStatus.WARNING,
+            reason=present_reason if passed else warning_reason,
+        )
+
     def _compare(self, rule_name: str, label: str, first, second) -> ChecklistItem:
         if first is None or second is None or first == "" or second == "":
             return ChecklistItem(rule_name=rule_name, doc_1_value=first, reference_value=second, status=CheckStatus.WARNING, reason=f"{label.replace('_', ' ')} is missing from one or both documents")
@@ -71,67 +128,152 @@ class ImageVsImageService:
         return ChecklistItem(rule_name=rule_name, doc_1_value=first, reference_value=second, status=CheckStatus.FAIL, reason=f"{label.replace('_', ' ')} does not match")
 
     def _compare_items(self, invoice_items, purchase_items) -> ChecklistItem:
-        invoice_index, invoice_issue = self._item_index(invoice_items)
-        purchase_index, purchase_issue = self._item_index(purchase_items)
-        issue = invoice_issue or purchase_issue
-        if issue:
-            return ChecklistItem(rule_name="item_identity_match", doc_1_value=self._item_codes(invoice_items), reference_value=self._item_codes(purchase_items), status=CheckStatus.WARNING, reason=issue)
-        only_in_invoice = sorted(set(invoice_index) - set(purchase_index))
-        only_in_purchase_order = sorted(set(purchase_index) - set(invoice_index))
-        if only_in_invoice or only_in_purchase_order:
-            return ChecklistItem(
-                rule_name="item_identity_match",
-                doc_1_value=sorted(invoice_index),
-                reference_value=sorted(purchase_index),
-                status=CheckStatus.FAIL,
-                reason=f"Item rows differ between documents (only in invoice: {', '.join(only_in_invoice) or 'none'}; only in purchase order: {', '.join(only_in_purchase_order) or 'none'})",
-            )
-        return ChecklistItem(rule_name="item_identity_match", doc_1_value=sorted(invoice_index), reference_value=sorted(purchase_index), status=CheckStatus.PASS, reason=f"All {len(invoice_index)} item rows match by item code")
+        pairs, issue = self._match_rows(invoice_items, purchase_items)
+        if issue is not None:
+            status, reason = issue
+            return ChecklistItem(rule_name="item_identity_match", doc_1_value=self._identifiers(invoice_items), reference_value=self._identifiers(purchase_items), status=status, reason=reason)
+        price_issue = self._price_issue(pairs)
+        if price_issue is not None:
+            return ChecklistItem(rule_name="item_identity_match", doc_1_value=self._identifiers(invoice_items), reference_value=self._identifiers(purchase_items), status=CheckStatus.FAIL, reason=price_issue)
+        return ChecklistItem(rule_name="item_identity_match", doc_1_value=self._identifiers(invoice_items), reference_value=self._identifiers(purchase_items), status=CheckStatus.PASS, reason=f"All {len(pairs)} item rows match")
 
     def _compare_quantities(self, invoice_items, purchase_items) -> ChecklistItem:
-        invoice_index, invoice_issue = self._item_index(invoice_items)
-        purchase_index, purchase_issue = self._item_index(purchase_items)
-        issue = invoice_issue or purchase_issue
-        if issue:
-            return ChecklistItem(rule_name="quantity_match", doc_1_value=self._item_codes(invoice_items), reference_value=self._item_codes(purchase_items), status=CheckStatus.WARNING, reason=issue)
-        shared_codes = sorted(set(invoice_index) & set(purchase_index))
-        if not shared_codes:
-            return ChecklistItem(rule_name="quantity_match", doc_1_value=[], reference_value=[], status=CheckStatus.WARNING, reason="No item codes are shared between the documents; human review is required")
-        invoice_quantities = {code: invoice_index[code].get("quantity") for code in shared_codes}
-        purchase_quantities = {code: purchase_index[code].get("quantity") for code in shared_codes}
+        pairs, issue = self._match_rows(invoice_items, purchase_items)
+        if issue is not None and issue[0] == CheckStatus.WARNING:
+            return ChecklistItem(rule_name="quantity_match", doc_1_value=self._identifiers(invoice_items), reference_value=self._identifiers(purchase_items), status=CheckStatus.WARNING, reason=issue[1])
+        if not pairs:
+            return ChecklistItem(rule_name="quantity_match", doc_1_value=[], reference_value=[], status=CheckStatus.WARNING, reason="No item rows could be matched between the documents; human review is required")
+        invoice_quantities = {self._identifier(invoice_item): invoice_item.get("quantity") for invoice_item, _ in pairs}
+        purchase_quantities = {self._identifier(invoice_item): purchase_item.get("quantity") for invoice_item, purchase_item in pairs}
         mismatches = []
         missing = []
-        for code in shared_codes:
-            first = invoice_quantities[code]
-            second = purchase_quantities[code]
+        for invoice_item, purchase_item in pairs:
+            label = self._identifier(invoice_item)
+            first = invoice_item.get("quantity")
+            second = purchase_item.get("quantity")
             if first is None or first == "" or second is None or second == "":
-                missing.append(code)
+                missing.append(label)
                 continue
             if not self._values_match(first, second):
-                mismatches.append(f"{code} (invoice {first}, purchase order {second})")
+                mismatches.append(f"{label} (invoice {first}, purchase order {second})")
         if mismatches:
             return ChecklistItem(rule_name="quantity_match", doc_1_value=invoice_quantities, reference_value=purchase_quantities, status=CheckStatus.FAIL, reason=f"Quantity does not match for item {', '.join(mismatches)}")
         if missing:
             return ChecklistItem(rule_name="quantity_match", doc_1_value=invoice_quantities, reference_value=purchase_quantities, status=CheckStatus.WARNING, reason=f"Quantity is missing for item {', '.join(missing)}; human review is required")
-        return ChecklistItem(rule_name="quantity_match", doc_1_value=invoice_quantities, reference_value=purchase_quantities, status=CheckStatus.PASS, reason=f"Quantities match for {len(shared_codes)} matched item rows")
+        return ChecklistItem(rule_name="quantity_match", doc_1_value=invoice_quantities, reference_value=purchase_quantities, status=CheckStatus.PASS, reason=f"Quantities match for {len(pairs)} matched item rows")
 
-    def _item_index(self, items) -> tuple[dict[str, dict], str | None]:
-        if not items:
-            return {}, "Item rows are missing from one or both documents"
-        index: dict[str, dict] = {}
+    def _match_rows(self, invoice_items, purchase_items) -> tuple[list[tuple[dict, dict]], tuple[CheckStatus, str] | None]:
+        if not invoice_items or not purchase_items:
+            return [], (CheckStatus.WARNING, "Item rows are missing from one or both documents")
+        for items in (invoice_items, purchase_items):
+            duplicate = self._duplicate_code(items)
+            if duplicate is not None:
+                return [], (CheckStatus.WARNING, f"Duplicate item code {duplicate} prevents a reliable match; human review is required")
+        pairs: list[tuple[dict, dict]] = []
+        pending_purchase = list(purchase_items)
+        pending_invoice: list[dict] = []
+        for invoice_item in invoice_items:
+            code = invoice_item.get("item_code")
+            match = None
+            if code:
+                for index, purchase_item in enumerate(pending_purchase):
+                    if purchase_item.get("item_code") == code:
+                        match = index
+                        break
+            if match is None:
+                pending_invoice.append(invoice_item)
+                continue
+            pairs.append((invoice_item, pending_purchase.pop(match)))
+        unmatched_invoice: list[dict] = []
+        for invoice_item in pending_invoice:
+            if not invoice_item.get("item_code") and not self._priced(invoice_item):
+                return [], (CheckStatus.WARNING, "An item code is missing from one or both documents; human review is required")
+            best_index = None
+            best_score = 0
+            if self._priced(invoice_item):
+                for index, purchase_item in enumerate(pending_purchase):
+                    if not self._priced(purchase_item):
+                        continue
+                    score = self._description_score(invoice_item.get("name"), purchase_item.get("name"))
+                    if score > best_score:
+                        best_score = score
+                        best_index = index
+            if best_index is None:
+                unmatched_invoice.append(invoice_item)
+                continue
+            pairs.append((invoice_item, pending_purchase.pop(best_index)))
+        if unmatched_invoice or pending_purchase:
+            only_invoice = ", ".join(self._identifier(item) for item in unmatched_invoice) or "none"
+            only_purchase = ", ".join(self._identifier(item) for item in pending_purchase) or "none"
+            return pairs, (CheckStatus.FAIL, f"Item rows differ between documents (only in invoice: {only_invoice}; only in purchase order: {only_purchase})")
+        return pairs, None
+
+    def _duplicate_code(self, items) -> str | None:
+        seen = set()
+        duplicates = set()
         for item in items:
             code = item.get("item_code")
             if not code:
-                return {}, "An item code is missing from one or both documents; human review is required"
-            if code in index:
-                return {}, f"Duplicate item code {code} prevents a reliable match; human review is required"
-            index[code] = item
-        return index, None
+                continue
+            if code in seen:
+                duplicates.add(code)
+            seen.add(code)
+        return sorted(duplicates)[0] if duplicates else None
 
-    def _item_codes(self, items) -> list:
+    def _priced(self, item: dict) -> bool:
+        return bool(item.get("unit_price")) or bool(item.get("line_total"))
+
+    def _identifier(self, item: dict) -> str:
+        return str(item.get("item_code") or item.get("name") or "unnamed item")
+
+    def _identifiers(self, items) -> list:
         if not items:
             return []
-        return [item.get("item_code") for item in items]
+        return [self._identifier(item) for item in items]
+
+    def _tokens(self, value) -> list[str]:
+        return re.findall(r"[a-z0-9]+", str(value).lower())
+
+    def _description_score(self, first, second) -> int:
+        first_tokens = self._tokens(first)
+        second_tokens = self._tokens(second)
+        if not first_tokens or not second_tokens:
+            return 0
+        shared = {token for token in first_tokens if token in second_tokens and len(token) >= 2}
+        prefix = 0
+        for left, right in zip(first_tokens, second_tokens):
+            if left == right or (len(left) >= 4 and len(right) >= 4 and (left.startswith(right) or right.startswith(left))):
+                prefix += 1
+            else:
+                break
+        eligible = len(shared) >= 2 or prefix >= 2 or any(len(token) >= 8 for token in shared)
+        return len(shared) + 2 * prefix if eligible else 0
+
+    def _net_unit_price(self, item: dict) -> Decimal | None:
+        raw = item.get("unit_price")
+        if raw is None or raw == "":
+            return None
+        try:
+            value = Decimal(str(raw))
+        except InvalidOperation:
+            return None
+        discount = item.get("discount_percent")
+        if discount is not None and discount != "":
+            try:
+                value = value * (Decimal("100") - Decimal(str(discount))) / Decimal("100")
+            except InvalidOperation:
+                return None
+        return value
+
+    def _price_issue(self, pairs) -> str | None:
+        for invoice_item, purchase_item in pairs:
+            first = self._net_unit_price(invoice_item)
+            second = self._net_unit_price(purchase_item)
+            if first is None or second is None:
+                continue
+            if first != second:
+                return f"Net unit price does not match for item {self._identifier(invoice_item)} (invoice {first}, purchase order {second})"
+        return None
 
     def _values_match(self, first, second) -> bool:
         try:

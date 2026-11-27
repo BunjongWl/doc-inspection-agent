@@ -1,0 +1,57 @@
+{
+  "profile_id": "IMAGE_VS_IMAGE",
+  "name": "Sample Invoice versus Purchase Order",
+  "department": "Sample Accounts Payable",
+  "mode": "IMAGE_VS_IMAGE",
+  "input_types": [
+    "billing_note:image/png",
+    "billing_note:application/pdf",
+    "invoice:image/png",
+    "invoice:application/pdf",
+    "purchase_order:image/png",
+    "purchase_order:application/pdf"
+  ],
+  "fields": [
+    "billing_note_number",
+    "invoice_number",
+    "purchase_order_number",
+    "items",
+    "quantities",
+    "totals",
+    "is_tax_invoice",
+    "approver_signed"
+  ],
+  "lookup_api": [],
+  "rules": [
+    {
+      "rule_name": "billing_invoice_number_match",
+      "document_fields": ["billing_note.invoice_number", "invoice.invoice_number"]
+    },
+    {
+      "rule_name": "billing_total_match",
+      "document_fields": ["billing_note.total", "invoice.total"]
+    },
+    {
+      "rule_name": "purchase_order_number_match",
+      "document_fields": ["invoice.purchase_order_number", "purchase_order.purchase_order_number"]
+    },
+    {
+      "rule_name": "item_and_quantity_match",
+      "document_fields": ["invoice.items", "purchase_order.items"]
+    },
+    {
+      "rule_name": "total_match",
+      "document_fields": ["invoice.total", "purchase_order.total"]
+    },
+    {
+      "rule_name": "tax_invoice_header_check",
+      "document_fields": ["invoice.is_tax_invoice"]
+    },
+    {
+      "rule_name": "po_approver_signature_check",
+      "document_fields": ["purchase_order.approver_signed"]
+    }
+  ],
+  "action_label": "Review invoice match",
+  "warning_conditions": ["unreadable_identifier", "ambiguous_item_name", "unclear_amount"]
+}
