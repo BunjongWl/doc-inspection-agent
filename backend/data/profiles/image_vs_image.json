@@ -23,7 +23,8 @@
     "billing_note_signed",
     "invoice_signed"
   ],
-  "lookup_api": [],
+  "lookup_api": ["/api/mock-etl/purchase-orders/{purchase_order_number}"],
+  "export_endpoint": "/api/exports/confirmed.json",
   "rules": [
     {
       "rule_name": "billing_invoice_number_match",

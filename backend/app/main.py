@@ -4,6 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from backend.app.config import Settings
 from backend.app.routes.export import create_export_router
 from backend.app.routes.inspections import create_image_vs_api_router, create_inspection_router
+from backend.app.routes.mock_etl import create_mock_etl_router
 from backend.app.routes.profile_routes import create_profile_router
 from backend.app.profiles.registry import ProfileRegistry
 from backend.app.providers.live_openai import LiveOpenAIOCRProvider, LiveOpenAIReasoningProvider
@@ -85,6 +86,7 @@ def create_app(
     app.include_router(create_review_router(app.state.review_service))
     app.state.export_service = ExportService(SQLiteRepository(app.state.settings.database_path))
     app.include_router(create_export_router(app.state.export_service))
+    app.include_router(create_mock_etl_router())
     app.include_router(create_profile_router(profile_registry))
 
     @app.get("/health")

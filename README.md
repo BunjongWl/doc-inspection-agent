@@ -279,6 +279,9 @@ All routes are served by the backend on `8098` and proxied under the same paths 
 | `POST` | `/api/inspections/{inspection_id}/recheck` | Recompute the checklist and overall status |
 | `POST` | `/api/inspections/{inspection_id}/confirm` | Confirm with `action`, `actor`, `reason` |
 | `GET` | `/api/exports/confirmed.csv` | CSV export of confirmed records only |
+| `GET` | `/api/exports/confirmed.json` | JSON pull feed of confirmed records only |
+| `GET` | `/api/mock-etl/purchase-orders` | List the synthetic purchase-order reference records |
+| `GET` | `/api/mock-etl/purchase-orders/{po_number}` | Look up one synthetic purchase order, `404` when unknown |
 | `GET` | `/api/profiles` | List every profile |
 | `GET` | `/api/profiles/{profile_id}` | Read one profile |
 | `PUT` | `/api/profiles/{profile_id}` | Validate and save one profile |
@@ -288,6 +291,14 @@ All routes are served by the backend on `8098` and proxied under the same paths 
 (`invoice_image_base64`, `purchase_order_image_base64`, optional `billing_note_image_base64`,
 `image_base64`, optional `contract_no`, and `fixture_id`). Unsupported upload types return `415`;
 undecodable or corrupt documents return `400`.
+
+`GET /api/exports/confirmed.json` returns `{"count": <n>, "records": [...]}` and applies the same
+confirmation gate as the CSV export, so a staged `NEEDS_REVIEW` or `READY_TO_APPROVE` record never
+appears. Each record carries `inspection_id`, `profile_id`, `mode`, the edited `confirmed_values` as
+nested JSON, `decision_time`, `confirmation_actor` and `confirmation_reason`. A profile may declare
+`export_endpoint` (for example `/api/exports/confirmed.json`) and a `lookup_api` template such as
+`/api/mock-etl/purchase-orders/{purchase_order_number}`; the Mock PO ETL routes read the synthetic
+`backend/data/fixtures/mock_po_etl.json` and are read-only, so no outbound call leaves the process.
 
 ## Tests and evaluation
 

@@ -6,6 +6,7 @@
   "input_types": ["material_request:image/png"],
   "fields": ["date", "requester", "items", "quantity", "unit", "signature_present"],
   "lookup_api": [],
+  "export_endpoint": "/api/exports/confirmed.json",
   "rules": [
     {
       "rule_name": "required_fields_present",

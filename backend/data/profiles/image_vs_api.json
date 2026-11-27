@@ -6,6 +6,7 @@
   "input_types": ["return_form:image/png", "contract_reference:text"],
   "fields": ["contract_no", "asset_id", "returned_quantity"],
   "lookup_api": ["mock_equipment_contracts"],
+  "export_endpoint": "/api/exports/confirmed.json",
   "rules": [
     {
       "rule_name": "asset_id_match",

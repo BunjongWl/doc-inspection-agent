@@ -1,7 +1,14 @@
+import json
+import shutil
+from pathlib import Path
+
 import pytest
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
+from backend.app.config import Settings
 from backend.app.contracts import InspectionResult, ProfileDefinition
+from backend.app.main import create_app
 from backend.app.profiles.registry import ProfileRegistry
 
 
@@ -86,3 +93,58 @@ def test_profile_definition_rejects_a_profile_with_every_rule_disabled():
 
     with pytest.raises(ValidationError, match="at least one profile rule must be enabled"):
         ProfileDefinition.model_validate(payload)
+
+
+def test_profile_definition_normalizes_a_blank_export_endpoint_to_none():
+    payload = ProfileRegistry().load("IMAGE_TO_RECORD").model_dump(mode="json")
+    payload["export_endpoint"] = "   "
+
+    profile = ProfileDefinition.model_validate(payload)
+
+    assert profile.export_endpoint is None
+    assert ProfileDefinition.model_validate(payload | {"export_endpoint": None}).export_endpoint is None
+
+
+def test_profile_definition_rejects_blank_and_duplicate_lookup_api_entries():
+    payload = ProfileRegistry().load("IMAGE_TO_RECORD").model_dump(mode="json")
+
+    with pytest.raises(ValidationError, match="lookup_api entries must not be empty"):
+        ProfileDefinition.model_validate(payload | {"lookup_api": ["/api/mock-etl/purchase-orders", "  "]})
+
+    with pytest.raises(ValidationError, match="duplicate entry in profile lookup_api"):
+        ProfileDefinition.model_validate(
+            payload | {"lookup_api": ["/api/mock-etl/purchase-orders", " /api/mock-etl/purchase-orders "]}
+        )
+
+
+def test_export_endpoint_round_trips_through_the_profile_routes(tmp_path):
+    sample_directory = Path(ProfileRegistry().profile_directory)
+    profile_directory = tmp_path / "profiles"
+    profile_directory.mkdir()
+    for file_name in ("image_vs_image.json", "image_vs_api.json", "image_to_record.json"):
+        shutil.copy(sample_directory / file_name, profile_directory / file_name)
+    settings = Settings(
+        database_path=str(tmp_path / "inspection.sqlite3"),
+        profile_directory=str(profile_directory),
+    )
+    client = TestClient(create_app(settings=settings))
+    body = json.loads((profile_directory / "image_to_record.json").read_text(encoding="utf-8"))
+    body["export_endpoint"] = "  /api/exports/confirmed.json  "
+    body["lookup_api"] = ["/api/mock-etl/purchase-orders/{purchase_order_number}"]
+
+    update_response = client.put("/api/profiles/IMAGE_TO_RECORD", json=body)
+    detail_response = client.get("/api/profiles/IMAGE_TO_RECORD")
+
+    assert update_response.status_code == 200
+    assert update_response.json()["export_endpoint"] == "/api/exports/confirmed.json"
+    assert detail_response.status_code == 200
+    assert detail_response.json()["export_endpoint"] == "/api/exports/confirmed.json"
+    assert detail_response.json()["lookup_api"] == ["/api/mock-etl/purchase-orders/{purchase_order_number}"]
+    saved = json.loads((profile_directory / "image_to_record.json").read_text(encoding="utf-8"))
+    assert saved["export_endpoint"] == "/api/exports/confirmed.json"
+
+    body["export_endpoint"] = "   "
+    normalized_response = client.put("/api/profiles/IMAGE_TO_RECORD", json=body)
+
+    assert normalized_response.status_code == 200
+    assert normalized_response.json()["export_endpoint"] is None

@@ -1,7 +1,7 @@
 from enum import Enum
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class InspectionMode(str, Enum):
@@ -81,9 +81,27 @@ class ProfileDefinition(BaseModel):
     input_types: list[str] = Field(min_length=1)
     fields: list[str] = Field(min_length=1)
     lookup_api: list[str] = Field(default_factory=list)
+    export_endpoint: str | None = None
     rules: list[ProfileRule] = Field(default_factory=list)
     action_label: str = Field(min_length=1)
     warning_conditions: list[str] = Field(default_factory=list)
+
+    @field_validator("lookup_api")
+    @classmethod
+    def lookup_api_entries_are_not_blank_or_duplicated(cls, value: list[str]) -> list[str]:
+        entries = [entry.strip() for entry in value]
+        if any(not entry for entry in entries):
+            raise ValueError("lookup_api entries must not be empty")
+        if len(entries) != len(set(entries)):
+            raise ValueError("duplicate entry in profile lookup_api")
+        return entries
+
+    @field_validator("export_endpoint")
+    @classmethod
+    def blank_export_endpoint_is_none(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return value.strip() or None
 
     @model_validator(mode="after")
     def profile_id_matches_mode(self):

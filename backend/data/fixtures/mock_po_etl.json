@@ -1,0 +1,113 @@
+{
+  "version": "synthetic-purchase-order-etl-v1",
+  "purchase_orders": [
+    {
+      "purchase_order_number": "SYN-PO-4500101",
+      "vendor_code": "SYN-VENDOR-901",
+      "currency": "THB",
+      "total": "5350.00",
+      "approver_signed": true,
+      "source": "mock_po_etl",
+      "items": [
+        {
+          "item_code": "BUY-MAT-901",
+          "name": "Spray Cleaner Industrial",
+          "quantity": 20,
+          "unit": "CAN",
+          "unit_price": "250.00",
+          "line_total": "5000.00"
+        }
+      ]
+    },
+    {
+      "purchase_order_number": "SYN-PO-4500202",
+      "vendor_code": "SYN-VENDOR-902",
+      "currency": "THB",
+      "total": "6420.00",
+      "approver_signed": true,
+      "source": "mock_po_etl",
+      "items": [
+        {
+          "item_code": "SYN-TIP-20",
+          "name": "Welding Tip 2.0mm",
+          "quantity": 10,
+          "unit": "EA",
+          "unit_price": "250.00",
+          "discount_percent": 20,
+          "line_total": "2000.00"
+        },
+        {
+          "item_code": "SYN-TIP-15",
+          "name": "Welding Tip 1.5mm",
+          "quantity": 20,
+          "unit": "EA",
+          "unit_price": "250.00",
+          "discount_percent": 20,
+          "line_total": "4000.00"
+        }
+      ]
+    },
+    {
+      "purchase_order_number": "SYN-PO-4500303",
+      "vendor_code": "SYN-VENDOR-903",
+      "currency": "THB",
+      "total": "8560.00",
+      "approver_signed": false,
+      "source": "mock_po_etl",
+      "items": [
+        {
+          "item_code": "SYN-LUBE-77",
+          "name": "Synthetic Lubricant Drum",
+          "quantity": 4,
+          "unit": "DR",
+          "unit_price": "2000.00",
+          "line_total": "8000.00"
+        }
+      ]
+    },
+    {
+      "purchase_order_number": "DEMO-PO-001",
+      "vendor_code": "SYN-VENDOR-001",
+      "currency": "THB",
+      "total": "250.00",
+      "approver_signed": true,
+      "source": "mock_po_etl",
+      "items": [
+        {
+          "item_code": "DEMO-CABLE-001",
+          "name": "Sample Cable",
+          "quantity": 2,
+          "unit": "EA",
+          "unit_price": "125.00",
+          "line_total": "250.00"
+        }
+      ]
+    },
+    {
+      "purchase_order_number": "DEMO-PO-002",
+      "vendor_code": "SYN-VENDOR-002",
+      "currency": "THB",
+      "total": "310.00",
+      "approver_signed": true,
+      "source": "mock_po_etl",
+      "items": [
+        {
+          "item_code": "DEMO-CABLE-001",
+          "name": "Sample Cable",
+          "quantity": 2,
+          "unit": "EA",
+          "unit_price": "125.00",
+          "line_total": "250.00"
+        },
+        {
+          "item_code": "DEMO-ADAPTER-002",
+          "name": "Sample Adapter",
+          "quantity": 1,
+          "unit": "EA",
+          "unit_price": "60.00",
+          "line_total": "60.00"
+        }
+      ]
+    }
+  ]
+}

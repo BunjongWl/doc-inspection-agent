@@ -6,8 +6,10 @@ from fastapi.testclient import TestClient
 
 from backend.app.config import Settings
 from backend.app.main import create_app
+from backend.app.profiles.registry import ProfileRegistry
 from backend.app.repositories import SQLiteRepository
 from backend.app.services.export import CSV_HEADERS, ExportService
+from backend.app.services.review import ReviewService
 
 
 def add_record(repository, inspection_id, status, requester):
@@ -150,3 +152,116 @@ def test_export_applies_nested_dot_path_edits_without_mutating_original(tmp_path
     stored = repository.get_inspection("nested-record")
     assert stored["result"]["extracted_data"]["invoice"]["is_tax_invoice"] is False
     assert stored["result"]["extracted_data"]["purchase_order"]["approver_signed"] is False
+    json_record = ExportService(repository).confirmed_json()["records"][0]
+    assert json_record["confirmed_values"]["invoice"]["is_tax_invoice"] is True
+    assert json_record["confirmed_values"]["purchase_order"]["approver_signed"] is True
+
+
+def test_confirmed_json_route_returns_empty_feed_for_fresh_database(tmp_path):
+    client = TestClient(create_app(settings=Settings(database_path=str(tmp_path / "inspection.sqlite3"))))
+
+    response = client.get("/api/exports/confirmed.json")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/json")
+    assert response.json() == {"count": 0, "records": []}
+
+
+def test_confirmed_json_route_excludes_unconfirmed_staged_records(tmp_path):
+    database_path = str(tmp_path / "inspection.sqlite3")
+    repository = SQLiteRepository(database_path)
+    repository.initialize()
+    add_record(repository, "confirmed-record", "CONFIRMED", "Sample Confirmed Requester")
+    add_record(repository, "ready-record", "READY_TO_APPROVE", "Sample Ready Requester")
+    add_record(repository, "review-record", "NEEDS_REVIEW", "Sample Review Requester")
+    client = TestClient(create_app(settings=Settings(database_path=database_path)))
+
+    response = client.get("/api/exports/confirmed.json")
+    body = response.json()
+
+    assert response.status_code == 200
+    assert body["count"] == 1
+    assert [record["inspection_id"] for record in body["records"]] == ["confirmed-record"]
+    assert body["records"][0]["confirmation_actor"] == "sample-reviewer"
+    assert body["records"][0]["confirmed_values"]["requester"] == "Sample Confirmed Requester"
+
+
+def test_confirmed_json_after_confirm_reports_edited_values_and_metadata(tmp_path):
+    repository = SQLiteRepository(str(tmp_path / "inspection.sqlite3"))
+    repository.initialize()
+    repository.create_inspection(
+        {
+            "inspection_id": "confirmed-after-review",
+            "profile_id": "IMAGE_TO_RECORD",
+            "mode": "IMAGE_TO_RECORD",
+            "status": "NEEDS_REVIEW",
+            "result": {
+                "profile_id": "IMAGE_TO_RECORD",
+                "mode": "IMAGE_TO_RECORD",
+                "overall_status": "NEEDS_REVIEW",
+                "extracted_data": {
+                    "date": "2026-11-26",
+                    "requester": "Sample Requester",
+                    "items": ["Sample Cable"],
+                    "quantity": [],
+                    "unit": ["pieces"],
+                    "signature_present": True,
+                },
+                "checklist": [],
+                "processing_node": "mock-reasoning",
+                "latency_sec": 0,
+                "field_evidence": {},
+            },
+            "created_at": "2026-11-26T00:00:00Z",
+            "updated_at": "2026-11-26T00:00:00Z",
+        }
+    )
+    review_service = ReviewService(repository, ProfileRegistry())
+    review_service.edit("confirmed-after-review", "quantity", [2], "sample-reviewer", "Read quantity from page")
+    review_service.recheck("confirmed-after-review", "sample-reviewer")
+    review_service.confirm("confirmed-after-review", "sample-reviewer", "confirm", "All values checked")
+
+    payload = ExportService(repository).confirmed_json()
+
+    assert payload["count"] == 1
+    record = payload["records"][0]
+    assert record["inspection_id"] == "confirmed-after-review"
+    assert record["profile_id"] == "IMAGE_TO_RECORD"
+    assert record["mode"] == "IMAGE_TO_RECORD"
+    assert record["confirmed_values"]["quantity"] == [2]
+    assert isinstance(record["confirmed_values"], dict)
+    assert record["decision_time"]
+    assert record["confirmation_actor"] == "sample-reviewer"
+    assert record["confirmation_reason"] == "All values checked"
+
+
+def test_mock_etl_lists_five_synthetic_purchase_orders(tmp_path):
+    client = TestClient(create_app(settings=Settings(database_path=str(tmp_path / "inspection.sqlite3"))))
+
+    response = client.get("/api/mock-etl/purchase-orders")
+    body = response.json()
+
+    assert response.status_code == 200
+    assert body["count"] == 5
+    assert [record["purchase_order_number"] for record in body["purchase_orders"]] == [
+        "SYN-PO-4500101",
+        "SYN-PO-4500202",
+        "SYN-PO-4500303",
+        "DEMO-PO-001",
+        "DEMO-PO-002",
+    ]
+    assert {record["source"] for record in body["purchase_orders"]} == {"mock_po_etl"}
+
+
+def test_mock_etl_returns_one_purchase_order_and_404_for_unknown(tmp_path):
+    client = TestClient(create_app(settings=Settings(database_path=str(tmp_path / "inspection.sqlite3"))))
+
+    found = client.get("/api/mock-etl/purchase-orders/SYN-PO-4500101")
+    missing = client.get("/api/mock-etl/purchase-orders/SYN-PO-9999999")
+
+    assert found.status_code == 200
+    assert found.json()["purchase_order_number"] == "SYN-PO-4500101"
+    assert found.json()["total"] == "5350.00"
+    assert found.json()["items"][0]["item_code"] == "BUY-MAT-901"
+    assert missing.status_code == 404
+    assert missing.json() == {"detail": "purchase order not found: SYN-PO-9999999"}
