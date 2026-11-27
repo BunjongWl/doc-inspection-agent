@@ -242,7 +242,8 @@ export function inspectImageToRecord(image: DocumentPayload, signal?: AbortSigna
 export function inspectImageVsImage(
   input: {
     invoice: DocumentPayload;
-    purchaseOrder: DocumentPayload;
+    purchaseOrder?: DocumentPayload | null;
+    purchaseOrderNumber?: string;
     billingNote?: DocumentPayload | null;
     fixtureId: string;
   },
@@ -250,9 +251,15 @@ export function inspectImageVsImage(
 ) {
   const body: Record<string, string> = {
     invoice_image_base64: input.invoice.base64,
-    purchase_order_image_base64: input.purchaseOrder.base64,
     fixture_id: input.fixtureId,
   };
+  if (input.purchaseOrder) {
+    body.purchase_order_image_base64 = input.purchaseOrder.base64;
+  }
+  const purchaseOrderNumber = input.purchaseOrderNumber?.trim();
+  if (purchaseOrderNumber) {
+    body.purchase_order_number = purchaseOrderNumber;
+  }
   if (input.billingNote) {
     body.billing_note_image_base64 = input.billingNote.base64;
   }
@@ -353,6 +360,28 @@ export function getReview(inspectionId: string, signal?: AbortSignal) {
     { method: "GET" },
     signal,
   );
+}
+
+export type InspectionSummary = {
+  inspection_id: string;
+  profile_id: string;
+  mode: InspectionMode;
+  status: ReviewStatus;
+  overall_status: OverallStatus | null;
+  checks_passed: number;
+  checks_total: number;
+  audit_count: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type RecentInspections = {
+  count: number;
+  inspections: InspectionSummary[];
+};
+
+export function fetchRecentInspections(limit = 10, signal?: AbortSignal) {
+  return requestJson<RecentInspections>(`/api/inspections?limit=${limit}`, signal);
 }
 
 export function editInspectionField(

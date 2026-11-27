@@ -25,6 +25,7 @@ type InspectionReviewPanelProps = {
   inspection: InspectionResult;
   profile: ProfileDefinition | null;
   onStatusChange?: (status: ReviewStatus) => void;
+  onChecklistChange?: (checklist: ChecklistItem[]) => void;
 };
 
 type LoadState = "loading" | "ready" | "error";
@@ -525,7 +526,12 @@ function errorMessage(error: unknown, t: Translate) {
   return t("The review request did not complete. Check the mock backend and try again.");
 }
 
-export function InspectionReviewPanel({ inspection, profile, onStatusChange }: InspectionReviewPanelProps) {
+export function InspectionReviewPanel({
+  inspection,
+  profile,
+  onStatusChange,
+  onChecklistChange,
+}: InspectionReviewPanelProps) {
   const { locale, t } = useLanguage();
   const [review, setReview] = useState<ReviewPayload | null>(null);
   const [checklist, setChecklist] = useState<ChecklistItem[]>([]);
@@ -570,7 +576,9 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
           return;
         }
         setReview(payload);
-        setChecklist(payload.checklist ?? payload.original_result.checklist);
+        const nextChecklist = payload.checklist ?? payload.original_result.checklist;
+        setChecklist(nextChecklist);
+        onChecklistChange?.(nextChecklist);
         setEditField(flattenFieldPaths(payload.original_result.extracted_data)[0] ?? "");
         setLoadState("ready");
         onStatusChange?.(payload.status);
@@ -600,7 +608,9 @@ export function InspectionReviewPanel({ inspection, profile, onStatusChange }: I
 
   const applyReview = (payload: ReviewPayload, fresh = true) => {
     setReview(payload);
-    setChecklist(payload.checklist ?? checklist);
+    const nextChecklist = payload.checklist ?? checklist;
+    setChecklist(nextChecklist);
+    onChecklistChange?.(nextChecklist);
     setChecklistFresh(fresh);
     onStatusChange?.(payload.status);
   };

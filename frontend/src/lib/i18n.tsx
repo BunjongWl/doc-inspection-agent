@@ -101,6 +101,35 @@ const thaiMessages: Record<string, string> = {
   "Every inspection status pairs a hue with an icon and a word. Source chips stay neutral so they cannot be mistaken for a result.":
     "สถานะการตรวจทุกแบบใช้สี ไอคอน และคำกำกับคู่กัน ป้ายแหล่งที่มาจะเป็นสีกลางเพื่อไม่ให้สับสนกับผลตรวจ",
 
+  "Purchase order source": "แหล่งที่มาของใบสั่งซื้อ",
+  "Choose where the purchase order comes from. A Mock PO ETL lookup needs no PO file.":
+    "เลือกแหล่งที่มาของใบสั่งซื้อ การค้นหาด้วย Mock PO ETL ไม่ต้องใช้ไฟล์ใบสั่งซื้อ",
+  "Upload PO document": "อัปโหลดเอกสารใบสั่งซื้อ",
+  "Look up PO from Mock ETL": "ค้นหาใบสั่งซื้อจาก Mock ETL",
+  "Purchase order number": "เลขที่ใบสั่งซื้อ",
+  "Optional. Leave it blank to use the PO number read from the invoice.":
+    "ไม่บังคับ เว้นว่างเพื่อใช้เลขที่ใบสั่งซื้อที่อ่านได้จากใบแจ้งหนี้",
+  "Mock PO ETL": "Mock PO ETL",
+
+  "Recent inspections": "รายการตรวจล่าสุด",
+  "Reopen a staged or confirmed inspection without uploading its documents again.":
+    "เปิดผลตรวจที่รอตรวจทานหรือยืนยันแล้วอีกครั้งโดยไม่ต้องอัปโหลดเอกสารใหม่",
+  "Loading recent inspections…": "กำลังโหลดรายการตรวจล่าสุด…",
+  "No inspections staged yet": "ยังไม่มีผลตรวจที่รอตรวจทาน",
+  "Run an inspection above and it will appear here.":
+    "รันการตรวจสอบด้านบน แล้วรายการจะปรากฏที่นี่",
+  "Recent inspections could not be loaded": "ไม่สามารถโหลดรายการตรวจล่าสุดได้",
+  "The mock backend did not answer. Retry to read the recent inspections.":
+    "แบ็กเอนด์จำลองไม่ตอบสนอง ลองอีกครั้งเพื่ออ่านรายการตรวจล่าสุด",
+  "Open": "เปิด",
+  "Active": "กำลังเปิด",
+  "Opening…": "กำลังเปิด…",
+  "Updated {time}": "อัปเดต {time}",
+  "{count} recent inspections": "ผลตรวจล่าสุด {count} รายการ",
+  "{count} recent inspection": "ผลตรวจล่าสุด {count} รายการ",
+  "The recent inspection could not be reopened": "ไม่สามารถเปิดผลตรวจล่าสุดอีกครั้งได้",
+  "The mock backend did not answer. Try again.": "แบ็กเอนด์จำลองไม่ตอบสนอง ลองอีกครั้ง",
+
   "Edit the metadata, fields, rules, warning conditions, and integration endpoints of the three sample profiles. Every save is checked by the mock backend before it replaces the stored profile, and the saved action label appears on the inspection page.":
     "แก้ไขข้อมูลเมตา ฟิลด์ กฎ เงื่อนไขคำเตือน และปลายทางเชื่อมต่อของโปรไฟล์ตัวอย่างทั้งสาม ทุกการบันทึกจะถูกตรวจสอบโดยแบ็กเอนด์จำลองก่อนแทนที่โปรไฟล์ที่จัดเก็บไว้ และป้ายการดำเนินการที่บันทึกจะแสดงบนหน้าตรวจสอบ",
   "Inspection profiles": "โปรไฟล์การตรวจสอบ",
@@ -216,8 +245,8 @@ const thaiMessages: Record<string, string> = {
     "แบบฟอร์มคืนสินค้าที่สแกนแล้วเป็น PDF หรือ PNG เปรียบเทียบกับข้อมูลอ้างอิงสัญญา",
   "One PDF or PNG file read by the mock OCR service.":
     "ไฟล์ PDF หรือ PNG หนึ่งไฟล์ที่อ่านโดยบริการ OCR จำลอง",
-  "Compare three billing documents: Bill is optional for a two-document comparison, Inv and PO are required. Each slot accepts a PDF or a PNG.":
-    "เปรียบเทียบเอกสารวางบิลสามฉบับ: Bill ไม่บังคับสำหรับการเปรียบเทียบสองเอกสาร ส่วน Inv และ PO จำเป็น แต่ละช่องรับไฟล์ PDF หรือ PNG",
+  "Compare three billing documents: Bill is optional for a two-document comparison. Invoice and purchase order are required unless the purchase order comes from the Mock PO ETL lookup. Each slot accepts a PDF or a PNG.":
+    "เปรียบเทียบเอกสารวางบิลสามฉบับ: Bill ไม่บังคับสำหรับการเปรียบเทียบสองเอกสาร ต้องมีใบแจ้งหนี้และใบสั่งซื้อ เว้นแต่ใบสั่งซื้อจะมาจากการค้นหา Mock PO ETL แต่ละช่องรับไฟล์ PDF หรือ PNG",
   "Load 3-doc demo PDF set": "โหลดชุด PDF ตัวอย่าง 3 ฉบับ",
   "Camera capture": "ถ่ายภาพด้วยกล้อง",
   "Three shots in order: billing note, invoice, then purchase order. A missing camera never blocks the file upload.":
@@ -230,6 +259,10 @@ const thaiMessages: Record<string, string> = {
   "Capture billing note image (step 1 of 3)": "ถ่ายภาพใบวางบิล (ขั้นที่ 1 จาก 3)",
   "Capture invoice image (step 2 of 3)": "ถ่ายภาพใบแจ้งหนี้ (ขั้นที่ 2 จาก 3)",
   "Capture purchase order image (step 3 of 3)": "ถ่ายภาพใบสั่งซื้อ (ขั้นที่ 3 จาก 3)",
+  "Capture billing note image (step 1 of 2)": "ถ่ายภาพใบวางบิล (ขั้นที่ 1 จาก 2)",
+  "Capture invoice image (step 2 of 2)": "ถ่ายภาพใบแจ้งหนี้ (ขั้นที่ 2 จาก 2)",
+  "Two shots in order: billing note, then invoice. A missing camera never blocks the file upload.":
+    "ถ่ายสองภาพตามลำดับ: ใบวางบิล แล้วใบแจ้งหนี้ การไม่มีกล้องจะไม่ขัดขวางการอัปโหลดไฟล์",
   "Capture document image": "ถ่ายภาพเอกสาร",
   "Stop camera": "ปิดกล้อง",
   "Start camera": "เปิดกล้อง",

@@ -10,7 +10,11 @@ import { ProfileSelector } from "@/components/ProfileSelector";
 import { StatusBadge, type StatusKind } from "@/components/StatusBadge";
 import {
   fetchProfiles,
+  fetchRecentInspections,
+  getReview,
+  type ChecklistItem,
   type InspectionResult,
+  type InspectionSummary,
   type ProfileDefinition,
   type ReviewStatus,
 } from "@/lib/api";
@@ -24,6 +28,59 @@ const resultGrid: CSSProperties = {
   gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
   gap: tokens.space.x3,
   margin: `${tokens.space.x4} 0 0`,
+};
+
+const recentList: CSSProperties = {
+  listStyle: "none",
+  margin: `${tokens.space.x3} 0 0`,
+  padding: 0,
+  maxHeight: "320px",
+  overflowY: "auto",
+  border: `1px solid ${tokens.color.border}`,
+  borderRadius: tokens.radius.control,
+  background: tokens.color.surface,
+};
+
+const recentRow: CSSProperties = {
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  gap: tokens.space.x3,
+  padding: `${tokens.space.x3} ${tokens.space.x3}`,
+  borderBottom: `1px solid ${tokens.color.border}`,
+};
+
+const recentIdentity: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: tokens.space.x1,
+  minWidth: 0,
+  flex: "1 1 220px",
+};
+
+const recentId: CSSProperties = {
+  margin: 0,
+  overflowWrap: "anywhere",
+  fontSize: tokens.type.body.size,
+  fontWeight: tokens.type.sectionTitle.weight,
+  lineHeight: tokens.type.sectionTitle.lineHeight,
+  color: tokens.color.ink,
+};
+
+const recentMeta: CSSProperties = {
+  margin: 0,
+  overflowWrap: "anywhere",
+  fontSize: tokens.type.caption.size,
+  fontWeight: tokens.type.caption.weight,
+  lineHeight: tokens.type.caption.lineHeight,
+  color: tokens.color.inkSecondary,
+};
+
+const recentActions: CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: tokens.space.x2,
+  marginLeft: "auto",
 };
 
 const statusKey: StatusKind[] = [
@@ -134,7 +191,7 @@ function ResultCard({ result, reviewStatus }: { result: InspectionResult | null;
   const { t } = useLanguage();
   if (!result) {
     return (
-      <section className="card" aria-labelledby="result-title">
+      <section className="card" aria-labelledby="result-title" data-result-card>
         <div className="card-body">
           <div className="section-heading">
             <div>
@@ -165,7 +222,7 @@ function ResultCard({ result, reviewStatus }: { result: InspectionResult | null;
   const shownStatus = reviewStatus ?? result.overall_status;
   const confirmed = shownStatus === "CONFIRMED";
   return (
-    <section className="card" aria-labelledby="result-title">
+    <section className="card" aria-labelledby="result-title" data-result-card>
       <div className="card-body">
         <div className="section-heading">
           <div>
@@ -211,6 +268,140 @@ function ResultCard({ result, reviewStatus }: { result: InspectionResult | null;
   );
 }
 
+function formatTimestamp(value: string, locale: "en" | "th") {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+  return new Intl.DateTimeFormat(locale === "th" ? "th-TH" : "en-GB", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+}
+
+type RecentInspectionsProps = {
+  items: InspectionSummary[];
+  state: LoadState;
+  activeId: string | null;
+  openingId: string | null;
+  notice: string | null;
+  onOpen: (item: InspectionSummary) => void;
+  onRetry: () => void;
+};
+
+function RecentInspectionsCard({
+  items,
+  state,
+  activeId,
+  openingId,
+  notice,
+  onOpen,
+  onRetry,
+}: RecentInspectionsProps) {
+  const { locale, t } = useLanguage();
+  return (
+    <section className="card" aria-labelledby="recent-title" data-recent-inspections>
+      <div className="card-body">
+        <div className="section-heading">
+          <div>
+            <h2 className="section-title" id="recent-title">
+              {t("Recent inspections")}
+            </h2>
+            <p className="section-note">
+              {t("Reopen a staged or confirmed inspection without uploading its documents again.")}
+            </p>
+          </div>
+          {state === "ready" ? (
+            <span className="meta-chip">
+              {t(
+                items.length === 1 ? "{count} recent inspection" : "{count} recent inspections",
+                { count: items.length },
+              )}
+            </span>
+          ) : null}
+        </div>
+
+        {notice ? (
+          <p className="section-note" role="alert" style={{ color: tokens.color.status.danger.foreground }}>
+            {notice}
+          </p>
+        ) : null}
+
+        {state === "loading" ? (
+          <p className="section-note" role="status" aria-busy="true">
+            {t("Loading recent inspections…")}
+          </p>
+        ) : null}
+
+        {state === "error" ? (
+          <div className="state-panel" role="alert">
+            <h3 className="state-title">{t("Recent inspections could not be loaded")}</h3>
+            <p className="state-text">
+              {t("The mock backend did not answer. Retry to read the recent inspections.")}
+            </p>
+            <div className="state-actions">
+              <button type="button" className="button-secondary" onClick={onRetry}>
+                {t("Retry")}
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {state === "ready" && items.length === 0 ? (
+          <div className="state-panel">
+            <h3 className="state-title">{t("No inspections staged yet")}</h3>
+            <p className="state-text">{t("Run an inspection above and it will appear here.")}</p>
+          </div>
+        ) : null}
+
+        {state === "ready" && items.length > 0 ? (
+          <ul style={recentList} data-recent-list aria-label={t("Recent inspections")}>
+            {items.map((item) => {
+              const active = item.inspection_id === activeId;
+              return (
+                <li key={item.inspection_id} style={recentRow} data-recent-item>
+                  <div style={recentIdentity}>
+                    <p style={recentId}>{item.inspection_id}</p>
+                    <p style={recentMeta}>
+                      {item.profile_id} ·{" "}
+                      {t("{passing} of {total}", {
+                        passing: item.checks_passed,
+                        total: item.checks_total,
+                      })}{" "}
+                      ·{" "}
+                      {t("Updated {time}", {
+                        time: formatTimestamp(item.updated_at, locale),
+                      })}
+                    </p>
+                  </div>
+                  <StatusBadge status={item.status} />
+                  <div style={recentActions}>
+                    {active ? (
+                      <span className="meta-chip">{t("Active")}</span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="button-secondary button-small"
+                        data-recent-open
+                        disabled={openingId !== null}
+                        onClick={() => onOpen(item)}
+                      >
+                        {openingId === item.inspection_id ? t("Opening…") : t("Open")}
+                      </button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
 export default function InspectionPage() {
   const { t } = useLanguage();
   const [profiles, setProfiles] = useState<ProfileDefinition[]>([]);
@@ -220,6 +411,11 @@ export default function InspectionPage() {
   const [result, setResult] = useState<InspectionResult | null>(null);
   const [reviewStatus, setReviewStatus] = useState<ReviewStatus | null>(null);
   const [confirmationCount, setConfirmationCount] = useState(0);
+  const [recent, setRecent] = useState<InspectionSummary[]>([]);
+  const [recentState, setRecentState] = useState<LoadState>("loading");
+  const [recentAttempt, setRecentAttempt] = useState(0);
+  const [openingId, setOpeningId] = useState<string | null>(null);
+  const [recentNotice, setRecentNotice] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -246,6 +442,30 @@ export default function InspectionPage() {
 
   const retry = () => setAttempt((value) => value + 1);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    let mounted = true;
+    setRecentState("loading");
+    fetchRecentInspections(10, controller.signal)
+      .then((payload) => {
+        if (mounted) {
+          setRecent(payload.inspections);
+          setRecentState("ready");
+        }
+      })
+      .catch(() => {
+        if (mounted) {
+          setRecentState("error");
+        }
+      });
+    return () => {
+      mounted = false;
+      controller.abort();
+    };
+  }, [recentAttempt]);
+
+  const refreshRecent = () => setRecentAttempt((value) => value + 1);
+
   const selectProfile = (profileId: string) => {
     setSelectedProfileId(profileId);
     setResult(null);
@@ -255,12 +475,43 @@ export default function InspectionPage() {
   const handleInspection = (next: InspectionResult) => {
     setResult(next);
     setReviewStatus(null);
+    setRecentNotice(null);
+    refreshRecent();
   };
 
   const handleReviewStatus = (status: ReviewStatus | null) => {
     setReviewStatus(status);
     if (status === "CONFIRMED") {
       setConfirmationCount((value) => value + 1);
+    }
+    refreshRecent();
+  };
+
+  const handleChecklistChange = (checklist: ChecklistItem[]) => {
+    setResult((current) => (current ? { ...current, checklist } : current));
+  };
+
+  const openRecent = async (item: InspectionSummary) => {
+    if (openingId !== null) {
+      return;
+    }
+    setOpeningId(item.inspection_id);
+    setRecentNotice(null);
+    try {
+      const review = await getReview(item.inspection_id);
+      setSelectedProfileId(review.profile_id);
+      setResult({
+        ...review.original_result,
+        inspection_id: review.inspection_id,
+        profile_id: review.profile_id,
+        checklist: review.checklist ?? review.original_result.checklist,
+      });
+      setReviewStatus(review.status);
+      refreshRecent();
+    } catch {
+      setRecentNotice(t("The recent inspection could not be reopened"));
+    } finally {
+      setOpeningId(null);
     }
   };
 
@@ -330,11 +581,22 @@ export default function InspectionPage() {
 
         <ResultCard result={result} reviewStatus={reviewStatus} />
 
+        <RecentInspectionsCard
+          items={recent}
+          state={recentState}
+          activeId={result?.inspection_id ?? null}
+          openingId={openingId}
+          notice={recentNotice}
+          onOpen={(item) => void openRecent(item)}
+          onRetry={refreshRecent}
+        />
+
         {result ? (
           <InspectionReviewPanel
             inspection={result}
             profile={selectedProfile}
             onStatusChange={handleReviewStatus}
+            onChecklistChange={handleChecklistChange}
           />
         ) : null}
 

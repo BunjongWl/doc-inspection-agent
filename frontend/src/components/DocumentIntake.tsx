@@ -273,6 +273,47 @@ const styles = {
     fontWeight: tokens.type.caption.weight,
     lineHeight: tokens.type.caption.lineHeight,
   },
+  poGroup: {
+    display: "flex",
+    flexDirection: "column" as const,
+    gap: tokens.space.x2,
+    margin: 0,
+    padding: 0,
+    border: 0,
+    minWidth: 0,
+  },
+  poOptions: {
+    display: "flex",
+    flexWrap: "wrap" as const,
+    gap: tokens.space.x2,
+    minWidth: 0,
+  },
+  poOption: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.space.x2,
+    minHeight: tokens.control.compactHeight,
+    padding: `${tokens.space.x1} ${tokens.space.x3}`,
+    border: `1px solid ${tokens.color.border}`,
+    borderRadius: tokens.radius.control,
+    background: tokens.color.surface,
+    cursor: "pointer",
+    fontSize: tokens.type.caption.size,
+    fontWeight: tokens.type.caption.weight,
+    lineHeight: tokens.type.caption.lineHeight,
+    color: tokens.color.ink,
+  },
+  poOptionSelected: {
+    border: `1px solid ${tokens.color.ink}`,
+    boxShadow: `inset 0 0 0 1px ${tokens.color.ink}`,
+  },
+  poRadio: {
+    flex: "none",
+    width: tokens.size.iconSmall,
+    height: tokens.size.iconSmall,
+    margin: 0,
+    accentColor: tokens.color.ink,
+  },
 } satisfies Record<string, CSSProperties>;
 
 function AlertIcon() {
@@ -433,6 +474,8 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
   const [billingNote, setBillingNote] = useState<DocumentPayload | null>(null);
   const [invoice, setInvoice] = useState<DocumentPayload | null>(null);
   const [purchaseOrder, setPurchaseOrder] = useState<DocumentPayload | null>(null);
+  const [poSource, setPoSource] = useState<"upload" | "etl">("upload");
+  const [purchaseOrderNumber, setPurchaseOrderNumber] = useState("");
   const [contractNo, setContractNo] = useState("");
   const [fixtureId, setFixtureId] = useState(fixtureOptions[mode][0]?.value ?? "matching");
   const [nextCapture, setNextCapture] = useState<"billing_note" | "invoice" | "purchase_order">("billing_note");
@@ -462,6 +505,8 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
     setBillingNote(null);
     setInvoice(null);
     setPurchaseOrder(null);
+    setPoSource("upload");
+    setPurchaseOrderNumber("");
     setContractNo("");
     setFixtureId(fixtureOptions[nextMode][0]?.value ?? "matching");
     setNextCapture("billing_note");
@@ -499,6 +544,19 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
   const showsPair = mode === "IMAGE_VS_IMAGE";
   const showsContract = mode === "IMAGE_VS_API";
   const showsFixture = fixtureOptions[mode].length > 0;
+  const showsPoLookup = showsPair && (profile.lookup_api?.length ?? 0) > 0;
+  const usesPoLookup = showsPoLookup && poSource === "etl";
+
+  const selectPoSource = (next: "upload" | "etl") => {
+    setPoSource(next);
+    setFieldErrors((current) => {
+      const copy = { ...current };
+      delete copy.purchase_order;
+      delete copy.purchase_order_number;
+      return copy;
+    });
+    setFormError(null);
+  };
 
   const applyPayload = (slot: Slot, payload: DocumentPayload) => {
     if (slot === "single") {
@@ -630,7 +688,9 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
           nextCapture === "billing_note"
             ? "invoice"
             : nextCapture === "invoice"
-              ? "purchase_order"
+              ? usesPoLookup
+                ? "billing_note"
+                : "purchase_order"
               : "billing_note",
         );
       } else {
@@ -648,7 +708,7 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
       if (!invoice) {
         errors.invoice = t("Add the invoice document before running the comparison.");
       }
-      if (!purchaseOrder) {
+      if (!usesPoLookup && !purchaseOrder) {
         errors.purchase_order = t("Add the purchase order document before running the comparison.");
       }
     } else if (!single) {
@@ -675,8 +735,17 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
     setBusy(true);
     try {
       let result: InspectionResult;
-      if (mode === "IMAGE_VS_IMAGE" && invoice && purchaseOrder) {
-        result = await inspectImageVsImage({ invoice, purchaseOrder, billingNote, fixtureId }, controller.signal);
+      if (mode === "IMAGE_VS_IMAGE" && invoice && (usesPoLookup || purchaseOrder)) {
+        result = await inspectImageVsImage(
+          {
+            invoice,
+            purchaseOrder: usesPoLookup ? null : purchaseOrder,
+            purchaseOrderNumber: usesPoLookup ? purchaseOrderNumber : undefined,
+            billingNote,
+            fixtureId,
+          },
+          controller.signal,
+        );
       } else if (mode === "IMAGE_VS_API" && single) {
         result = await inspectImageVsApi({ image: single, contractNo, fixtureId }, controller.signal);
       } else if (single) {
@@ -700,9 +769,17 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
 
   const captureLabel = showsPair
     ? nextCapture === "billing_note"
-      ? t("Capture billing note image (step 1 of 3)")
+      ? t(
+          usesPoLookup
+            ? "Capture billing note image (step 1 of 2)"
+            : "Capture billing note image (step 1 of 3)",
+        )
       : nextCapture === "invoice"
-        ? t("Capture invoice image (step 2 of 3)")
+        ? t(
+            usesPoLookup
+              ? "Capture invoice image (step 2 of 2)"
+              : "Capture invoice image (step 2 of 3)",
+          )
         : t("Capture purchase order image (step 3 of 3)")
     : t("Capture document image");
 
@@ -712,7 +789,7 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
         <div style={styles.labelRow}>
           <p style={styles.help}>
             {t(
-              "Compare three billing documents: Bill is optional for a two-document comparison, Inv and PO are required. Each slot accepts a PDF or a PNG.",
+              "Compare three billing documents: Bill is optional for a two-document comparison. Invoice and purchase order are required unless the purchase order comes from the Mock PO ETL lookup. Each slot accepts a PDF or a PNG.",
             )}
           </p>
           <button
@@ -724,6 +801,40 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
             {t("Load 3-doc demo PDF set")}
           </button>
         </div>
+      ) : null}
+      {showsPoLookup ? (
+        <fieldset style={styles.poGroup} data-po-source>
+          <legend style={styles.label}>{t("Purchase order source")}</legend>
+          <p style={styles.help}>
+            {t("Choose where the purchase order comes from. A Mock PO ETL lookup needs no PO file.")}
+          </p>
+          <div style={styles.poOptions}>
+            <label style={{ ...styles.poOption, ...(poSource === "upload" ? styles.poOptionSelected : {}) }}>
+              <input
+                type="radio"
+                name="po-source"
+                value="upload"
+                checked={poSource === "upload"}
+                disabled={busy}
+                onChange={() => selectPoSource("upload")}
+                style={styles.poRadio}
+              />
+              <span>{t("Upload PO document")}</span>
+            </label>
+            <label style={{ ...styles.poOption, ...(poSource === "etl" ? styles.poOptionSelected : {}) }}>
+              <input
+                type="radio"
+                name="po-source"
+                value="etl"
+                checked={poSource === "etl"}
+                disabled={busy}
+                onChange={() => selectPoSource("etl")}
+                style={styles.poRadio}
+              />
+              <span>{t("Look up PO from Mock ETL")}</span>
+            </label>
+          </div>
+        </fieldset>
       ) : null}
       <div style={styles.fieldGrid}>
         {showsPair ? (
@@ -748,16 +859,42 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
               onFile={(file) => void handleFile("invoice", file)}
               onDemo={() => void handleDemo("invoice")}
             />
-            <ImageField
-              id="purchase_order"
-              label={t("Purchase order — PO")}
-              help={t("Step 3 of 3: the purchase order the invoice and billing note are checked against.")}
-              payload={purchaseOrder}
-              error={fieldErrors.purchase_order}
-              busy={busy}
-              onFile={(file) => void handleFile("purchase_order", file)}
-              onDemo={() => void handleDemo("purchase_order")}
-            />
+            {usesPoLookup ? (
+              <div style={styles.field}>
+                <label htmlFor="purchase_order_number" style={styles.label}>
+                  {t("Purchase order number")}
+                </label>
+                <p id="purchase_order_number-help" style={styles.help}>
+                  {t("Optional. Leave it blank to use the PO number read from the invoice.")}
+                </p>
+                <input
+                  id="purchase_order_number"
+                  type="text"
+                  value={purchaseOrderNumber}
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="SYN-PO-4500101"
+                  disabled={busy}
+                  style={styles.input}
+                  aria-describedby="purchase_order_number-help"
+                  onChange={(event) => setPurchaseOrderNumber(event.target.value)}
+                />
+                <p style={styles.help}>
+                  <span className="badge badge--neutral">{t("Mock PO ETL")}</span>
+                </p>
+              </div>
+            ) : (
+              <ImageField
+                id="purchase_order"
+                label={t("Purchase order — PO")}
+                help={t("Step 3 of 3: the purchase order the invoice and billing note are checked against.")}
+                payload={purchaseOrder}
+                error={fieldErrors.purchase_order}
+                busy={busy}
+                onFile={(file) => void handleFile("purchase_order", file)}
+                onDemo={() => void handleDemo("purchase_order")}
+              />
+            )}
           </>
         ) : (
           <ImageField
@@ -781,7 +918,9 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
           <p style={styles.help}>
             {t(
               showsPair
-                ? "Three shots in order: billing note, invoice, then purchase order. A missing camera never blocks the file upload."
+                ? usesPoLookup
+                  ? "Two shots in order: billing note, then invoice. A missing camera never blocks the file upload."
+                  : "Three shots in order: billing note, invoice, then purchase order. A missing camera never blocks the file upload."
                 : "One shot from this device's camera. A missing camera never blocks the file upload.",
             )}
           </p>
