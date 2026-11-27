@@ -39,6 +39,10 @@ def create_app(
             app.state.settings.ocr_api_key,
             app.state.settings.ocr_model,
             app.state.settings.provider_timeout_sec,
+            llm_api_base=app.state.settings.llm_api_base,
+            llm_api_key=app.state.settings.llm_api_key,
+            llm_model=app.state.settings.llm_model,
+            ocr_api_style=app.state.settings.ocr_api_style,
         )
         reasoning_provider = LiveOpenAIReasoningProvider(
             app.state.settings.llm_api_base,

@@ -151,10 +151,38 @@ to `live` to use an OpenAI-compatible OCR endpoint and an OpenAI-compatible reas
 | `OCR_API_BASE` | Base URL of the Vision OCR endpoint, for example `https://your-ocr-gateway.example/v1` | empty |
 | `OCR_API_KEY` | Vision OCR API key | empty |
 | `OCR_MODEL` | Vision OCR model name | empty |
+| `OCR_API_STYLE` | OCR transport: `auto`, `openai` or `ollama_markdown` | `auto` |
 | `LLM_API_BASE` | Base URL of the reasoning endpoint, for example `https://your-llm-gateway.example/v1` | empty |
 | `LLM_API_KEY` | Reasoning LLM API key | empty |
 | `LLM_MODEL` | Reasoning model name | empty |
 | `PROVIDER_TIMEOUT_SEC` | Per-request timeout for both live providers | `30` |
+
+`OCR_API_STYLE` selects how the live OCR provider reads a page.
+
+- `openai` keeps the one-stage OpenAI Vision path: the page image goes to `OCR_API_BASE` as a
+  `chat/completions` request that returns the final JSON in one answer.
+- `ollama_markdown` uses a two-stage path for a task-specific OCR model served by Ollama. Stage 1
+  posts the page to the `/api/chat` route of the host in `OCR_API_BASE` with the prompt
+  `Extract all text from the image.` and reads the Markdown answer, which is stored as the raw text.
+  Stage 2 sends that Markdown, with thinking disabled through `/no_think` and
+  `chat_template_kwargs`, to `LLM_API_BASE` and asks for the profile's JSON. If the LLM rejects
+  `chat_template_kwargs` with HTTP `400`, the request is retried once without it.
+- `auto`, the default, chooses `ollama_markdown` when `OCR_MODEL` contains `typhoon-ocr` and
+  `openai` for every other model.
+
+For example, with an Ollama host and a task-specific OCR model:
+
+```bash
+INSPECTION_PROVIDER_MODE=live
+OCR_API_BASE=https://your-ollama-host.example
+OCR_MODEL=sample/typhoon-ocr-model
+OCR_API_STYLE=auto
+LLM_API_BASE=https://your-llm-gateway.example/v1
+LLM_MODEL=sample-reasoning-model
+```
+
+Both `ollama_markdown` stages require `LLM_API_BASE` and `LLM_MODEL`. When either is empty, or when
+either stage fails, the inspection is still stored as `NEEDS_REVIEW` with a WARNING.
 
 A live-mode failure never corrupts a record. If the OCR call times out or cannot be reached, the
 inspection is stored as `NEEDS_REVIEW` with an `ocr_provider_status` WARNING and a reason. If the

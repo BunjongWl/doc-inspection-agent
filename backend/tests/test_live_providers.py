@@ -14,6 +14,7 @@ PROVIDER_ENV_NAMES = (
     "OCR_API_BASE",
     "OCR_API_KEY",
     "OCR_MODEL",
+    "OCR_API_STYLE",
     "LLM_API_BASE",
     "LLM_API_KEY",
     "LLM_MODEL",
@@ -133,6 +134,39 @@ def live_settings(tmp_path, base=""):
 
 def app_with_transport(tmp_path, transport):
     app = create_app(settings=live_settings(tmp_path, base="https://"))
+    app.state.image_vs_image_service.ocr_provider.transport = transport
+    app.state.image_to_record_service.ocr_provider.transport = transport
+    app.state.image_to_record_service.reasoning_provider.transport = transport
+    return app
+
+
+OLLAMA_MARKDOWN = "# Synthetic invoice\n\n| Item | Quantity |\n|---|---|\n| Synthetic widget | 2 |"
+
+
+def ollama_settings(
+    tmp_path,
+    style="auto",
+    ocr_base="https://vision.example/v1",
+    ocr_model="scb10x/typhoon-ocr1.5-3b",
+    llm_base="https://reasoning.example/v1",
+    llm_model="sample-reasoning-model",
+):
+    return Settings(
+        database_path=str(tmp_path / "inspection.sqlite3"),
+        provider_mode="live",
+        ocr_api_base=ocr_base,
+        ocr_api_key="sample-ocr-key",
+        ocr_model=ocr_model,
+        ocr_api_style=style,
+        llm_api_base=llm_base,
+        llm_api_key="sample-llm-key",
+        llm_model=llm_model,
+        provider_timeout_sec=10.0,
+    )
+
+
+def app_for_settings(settings, transport):
+    app = create_app(settings=settings)
     app.state.image_vs_image_service.ocr_provider.transport = transport
     app.state.image_to_record_service.ocr_provider.transport = transport
     app.state.image_to_record_service.reasoning_provider.transport = transport
@@ -364,3 +398,187 @@ def test_live_reasoning_falls_back_when_the_llm_fails(tmp_path):
     body = response.json()
     assert body["overall_status"] == "NEEDS_REVIEW"
     assert any(item["rule_name"] == "provider_status" for item in body["checklist"])
+
+
+def ollama_two_stage_handler(calls):
+    def handler(request):
+        body = json.loads(request.content)
+        calls.append((str(request.url), body))
+        if request.url.path == "/api/chat":
+            return httpx.Response(200, json={"message": {"content": OLLAMA_MARKDOWN}, "done": True})
+        if "evaluate one document" in body["messages"][0]["content"]:
+            return structured_handler(request)
+        user_content = body["messages"][-1]["content"]
+        if "role is billing_note" in user_content:
+            return chat_response(BILLING_NOTE_DATA)
+        if "role is purchase_order" in user_content:
+            return chat_response(PURCHASE_ORDER_DATA)
+        if "role is invoice" in user_content:
+            return chat_response(INVOICE_DATA)
+        if "requester" in user_content:
+            return chat_response(RECORD_DATA)
+        return chat_response(REFERENCE_DATA)
+
+    return handler
+
+
+def test_ollama_markdown_two_stage_runs_all_three_workflows(tmp_path):
+    calls = []
+    client = TestClient(
+        app_for_settings(ollama_settings(tmp_path), httpx.MockTransport(ollama_two_stage_handler(calls)))
+    )
+
+    record = post_record(client)
+    image_vs_image = post_image_vs_image(client)
+    image_vs_api = post_image_vs_api(client)
+
+    for response in (record, image_vs_image, image_vs_api):
+        assert response.status_code == 200
+        assert response.json()["processing_source"] == "live-ocr"
+
+    record_body = record.json()
+    assert record_body["overall_status"] == "READY_TO_APPROVE"
+    assert record_body["extracted_data"]["requester"] == "Sample Requester"
+
+    billing_body = image_vs_image.json()
+    assert billing_body["overall_status"] == "READY_TO_APPROVE"
+    assert len(billing_body["checklist"]) == 8
+    assert all(item["status"] == "PASS" for item in billing_body["checklist"])
+
+    api_body = image_vs_api.json()
+    assert api_body["overall_status"] == "READY_TO_APPROVE"
+    assert api_body["extracted_data"]["contract_no"] == "DEMO-CONTRACT-001"
+
+    stage_one = [body for url, body in calls if url == "https://vision.example/api/chat"]
+    stage_two = [body for url, body in calls if url.startswith("https://reasoning.example/v1/chat/completions")]
+
+    assert len(stage_one) == 5
+    assert len(stage_two) == 6
+    for body in stage_one:
+        message = body["messages"][0]
+        assert message["role"] == "user"
+        assert message["content"] == "Extract all text from the image."
+        assert len(message["images"]) == 1
+        assert message["images"][0]
+        assert body["stream"] is False
+        assert body["options"] == {"temperature": 0, "num_predict": 4096}
+    for body in stage_two:
+        assert body["max_tokens"] == 8192
+        assert body["chat_template_kwargs"] == {"enable_thinking": False}
+        assert body["messages"][0]["content"].startswith("/no_think")
+        assert body["messages"][-1]["content"].startswith("/no_think")
+    structuring = [
+        body for body in stage_two if "OCR Markdown:" in body["messages"][-1]["content"]
+    ]
+    assert len(structuring) == 5
+    assert all(body["temperature"] == 0 for body in structuring)
+    assert any('"approver_signed"' in body["messages"][-1]["content"] for body in structuring)
+
+
+@pytest.mark.parametrize(
+    ("style", "ocr_model"),
+    [("auto", "sample-vision-model"), ("openai", "scb10x/typhoon-ocr1.5-3b")],
+)
+def test_one_stage_openai_path_is_kept_for_other_styles_and_models(tmp_path, style, ocr_model):
+    calls = []
+    settings = ollama_settings(tmp_path, style=style, ocr_model=ocr_model)
+
+    def handler(request):
+        calls.append(str(request.url))
+        return structured_handler(request)
+
+    client = TestClient(app_for_settings(settings, httpx.MockTransport(handler)))
+
+    response = post_image_vs_api(client)
+
+    assert response.status_code == 200
+    assert response.json()["overall_status"] == "READY_TO_APPROVE"
+    assert calls
+    assert all(url == "https://vision.example/v1/chat/completions" for url in calls)
+
+
+@pytest.mark.parametrize(
+    "ocr_base",
+    ["https://vision.example/v1", "https://vision.example/v1/chat/completions"],
+)
+def test_ollama_markdown_derives_the_native_chat_endpoint(tmp_path, ocr_base):
+    calls = []
+
+    def handler(request):
+        calls.append(str(request.url))
+        if request.url.path == "/api/chat":
+            return httpx.Response(200, json={"message": {"content": OLLAMA_MARKDOWN}})
+        return chat_response(REFERENCE_DATA)
+
+    settings = ollama_settings(tmp_path, ocr_base=ocr_base)
+    client = TestClient(app_for_settings(settings, httpx.MockTransport(handler)))
+
+    response = post_image_vs_api(client)
+
+    assert response.status_code == 200
+    assert calls[0] == "https://vision.example/api/chat"
+
+
+def test_ollama_markdown_retries_without_chat_template_kwargs_on_http_400(tmp_path):
+    calls = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        calls.append(body)
+        if request.url.path == "/api/chat":
+            return httpx.Response(200, json={"message": {"content": OLLAMA_MARKDOWN}})
+        if "chat_template_kwargs" in body:
+            return httpx.Response(400, json={"detail": "synthetic unsupported field"})
+        if "evaluate one document" in body["messages"][0]["content"]:
+            return structured_handler(request)
+        return chat_response(RECORD_DATA)
+
+    client = TestClient(app_for_settings(ollama_settings(tmp_path), httpx.MockTransport(handler)))
+
+    response = post_record(client)
+
+    assert response.status_code == 200
+    assert response.json()["overall_status"] == "READY_TO_APPROVE"
+    rejected = [body for body in calls if "chat_template_kwargs" in body]
+    retried = [body for body in calls if "max_tokens" in body and "chat_template_kwargs" not in body]
+    assert len(rejected) == 2
+    assert len(retried) == 2
+    assert len(calls) == 5
+
+
+@pytest.mark.parametrize("failure", ["http-503", "empty-content"])
+def test_ollama_markdown_failures_stage_reviewable_results(tmp_path, failure):
+    def handler(request):
+        if failure == "http-503":
+            return httpx.Response(503, json={"detail": "synthetic outage"})
+        return httpx.Response(200, json={"message": {"content": "   "}})
+
+    client = TestClient(app_for_settings(ollama_settings(tmp_path), httpx.MockTransport(handler)))
+
+    for response in (post_record(client), post_image_vs_image(client), post_image_vs_api(client)):
+        assert response.status_code == 200
+        body = response.json()
+        assert body["overall_status"] == "NEEDS_REVIEW"
+        assert any(item["status"] == "WARNING" for item in body["checklist"])
+        assert "vision.example" not in response.text
+        assert "sample-ocr-key" not in response.text
+
+
+def test_ollama_markdown_requires_llm_endpoint_without_raising(tmp_path):
+    calls = []
+
+    def handler(request):
+        calls.append(str(request.url))
+        return httpx.Response(200, json={"message": {"content": OLLAMA_MARKDOWN}})
+
+    settings = ollama_settings(tmp_path, llm_base="", llm_model="")
+    client = TestClient(app_for_settings(settings, httpx.MockTransport(handler)))
+
+    response = post_image_vs_api(client)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["overall_status"] == "NEEDS_REVIEW"
+    assert any("structuring LLM endpoint is not configured" in item["reason"] for item in body["checklist"])
+    assert calls == []
+    assert "vision.example" not in response.text

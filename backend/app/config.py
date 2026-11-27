@@ -6,6 +6,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 PROVIDER_MODES = ("mock", "live")
+OCR_API_STYLES = ("auto", "openai", "ollama_markdown")
 
 
 def _env_int(name: str, fallback: int) -> int:
@@ -30,6 +31,13 @@ def _env_provider_mode() -> str:
     if mode not in PROVIDER_MODES:
         raise ValueError(f"INSPECTION_PROVIDER_MODE must be one of {PROVIDER_MODES}, got {mode!r}")
     return mode
+
+
+def _env_ocr_api_style() -> str:
+    style = _env_text("OCR_API_STYLE", "auto").lower() or "auto"
+    if style not in OCR_API_STYLES:
+        raise ValueError(f"OCR_API_STYLE must be one of {OCR_API_STYLES}, got {style!r}")
+    return style
 
 
 def _env_positive_float(name: str, fallback: float) -> float:
@@ -72,6 +80,7 @@ class Settings:
     ocr_api_base: str = field(default_factory=lambda: _env_text("OCR_API_BASE"))
     ocr_api_key: str = field(default_factory=lambda: _env_text("OCR_API_KEY"))
     ocr_model: str = field(default_factory=lambda: _env_text("OCR_MODEL"))
+    ocr_api_style: str = field(default_factory=_env_ocr_api_style)
     llm_api_base: str = field(default_factory=lambda: _env_text("LLM_API_BASE"))
     llm_api_key: str = field(default_factory=lambda: _env_text("LLM_API_KEY"))
     llm_model: str = field(default_factory=lambda: _env_text("LLM_MODEL"))

@@ -2,6 +2,7 @@ import base64
 import json
 import re
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -150,18 +151,47 @@ class _OpenAICompatibleProvider:
     def configured(self) -> bool:
         return bool(self.api_base and self.model)
 
-    def _headers(self) -> dict[str, str]:
+    def _headers(self, api_key: str | None = None) -> dict[str, str]:
         headers = {"content-type": "application/json"}
-        if self.api_key:
-            headers["authorization"] = f"Bearer {self.api_key}"
+        key = self.api_key if api_key is None else api_key.strip()
+        if key:
+            headers["authorization"] = f"Bearer {key}"
         return headers
 
-    def _post(self, messages: list[dict[str, Any]], max_tokens: int) -> str:
-        payload = {"model": self.model, "messages": messages, "max_tokens": max_tokens}
+    def _send(self, url: str, payload: dict[str, Any], api_key: str | None = None) -> dict[str, Any]:
         with httpx.Client(timeout=self.timeout_sec, transport=self.transport) as client:
-            response = client.post(_endpoint(self.api_base), json=payload, headers=self._headers())
+            response = client.post(url, json=payload, headers=self._headers(api_key))
             response.raise_for_status()
             data = response.json()
+        if not isinstance(data, dict):
+            raise ValueError("the provider returned an unusable response")
+        return data
+
+    def _post(
+        self,
+        messages: list[dict[str, Any]],
+        max_tokens: int,
+        api_base: str | None = None,
+        api_key: str | None = None,
+        model: str | None = None,
+        extra: dict[str, Any] | None = None,
+        retry_without_template_kwargs: bool = False,
+    ) -> str:
+        payload: dict[str, Any] = {"model": model or self.model, "messages": messages, "max_tokens": max_tokens}
+        if extra:
+            payload.update(extra)
+        url = _endpoint(api_base or self.api_base)
+        try:
+            data = self._send(url, payload, api_key)
+        except httpx.HTTPStatusError as error:
+            if (
+                not retry_without_template_kwargs
+                or error.response.status_code != 400
+                or "chat_template_kwargs" not in payload
+            ):
+                raise
+            payload.pop("chat_template_kwargs")
+            data = self._send(url, payload, api_key)
         choices = data.get("choices") or []
         if not choices:
             raise ValueError("the model returned no choices")
@@ -175,6 +205,30 @@ class _OpenAICompatibleProvider:
 
 
 class LiveOpenAIOCRProvider(_OpenAICompatibleProvider):
+    def __init__(
+        self,
+        api_base: str,
+        api_key: str,
+        model: str,
+        timeout_sec: float = 30.0,
+        transport: httpx.BaseTransport | None = None,
+        llm_api_base: str = "",
+        llm_api_key: str = "",
+        llm_model: str = "",
+        ocr_api_style: str = "auto",
+    ):
+        super().__init__(api_base, api_key, model, timeout_sec, transport)
+        self.llm_api_base = (llm_api_base or "").strip()
+        self.llm_api_key = (llm_api_key or "").strip()
+        self.llm_model = (llm_model or "").strip()
+        self.ocr_api_style = (ocr_api_style or "auto").strip().lower()
+
+    @property
+    def uses_ollama_markdown(self) -> bool:
+        if self.ocr_api_style == "ollama_markdown":
+            return True
+        return self.ocr_api_style == "auto" and "typhoon-ocr" in self.model.lower()
+
     def extract(
         self,
         image_bytes: bytes,
@@ -187,6 +241,8 @@ class LiveOpenAIOCRProvider(_OpenAICompatibleProvider):
             return self._error_result(profile, "the OCR endpoint is not configured")
         role = _role_for(fixture_id)
         encoded = base64.b64encode(image_bytes).decode("ascii")
+        if self.uses_ollama_markdown:
+            return self._extract_markdown(encoded, profile, role)
         messages = [
             {
                 "role": "system",
@@ -212,6 +268,65 @@ class LiveOpenAIOCRProvider(_OpenAICompatibleProvider):
             provider="live-ocr",
         )
 
+    def _extract_markdown(self, encoded: str, profile: ProfileDefinition, role: str) -> OCRResult:
+        if not (self.llm_api_base and self.llm_model):
+            return self._error_result(profile, "the structuring LLM endpoint is not configured")
+        try:
+            markdown = self._markdown(encoded)
+            extracted = self._structure(markdown, profile, role)
+        except (httpx.HTTPError, ValueError) as error:
+            return self._error_result(profile, f"OCR provider failed: {_safe_reason(error)}")
+        return OCRResult(
+            profile_id=profile.profile_id,
+            raw_text=markdown,
+            extracted_data=extracted,
+            provider="live-ocr",
+        )
+
+    def _markdown(self, encoded: str) -> str:
+        parts = urlsplit(self.api_base)
+        if not parts.scheme or not parts.netloc:
+            raise ValueError("the OCR endpoint is not a valid URL")
+        payload = {
+            "model": self.model,
+            "messages": [
+                {"role": "user", "content": "Extract all text from the image.", "images": [encoded]}
+            ],
+            "stream": False,
+            "options": {"temperature": 0, "num_predict": 4096},
+        }
+        data = self._send(f"{parts.scheme}://{parts.netloc}/api/chat", payload)
+        message = data.get("message") or {}
+        content = message.get("content")
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError("the OCR model returned no text")
+        return content
+
+    def _structure(self, markdown: str, profile: ProfileDefinition, role: str) -> dict[str, Any]:
+        prompt = _extraction_prompt(profile, role)
+        if role == "purchase_order":
+            prompt += (
+                ' Set "approver_signed" to true only when the page shows an approver signature,'
+                " and false otherwise."
+            )
+        messages = [
+            {
+                "role": "system",
+                "content": "/no_think You turn OCR Markdown into the requested JSON object. Return only JSON.",
+            },
+            {"role": "user", "content": f"/no_think {prompt}\n\nOCR Markdown:\n{markdown}"},
+        ]
+        content = self._post(
+            messages,
+            8192,
+            api_base=self.llm_api_base,
+            api_key=self.llm_api_key,
+            model=self.llm_model,
+            extra={"temperature": 0, "chat_template_kwargs": {"enable_thinking": False}},
+            retry_without_template_kwargs=True,
+        )
+        return _parse_content(content)
+
     def _error_result(self, profile: ProfileDefinition, reason: str) -> OCRResult:
         return OCRResult(
             profile_id=profile.profile_id,
@@ -233,12 +348,17 @@ class LiveOpenAIReasoningProvider(_OpenAICompatibleProvider):
         messages = [
             {
                 "role": "system",
-                "content": "You evaluate one document against its inspection rules. Return only JSON.",
+                "content": "/no_think You evaluate one document against its inspection rules. Return only JSON.",
             },
-            {"role": "user", "content": _reasoning_prompt(profile, ocr_result)},
+            {"role": "user", "content": f"/no_think {_reasoning_prompt(profile, ocr_result)}"},
         ]
         try:
-            content = self._post(messages, 2048)
+            content = self._post(
+                messages,
+                8192,
+                extra={"chat_template_kwargs": {"enable_thinking": False}},
+                retry_without_template_kwargs=True,
+            )
             evaluated = _parse_content(content)
             checklist = self._checklist(evaluated)
         except (httpx.HTTPError, ValueError) as error:

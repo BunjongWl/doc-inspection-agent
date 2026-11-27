@@ -207,6 +207,7 @@ def test_settings_default_to_mock_providers_without_endpoints(monkeypatch):
         "OCR_API_BASE",
         "OCR_API_KEY",
         "OCR_MODEL",
+        "OCR_API_STYLE",
         "LLM_API_BASE",
         "LLM_API_KEY",
         "LLM_MODEL",
@@ -220,6 +221,7 @@ def test_settings_default_to_mock_providers_without_endpoints(monkeypatch):
     assert settings.ocr_api_base == ""
     assert settings.ocr_api_key == ""
     assert settings.ocr_model == ""
+    assert settings.ocr_api_style == "auto"
     assert settings.llm_api_base == ""
     assert settings.llm_api_key == ""
     assert settings.llm_model == ""
@@ -254,3 +256,18 @@ def test_settings_read_provider_overrides_and_reject_bad_values(monkeypatch):
         monkeypatch.setenv("PROVIDER_TIMEOUT_SEC", invalid_timeout)
         with pytest.raises(ValueError, match="PROVIDER_TIMEOUT_SEC must be a positive number"):
             Settings()
+
+
+def test_settings_read_ocr_api_style_case_insensitively_and_reject_unknown_values(monkeypatch):
+    monkeypatch.setenv("OCR_API_STYLE", "Ollama_Markdown")
+    assert Settings().ocr_api_style == "ollama_markdown"
+
+    monkeypatch.setenv("OCR_API_STYLE", "openai")
+    assert Settings().ocr_api_style == "openai"
+
+    monkeypatch.setenv("OCR_API_STYLE", "   ")
+    assert Settings().ocr_api_style == "auto"
+
+    monkeypatch.setenv("OCR_API_STYLE", "typhoon")
+    with pytest.raises(ValueError, match="OCR_API_STYLE must be one of"):
+        Settings()
