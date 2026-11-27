@@ -65,6 +65,7 @@ def create_app(
         profile_registry=profile_registry,
         ocr_provider=shared_ocr_provider if live else None,
         provider_mode=app.state.settings.provider_mode,
+        reasoning_provider=reasoning_provider if live else None,
     )
     app.include_router(create_inspection_router(app.state.image_vs_image_service))
     app.state.image_vs_api_service = ImageVsAPIService(

@@ -30,6 +30,25 @@ ROLE_FIELDS = {
     "invoice": ("invoice_number", "purchase_order_number", "total", "is_tax_invoice", "items"),
     "purchase_order": ("purchase_order_number", "total", "approver_signed", "items"),
 }
+TYPHOON_OCR_V15_PROMPT = (
+    "Extract all text from the image.\n\n"
+    "Instructions:\n"
+    "- Extract every piece of text visible on the page, including headers, line items, totals, "
+    "footnotes, stamps and handwritten notes.\n"
+    "- Preserve the natural reading order of the page and keep the original Thai and English text "
+    "exactly as printed.\n"
+    "- Do not summarize, translate, correct, or add any text that is not visible in the image.\n"
+    "- Keep every number, date, code and unit exactly as printed, including its separators.\n\n"
+    "Formatting Rules:\n"
+    "- Use Markdown headings, lists, bold and italic where the page shows that structure.\n"
+    "- Wrap every table in <table>...</table> with <thead>, <tbody>, <tr>, <th> and <td> rows, and "
+    "keep rowspan and colspan when cells merge.\n"
+    "- Write inline math as $...$ and block math as $$...$$.\n"
+    "- Wrap a figure or a stamp image in <figure>...</figure> and its caption in <figcaption>.\n"
+    "- Wrap a page number in <page_number>...</page_number>.\n"
+    "- Write an unchecked checkbox as ☐ and a checked checkbox as ☑."
+)
+ADJUDICATION_CLASSIFICATIONS = ("OCR_UNCERTAIN", "GENUINE_MISMATCH", "KEEP")
 
 
 def _endpoint(api_base: str) -> str:
@@ -73,6 +92,49 @@ def _reasoning_prompt(profile: ProfileDefinition, ocr_result: OCRResult) -> str:
         f"{json.dumps([rule.model_dump() for rule in profile.rules], ensure_ascii=False)}. "
         "Extracted values: "
         f"{json.dumps(ocr_result.extracted_data, ensure_ascii=False)}."
+    )
+
+
+def _role_extraction_rules(role: str) -> str:
+    rules = ""
+    if role == "billing_note":
+        rules += (
+            ' The "invoice_number" value must be the tax-invoice or bill number that the billing note'
+            ' references inside its line-item table (a column headed "เลขที่ใบกำกับ" or "เลขที่บิล"),'
+            ' never the billing note\'s own header number ("เลขที่ใบวางบิล" or "เลขที่ใบแจ้งหนี้").'
+        )
+    if role == "purchase_order":
+        rules += (
+            ' The "purchase_order_number" value must be the purchase order document number'
+            ' ("เลขที่เอกสาร" or "PO No."), never the purchase requisition number ("เลขที่ใบขอซื้อ").'
+            ' Set "approver_signed" to true only when the page shows an approver signature,'
+            " and false otherwise."
+        )
+    rules += (
+        ' Add an optional "uncertain_fields" object that maps a field name to a brief reason whenever'
+        " the scanned value looks blurred or garbled (for example a letter mixed into a numeric PO"
+        " number) or disagrees with same-page arithmetic (subtotal + VAT) or the Thai-baht amount in"
+        ' words; return "uncertain_fields": {} when every value is clear.'
+    )
+    return rules
+
+
+def _billing_adjudication_prompt(
+    profile: ProfileDefinition,
+    extracted_data: dict[str, Any],
+    baseline_checklist: list[ChecklistItem],
+) -> str:
+    return (
+        "Review the deterministic checklist of a three-document billing inspection against the "
+        "extracted document values and decide whether each failing item is caused by OCR blur or by "
+        "a real business mismatch. Return one JSON object and nothing else. The object carries "
+        "decisions, a list of objects with rule_name, classification (OCR_UNCERTAIN, "
+        "GENUINE_MISMATCH or KEEP) and reason. Use OCR_UNCERTAIN only when the value visibly drifted "
+        "on the scan (for example a digit read as a letter) or contradicts same-page arithmetic; use "
+        "GENUINE_MISMATCH when the documents really disagree; use KEEP otherwise. Never propose PASS "
+        f"for an item the deterministic checklist did not pass. Profile fields: {', '.join(profile.fields)}. "
+        f"Extracted values: {json.dumps(extracted_data, ensure_ascii=False)}. "
+        f"Checklist: {json.dumps([item.model_dump(mode='json') for item in baseline_checklist], ensure_ascii=False)}."
     )
 
 
@@ -290,7 +352,7 @@ class LiveOpenAIOCRProvider(_OpenAICompatibleProvider):
         payload = {
             "model": self.model,
             "messages": [
-                {"role": "user", "content": "Extract all text from the image.", "images": [encoded]}
+                {"role": "user", "content": TYPHOON_OCR_V15_PROMPT, "images": [encoded]}
             ],
             "stream": False,
             "options": {"temperature": 0, "num_predict": 4096},
@@ -303,12 +365,7 @@ class LiveOpenAIOCRProvider(_OpenAICompatibleProvider):
         return content
 
     def _structure(self, markdown: str, profile: ProfileDefinition, role: str) -> dict[str, Any]:
-        prompt = _extraction_prompt(profile, role)
-        if role == "purchase_order":
-            prompt += (
-                ' Set "approver_signed" to true only when the page shows an approver signature,'
-                " and false otherwise."
-            )
+        prompt = _extraction_prompt(profile, role) + _role_extraction_rules(role)
         messages = [
             {
                 "role": "system",
@@ -364,6 +421,83 @@ class LiveOpenAIReasoningProvider(_OpenAICompatibleProvider):
         except (httpx.HTTPError, ValueError) as error:
             return self._fallback(profile, ocr_result, f"LLM provider failed: {_safe_reason(error)}")
         return self._result(profile, ocr_result, evaluated, checklist)
+
+    def adjudicate_billing(
+        self,
+        profile: ProfileDefinition,
+        extracted_data: dict[str, Any],
+        baseline_checklist: list[ChecklistItem],
+    ) -> tuple[list[ChecklistItem], bool]:
+        if not self.configured:
+            return baseline_checklist, False
+        messages = [
+            {
+                "role": "system",
+                "content": (
+                    "/no_think You adjudicate billing checklist items that may be caused by OCR"
+                    " uncertainty. Return only JSON."
+                ),
+            },
+            {
+                "role": "user",
+                "content": f"/no_think {_billing_adjudication_prompt(profile, extracted_data, baseline_checklist)}",
+            },
+        ]
+        try:
+            content = self._post(
+                messages,
+                8192,
+                extra={"temperature": 0, "chat_template_kwargs": {"enable_thinking": False}},
+                retry_without_template_kwargs=True,
+            )
+            decisions = self._adjudication_decisions(_parse_content(content))
+        except (httpx.HTTPError, ValueError):
+            return baseline_checklist, False
+        return self._merge_adjudication(baseline_checklist, decisions), True
+
+    def _adjudication_decisions(self, evaluated: dict[str, Any]) -> dict[str, tuple[str, str]]:
+        raw_decisions = evaluated.get("decisions")
+        if not isinstance(raw_decisions, list):
+            raise ValueError("the model returned no decisions list")
+        decisions: dict[str, tuple[str, str]] = {}
+        for raw in raw_decisions:
+            if not isinstance(raw, dict):
+                raise ValueError("an adjudication decision is not a JSON object")
+            rule_name = raw.get("rule_name")
+            if not isinstance(rule_name, str) or not rule_name.strip():
+                continue
+            classification = str(raw.get("classification") or "").strip()
+            if classification not in ADJUDICATION_CLASSIFICATIONS:
+                continue
+            reason = raw.get("reason")
+            decisions[rule_name] = (classification, reason if isinstance(reason, str) else "")
+        return decisions
+
+    def _merge_adjudication(
+        self,
+        baseline_checklist: list[ChecklistItem],
+        decisions: dict[str, tuple[str, str]],
+    ) -> list[ChecklistItem]:
+        merged: list[ChecklistItem] = []
+        for item in baseline_checklist:
+            decision = decisions.get(item.rule_name)
+            if (
+                decision is not None
+                and item.status == CheckStatus.FAIL
+                and decision[0] == "OCR_UNCERTAIN"
+                and decision[1].strip()
+            ):
+                merged.append(
+                    item.model_copy(
+                        update={
+                            "status": CheckStatus.WARNING,
+                            "reason": f"[OCR_UNCERTAIN] {decision[1].strip()}",
+                        }
+                    )
+                )
+                continue
+            merged.append(item)
+        return merged
 
     def _checklist(self, evaluated: dict[str, Any]) -> list[ChecklistItem]:
         raw_items = evaluated.get("checklist")

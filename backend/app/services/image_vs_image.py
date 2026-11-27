@@ -3,6 +3,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 import re
 import time
+from typing import Any
 from uuid import uuid4
 
 from backend.app.contracts import CheckStatus, ChecklistItem, InspectionMode, InspectionResult, OverallStatus
@@ -21,12 +22,14 @@ class ImageVsImageService:
         fixture_path: str | Path | None = None,
         ocr_provider: OCRProvider | None = None,
         provider_mode: str = "mock",
+        reasoning_provider: Any | None = None,
     ):
         self.repository = repository
         self.profile_registry = profile_registry
         self.fixture_path = Path(fixture_path) if fixture_path is not None else Path(__file__).resolve().parents[2] / "data" / "fixtures" / "image_vs_image.json"
         self.ocr_provider = ocr_provider or MockOCRProvider(self.fixture_path)
         self.provider_mode = provider_mode
+        self.reasoning_provider = reasoning_provider
 
     def inspect(
         self,
@@ -75,13 +78,31 @@ class ImageVsImageService:
         overall_status = OverallStatus.READY_TO_APPROVE if checklist and all(item.status == CheckStatus.PASS for item in checklist) else OverallStatus.NEEDS_REVIEW
         elapsed = round(time.perf_counter() - started, 4)
         live = self.provider_mode == "live"
+        processing_node = "live-ocr+deterministic-checks" if live else "mock-ocr+deterministic-checks"
+        adjudicate = getattr(self.reasoning_provider, "adjudicate_billing", None)
+        if (
+            live
+            and not failed_documents
+            and callable(adjudicate)
+            and (
+                any(item.status == CheckStatus.FAIL for item in checklist)
+                or any(
+                    isinstance(document, dict) and bool(document.get("uncertain_fields"))
+                    for document in extracted_data.values()
+                )
+            )
+        ):
+            checklist, adjudicated = adjudicate(profile, extracted_data, checklist)
+            overall_status = OverallStatus.READY_TO_APPROVE if checklist and all(item.status == CheckStatus.PASS for item in checklist) else OverallStatus.NEEDS_REVIEW
+            if adjudicated:
+                processing_node = "live-ocr+live-reasoning"
         result = InspectionResult(
             profile_id=profile.profile_id,
             mode=InspectionMode.IMAGE_VS_IMAGE,
             overall_status=overall_status,
             extracted_data=extracted_data,
             checklist=checklist,
-            processing_node="live-ocr+deterministic-checks" if live else "mock-ocr+deterministic-checks",
+            processing_node=processing_node,
             latency_sec=elapsed,
             field_evidence=field_evidence,
         )

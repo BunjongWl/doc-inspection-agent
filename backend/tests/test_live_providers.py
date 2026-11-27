@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from backend.app.config import Settings
 from backend.app.main import create_app
+from backend.app.providers.live_openai import TYPHOON_OCR_V15_PROMPT
 from backend.app.services.document_media import create_blank_pdf_bytes
 
 PROVIDER_ENV_NAMES = (
@@ -135,6 +136,7 @@ def live_settings(tmp_path, base=""):
 def app_with_transport(tmp_path, transport):
     app = create_app(settings=live_settings(tmp_path, base="https://"))
     app.state.image_vs_image_service.ocr_provider.transport = transport
+    app.state.image_vs_image_service.reasoning_provider.transport = transport
     app.state.image_to_record_service.ocr_provider.transport = transport
     app.state.image_to_record_service.reasoning_provider.transport = transport
     return app
@@ -168,6 +170,7 @@ def ollama_settings(
 def app_for_settings(settings, transport):
     app = create_app(settings=settings)
     app.state.image_vs_image_service.ocr_provider.transport = transport
+    app.state.image_vs_image_service.reasoning_provider.transport = transport
     app.state.image_to_record_service.ocr_provider.transport = transport
     app.state.image_to_record_service.reasoning_provider.transport = transport
     return app
@@ -457,7 +460,7 @@ def test_ollama_markdown_two_stage_runs_all_three_workflows(tmp_path):
     for body in stage_one:
         message = body["messages"][0]
         assert message["role"] == "user"
-        assert message["content"] == "Extract all text from the image."
+        assert message["content"] == TYPHOON_OCR_V15_PROMPT
         assert len(message["images"]) == 1
         assert message["images"][0]
         assert body["stream"] is False
@@ -582,3 +585,202 @@ def test_ollama_markdown_requires_llm_endpoint_without_raising(tmp_path):
     assert any("structuring LLM endpoint is not configured" in item["reason"] for item in body["checklist"])
     assert calls == []
     assert "vision.example" not in response.text
+
+
+MISMATCHED_BILLING_NOTE_DATA = {
+    "invoice_number": "451C061129",
+    "total": 1070,
+    "uncertain_fields": {"invoice_number": "the digit 0 looks like the letter C"},
+}
+
+
+def billing_set_handler(
+    calls,
+    decisions=None,
+    billing_note_data=None,
+    purchase_order_data=None,
+    adjudication_failure=None,
+):
+    def handler(request):
+        body = json.loads(request.content)
+        calls.append(body)
+        if request.url.path == "/api/chat":
+            return httpx.Response(200, json={"message": {"content": OLLAMA_MARKDOWN}})
+        if "adjudicate billing" in body["messages"][0]["content"]:
+            if adjudication_failure == "http-503":
+                return httpx.Response(503, json={"detail": "synthetic outage"})
+            if adjudication_failure == "non-json":
+                return httpx.Response(
+                    200,
+                    json={"choices": [{"message": {"content": "not json at all"}, "finish_reason": "stop"}]},
+                )
+            return chat_response({"decisions": decisions or []})
+        user_content = body["messages"][-1]["content"]
+        if "role is billing_note" in user_content:
+            return chat_response(MISMATCHED_BILLING_NOTE_DATA if billing_note_data is None else billing_note_data)
+        if "role is purchase_order" in user_content:
+            return chat_response(PURCHASE_ORDER_DATA if purchase_order_data is None else purchase_order_data)
+        return chat_response(INVOICE_DATA)
+
+    return handler
+
+
+def test_typhoon_ocr_prompt_carries_the_full_v15_rules_and_role_guidance(tmp_path):
+    calls = []
+    handler = billing_set_handler(calls, decisions=[])
+    client = TestClient(app_for_settings(ollama_settings(tmp_path), httpx.MockTransport(handler)))
+
+    response = post_image_vs_image(client)
+
+    assert response.status_code == 200
+    stage_one = [body for body in calls if "images" in body["messages"][0]]
+    assert len(stage_one) == 3
+    prompt = stage_one[0]["messages"][0]["content"]
+    assert prompt.startswith("Extract all text from the image.")
+    assert "Instructions:" in prompt
+    assert "Formatting Rules:" in prompt
+    for token in (
+        "<table>...</table>",
+        "$...$",
+        "$$...$$",
+        "<figure>...</figure>",
+        "<page_number>",
+        "☐",
+        "☑",
+    ):
+        assert token in prompt
+
+    structuring = [
+        body["messages"][-1]["content"]
+        for body in calls
+        if "OCR Markdown:" in body["messages"][-1]["content"]
+    ]
+    assert len(structuring) == 3
+    billing_prompt = next(item for item in structuring if "role is billing_note" in item)
+    assert "เลขที่ใบกำกับ" in billing_prompt
+    assert "เลขที่ใบวางบิล" in billing_prompt
+    purchase_prompt = next(item for item in structuring if "role is purchase_order" in item)
+    assert "เลขที่เอกสาร" in purchase_prompt
+    assert "เลขที่ใบขอซื้อ" in purchase_prompt
+    assert all('"uncertain_fields"' in item for item in structuring)
+
+
+def test_live_adjudication_downgrades_an_ocr_uncertain_fail_to_warning(tmp_path):
+    calls = []
+    decisions = [
+        {
+            "rule_name": "billing_invoice_number_match",
+            "classification": "OCR_UNCERTAIN",
+            "reason": "the 0 was read as C on the billing note",
+        }
+    ]
+    handler = billing_set_handler(calls, decisions=decisions)
+    client = TestClient(app_for_settings(ollama_settings(tmp_path), httpx.MockTransport(handler)))
+
+    response = post_image_vs_image(client)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["overall_status"] == "NEEDS_REVIEW"
+    assert body["processing_node"] == "live-ocr+live-reasoning"
+    assert [entry["rule_name"] for entry in body["checklist"]] == [
+        "billing_invoice_number_match",
+        "billing_total_match",
+        "purchase_order_number_match",
+        "item_identity_match",
+        "quantity_match",
+        "total_match",
+        "tax_invoice_header_check",
+        "po_approver_signature_check",
+    ]
+    item = next(entry for entry in body["checklist"] if entry["rule_name"] == "billing_invoice_number_match")
+    assert item["status"] == "WARNING"
+    assert item["reason"].startswith("[OCR_UNCERTAIN] ")
+    assert item["doc_1_value"] == "451C061129"
+    assert item["reference_value"] == "INV-001"
+
+    adjudication = [call for call in calls if "adjudicate billing" in call["messages"][0]["content"]]
+    assert len(adjudication) == 1
+    assert adjudication[0]["max_tokens"] == 8192
+    assert adjudication[0]["temperature"] == 0
+    assert adjudication[0]["chat_template_kwargs"] == {"enable_thinking": False}
+    assert adjudication[0]["messages"][0]["content"].startswith("/no_think")
+    assert adjudication[0]["messages"][-1]["content"].startswith("/no_think")
+    assert "uncertain_fields" in adjudication[0]["messages"][-1]["content"]
+
+
+def test_live_adjudication_keeps_a_genuine_mismatch_as_fail(tmp_path):
+    calls = []
+    decisions = [
+        {
+            "rule_name": "billing_invoice_number_match",
+            "classification": "GENUINE_MISMATCH",
+            "reason": "the billing note references a different invoice",
+        }
+    ]
+    handler = billing_set_handler(calls, decisions=decisions)
+    client = TestClient(app_for_settings(ollama_settings(tmp_path), httpx.MockTransport(handler)))
+
+    response = post_image_vs_image(client)
+
+    body = response.json()
+    assert body["processing_node"] == "live-ocr+live-reasoning"
+    item = next(entry for entry in body["checklist"] if entry["rule_name"] == "billing_invoice_number_match")
+    assert item["status"] == "FAIL"
+    assert item["reason"] == "billing note invoice number does not match"
+
+
+def test_live_adjudication_never_upgrades_a_fail_or_warning_to_pass(tmp_path):
+    calls = []
+    decisions = [
+        {"rule_name": "billing_invoice_number_match", "classification": "PASS", "reason": "assume it is fine"},
+        {"rule_name": "po_approver_signature_check", "classification": "PASS", "reason": "treat as signed"},
+        {"rule_name": "billing_total_match", "classification": "OCR_UNCERTAIN", "reason": "unrelated change"},
+        {"rule_name": "invented_rule", "classification": "OCR_UNCERTAIN", "reason": "invented rule name"},
+    ]
+    purchase_order = {**PURCHASE_ORDER_DATA, "approver_signed": False}
+    handler = billing_set_handler(calls, decisions=decisions, purchase_order_data=purchase_order)
+    client = TestClient(app_for_settings(ollama_settings(tmp_path), httpx.MockTransport(handler)))
+
+    response = post_image_vs_image(client)
+
+    body = response.json()
+    by_name = {entry["rule_name"]: entry for entry in body["checklist"]}
+    assert by_name["billing_invoice_number_match"]["status"] == "FAIL"
+    assert by_name["po_approver_signature_check"]["status"] == "WARNING"
+    assert by_name["billing_total_match"]["status"] == "PASS"
+    assert "invented_rule" not in by_name
+    assert body["overall_status"] == "NEEDS_REVIEW"
+
+
+def test_live_adjudication_is_skipped_when_every_check_passes(tmp_path):
+    calls = []
+    handler = billing_set_handler(calls, billing_note_data=BILLING_NOTE_DATA)
+    client = TestClient(app_for_settings(ollama_settings(tmp_path), httpx.MockTransport(handler)))
+
+    response = post_image_vs_image(client)
+
+    body = response.json()
+    assert body["overall_status"] == "READY_TO_APPROVE"
+    assert body["processing_node"] == "live-ocr+deterministic-checks"
+    assert not [call for call in calls if "adjudicate billing" in call["messages"][0]["content"]]
+
+
+@pytest.mark.parametrize("failure", ["http-503", "non-json"])
+def test_live_adjudication_failure_keeps_the_deterministic_checklist(tmp_path, failure):
+    calls = []
+    handler = billing_set_handler(calls, adjudication_failure=failure)
+    client = TestClient(app_for_settings(ollama_settings(tmp_path), httpx.MockTransport(handler)))
+
+    response = post_image_vs_image(client)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["overall_status"] == "NEEDS_REVIEW"
+    assert body["processing_node"] == "live-ocr+deterministic-checks"
+    item = next(entry for entry in body["checklist"] if entry["rule_name"] == "billing_invoice_number_match")
+    assert item["status"] == "FAIL"
+    assert body["extracted_data"]["invoice"]["invoice_number"] == "INV-001"
+    assert body["extracted_data"]["billing_note"]["invoice_number"] == "451C061129"
+    assert "vision.example" not in response.text
+    assert "sample-llm-key" not in response.text
