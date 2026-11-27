@@ -16,6 +16,9 @@ PROVIDER_ENV_NAMES = (
     "OCR_API_KEY",
     "OCR_MODEL",
     "OCR_API_STYLE",
+    "AI_API_BASE",
+    "AI_API_KEY",
+    "AI_MODEL",
     "LLM_API_BASE",
     "LLM_API_KEY",
     "LLM_MODEL",
@@ -226,7 +229,15 @@ def test_runtime_endpoint_reports_mock_default_and_keeps_health_unchanged(tmp_pa
     health = client.get("/health")
 
     assert runtime.status_code == 200
-    assert runtime.json() == {"provider_mode": "mock", "ocr_configured": False, "llm_configured": False}
+    assert runtime.json() == {
+        "provider_mode": "mock",
+        "topology": "mock",
+        "ocr_api_style": "mock",
+        "ocr_configured": False,
+        "llm_configured": False,
+        "ocr_auth_configured": False,
+        "llm_auth_configured": False,
+    }
     assert health.json() == {"status": "ok"}
 
 
@@ -246,9 +257,19 @@ def test_runtime_endpoint_never_reveals_keys_or_urls(tmp_path):
 
     response = client.get("/api/runtime")
 
-    assert response.json() == {"provider_mode": "live", "ocr_configured": True, "llm_configured": True}
+    assert response.json() == {
+        "provider_mode": "live",
+        "topology": "split_ocr_llm",
+        "ocr_api_style": "openai",
+        "ocr_configured": True,
+        "llm_configured": True,
+        "ocr_auth_configured": True,
+        "llm_auth_configured": True,
+    }
     assert "sample-secret-ocr-key" not in response.text
     assert "sample-secret-llm-key" not in response.text
+    assert "sample-vision-model" not in response.text
+    assert "sample-reasoning-model" not in response.text
     assert "vision.example" not in response.text
     assert "reasoning.example" not in response.text
 
@@ -794,3 +815,187 @@ def test_live_adjudication_failure_keeps_the_deterministic_checklist(tmp_path, f
     assert body["extracted_data"]["billing_note"]["invoice_number"] == "451C061129"
     assert "vision.example" not in response.text
     assert "sample-llm-key" not in response.text
+
+
+def unified_ai_settings(tmp_path):
+    return Settings(
+        database_path=str(tmp_path / "inspection.sqlite3"),
+        provider_mode="live",
+        ocr_api_base="",
+        ocr_api_key="",
+        ocr_model="",
+        ocr_api_style="auto",
+        ai_api_base="https://single.example/v1",
+        ai_api_key="sample-ai-key",
+        ai_model="sample-vision-model",
+        llm_api_base="",
+        llm_api_key="",
+        llm_model="",
+        provider_timeout_sec=10.0,
+    )
+
+
+def test_single_model_ai_configuration_runs_all_three_workflows(tmp_path):
+    settings = unified_ai_settings(tmp_path)
+    client = TestClient(app_for_settings(settings, httpx.MockTransport(structured_handler)))
+
+    runtime = client.get("/api/runtime")
+    record = post_record(client)
+    image_vs_image = post_image_vs_image(client)
+    image_vs_api = post_image_vs_api(client)
+
+    assert runtime.json() == {
+        "provider_mode": "live",
+        "topology": "single_model",
+        "ocr_api_style": "openai",
+        "ocr_configured": True,
+        "llm_configured": True,
+        "ocr_auth_configured": True,
+        "llm_auth_configured": True,
+    }
+    for response in (record, image_vs_image, image_vs_api):
+        assert response.status_code == 200
+        assert response.json()["overall_status"] == "READY_TO_APPROVE"
+        assert response.json()["processing_source"] == "live-ocr"
+    assert "sample-ai-key" not in runtime.text
+    assert "single.example" not in runtime.text
+    assert "sample-vision-model" not in runtime.text
+
+
+def test_ocr_only_single_vlm_reuses_the_model_for_reasoning(tmp_path):
+    settings = Settings(
+        database_path=str(tmp_path / "inspection.sqlite3"),
+        provider_mode="live",
+        ocr_api_base="https://vision.example/v1",
+        ocr_api_key="sample-ocr-key",
+        ocr_model="sample-vision-model",
+        ocr_api_style="auto",
+        ai_api_base="",
+        ai_api_key="",
+        ai_model="",
+        llm_api_base="",
+        llm_api_key="",
+        llm_model="",
+        provider_timeout_sec=10.0,
+    )
+    client = TestClient(app_for_settings(settings, httpx.MockTransport(structured_handler)))
+
+    runtime = client.get("/api/runtime")
+    response = post_record(client)
+
+    assert runtime.json()["topology"] == "single_model"
+    assert runtime.json()["llm_configured"] is True
+    assert response.status_code == 200
+    assert response.json()["overall_status"] == "READY_TO_APPROVE"
+
+
+def test_markdown_ocr_without_a_reasoning_endpoint_reports_ocr_only_and_reviews_safely(tmp_path):
+    calls = []
+
+    def handler(request):
+        calls.append(str(request.url))
+        return httpx.Response(200, json={"message": {"content": OLLAMA_MARKDOWN}})
+
+    settings = ollama_settings(tmp_path, llm_base="", llm_model="")
+    client = TestClient(app_for_settings(settings, httpx.MockTransport(handler)))
+
+    runtime = client.get("/api/runtime")
+    response = post_image_vs_api(client)
+
+    assert runtime.json()["topology"] == "ocr_only"
+    assert runtime.json()["ocr_api_style"] == "ollama_markdown"
+    assert runtime.json()["llm_configured"] is False
+    assert response.status_code == 200
+    body = response.json()
+    assert body["overall_status"] == "NEEDS_REVIEW"
+    assert any(
+        "structuring LLM endpoint is not configured" in item["reason"] for item in body["checklist"]
+    )
+    assert calls == []
+
+
+def text_response(text):
+    return httpx.Response(
+        200,
+        json={"choices": [{"message": {"content": text}, "finish_reason": "stop"}]},
+    )
+
+
+@pytest.mark.parametrize("style", ["auto", "openai_markdown"])
+def test_openai_markdown_sends_bearer_auth_and_structures_in_two_stages(tmp_path, style):
+    calls = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        calls.append((str(request.url), dict(request.headers), body))
+        user_content = body["messages"][-1]["content"]
+        if isinstance(user_content, list):
+            return text_response(OLLAMA_MARKDOWN)
+        if "evaluate one document" in body["messages"][0]["content"]:
+            return structured_handler(request)
+        if "role is billing_note" in user_content:
+            return chat_response(BILLING_NOTE_DATA)
+        if "role is purchase_order" in user_content:
+            return chat_response(PURCHASE_ORDER_DATA)
+        if "role is invoice" in user_content:
+            return chat_response(INVOICE_DATA)
+        if "requester" in user_content:
+            return chat_response(RECORD_DATA)
+        return chat_response(REFERENCE_DATA)
+
+    if style == "auto":
+        ocr_base = "https://api.opentyphoon.ai/v1"
+        ocr_model = "vendor/markdown-ocr-model"
+        expected_url = "https://api.opentyphoon.ai/v1/chat/completions"
+    else:
+        ocr_base = "https://ocr.example/v1"
+        ocr_model = "vendor/typhoon-ocr-model"
+        expected_url = "https://ocr.example/v1/chat/completions"
+
+    settings = Settings(
+        database_path=str(tmp_path / "inspection.sqlite3"),
+        provider_mode="live",
+        ocr_api_base=ocr_base,
+        ocr_api_key="sample-ocr-key",
+        ocr_model=ocr_model,
+        ocr_api_style=style,
+        ai_api_base="",
+        ai_api_key="",
+        ai_model="",
+        llm_api_base="https://reasoning.example/v1",
+        llm_api_key="sample-llm-key",
+        llm_model="sample-reasoning-model",
+        provider_timeout_sec=10.0,
+    )
+    client = TestClient(app_for_settings(settings, httpx.MockTransport(handler)))
+
+    runtime = client.get("/api/runtime")
+    response = post_image_vs_api(client)
+
+    assert runtime.json()["ocr_api_style"] == "openai_markdown"
+    assert runtime.json()["topology"] == "split_ocr_llm"
+    assert response.status_code == 200
+    assert response.json()["overall_status"] == "READY_TO_APPROVE"
+    assert response.json()["processing_source"] == "live-ocr"
+
+    stage_one = [call for call in calls if isinstance(call[2]["messages"][-1]["content"], list)]
+    assert len(stage_one) == 1
+    url, headers, body = stage_one[0]
+    assert url == expected_url
+    assert headers["authorization"] == "Bearer sample-ocr-key"
+    assert body["model"] == ocr_model
+    assert body["max_tokens"] == 4096
+    assert body["temperature"] == 0
+    content = body["messages"][-1]["content"]
+    assert content[0]["type"] == "image_url"
+    assert content[0]["image_url"]["url"].startswith("data:image/png;base64,")
+    assert content[1] == {"type": "text", "text": TYPHOON_OCR_V15_PROMPT}
+
+    stage_two = [call for call in calls if isinstance(call[2]["messages"][-1]["content"], str)]
+    assert all(call[0].startswith("https://reasoning.example/v1/chat/completions") for call in stage_two)
+    structuring = [
+        call for call in stage_two if "OCR Markdown:" in call[2]["messages"][-1]["content"]
+    ]
+    assert len(structuring) == 1
+    assert OLLAMA_MARKDOWN in structuring[0][2]["messages"][-1]["content"]
+    assert structuring[0][1]["authorization"] == "Bearer sample-llm-key"

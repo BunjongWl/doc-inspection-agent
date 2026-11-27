@@ -208,6 +208,9 @@ def test_settings_default_to_mock_providers_without_endpoints(monkeypatch):
         "OCR_API_KEY",
         "OCR_MODEL",
         "OCR_API_STYLE",
+        "AI_API_BASE",
+        "AI_API_KEY",
+        "AI_MODEL",
         "LLM_API_BASE",
         "LLM_API_KEY",
         "LLM_MODEL",
@@ -222,10 +225,15 @@ def test_settings_default_to_mock_providers_without_endpoints(monkeypatch):
     assert settings.ocr_api_key == ""
     assert settings.ocr_model == ""
     assert settings.ocr_api_style == "auto"
+    assert settings.ai_api_base == ""
+    assert settings.ai_api_key == ""
+    assert settings.ai_model == ""
     assert settings.llm_api_base == ""
     assert settings.llm_api_key == ""
     assert settings.llm_model == ""
     assert settings.provider_timeout_sec == 30.0
+    assert settings.resolved_ocr_api_style == "mock"
+    assert settings.topology == "mock"
 
 
 def test_settings_read_provider_overrides_and_reject_bad_values(monkeypatch):
@@ -271,3 +279,121 @@ def test_settings_read_ocr_api_style_case_insensitively_and_reject_unknown_value
     monkeypatch.setenv("OCR_API_STYLE", "typhoon")
     with pytest.raises(ValueError, match="OCR_API_STYLE must be one of"):
         Settings()
+
+
+PROVIDER_ENV_NAMES = (
+    "INSPECTION_PROVIDER_MODE",
+    "OCR_API_BASE",
+    "OCR_API_KEY",
+    "OCR_MODEL",
+    "OCR_API_STYLE",
+    "AI_API_BASE",
+    "AI_API_KEY",
+    "AI_MODEL",
+    "LLM_API_BASE",
+    "LLM_API_KEY",
+    "LLM_MODEL",
+)
+
+
+def clear_provider_environment(monkeypatch):
+    for name in PROVIDER_ENV_NAMES:
+        monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def isolated_provider_environment(monkeypatch):
+    clear_provider_environment(monkeypatch)
+
+
+def test_settings_unified_ai_fallbacks_resolve_a_single_model_topology(monkeypatch):
+    clear_provider_environment(monkeypatch)
+    monkeypatch.setenv("INSPECTION_PROVIDER_MODE", "live")
+    monkeypatch.setenv("AI_API_BASE", "https://single.example/v1")
+    monkeypatch.setenv("AI_API_KEY", "sample-key")
+    monkeypatch.setenv("AI_MODEL", "sample-vision-model")
+
+    settings = Settings()
+
+    assert settings.effective_ocr_api_base == "https://single.example/v1"
+    assert settings.effective_ocr_api_key == "sample-key"
+    assert settings.effective_ocr_model == "sample-vision-model"
+    assert settings.effective_llm_api_base == "https://single.example/v1"
+    assert settings.effective_llm_api_key == "sample-key"
+    assert settings.effective_llm_model == "sample-vision-model"
+    assert settings.resolved_ocr_api_style == "openai"
+    assert settings.topology == "single_model"
+
+
+def test_settings_resolve_openai_markdown_from_cloud_and_markdown_models(monkeypatch):
+    clear_provider_environment(monkeypatch)
+    monkeypatch.setenv("INSPECTION_PROVIDER_MODE", "live")
+    monkeypatch.setenv("OCR_API_BASE", "https://api.opentyphoon.ai/v1")
+    monkeypatch.setenv("OCR_API_KEY", "sample-key")
+    monkeypatch.setenv("OCR_MODEL", "vendor/typhoon-ocr")
+    assert Settings().resolved_ocr_api_style == "openai_markdown"
+
+    monkeypatch.setenv("OCR_API_BASE", "https://ocr.example/v1")
+    monkeypatch.setenv("OCR_MODEL", "vendor/ocr-markdown-v1")
+    assert Settings().resolved_ocr_api_style == "openai_markdown"
+
+    monkeypatch.setenv("OCR_MODEL", "vendor/typhoon-ocr-mini")
+    assert Settings().resolved_ocr_api_style == "openai_markdown"
+
+    monkeypatch.setenv("OCR_MODEL", "sample-vision-model")
+    assert Settings().resolved_ocr_api_style == "openai"
+
+
+def test_settings_keep_scb10x_and_keyless_typhoon_models_on_ollama_markdown(monkeypatch):
+    clear_provider_environment(monkeypatch)
+    monkeypatch.setenv("INSPECTION_PROVIDER_MODE", "live")
+    monkeypatch.setenv("OCR_API_BASE", "https://vision.example/v1")
+    monkeypatch.setenv("OCR_API_KEY", "sample-key")
+    monkeypatch.setenv("OCR_MODEL", "scb10x/typhoon-ocr1.5-3b")
+    assert Settings().resolved_ocr_api_style == "ollama_markdown"
+
+    monkeypatch.setenv("OCR_MODEL", "vendor/typhoon-ocr")
+    monkeypatch.setenv("OCR_API_KEY", "")
+    assert Settings().resolved_ocr_api_style == "ollama_markdown"
+
+    monkeypatch.setenv("OCR_API_KEY", "sample-key")
+    monkeypatch.setenv("OCR_API_BASE", "http://ollama.example:11434")
+    assert Settings().resolved_ocr_api_style == "ollama_markdown"
+
+    monkeypatch.setenv("OCR_API_STYLE", "openai_markdown")
+    assert Settings().resolved_ocr_api_style == "openai_markdown"
+
+
+def test_settings_never_reuse_a_markdown_ocr_model_for_reasoning(monkeypatch):
+    clear_provider_environment(monkeypatch)
+    monkeypatch.setenv("INSPECTION_PROVIDER_MODE", "live")
+    monkeypatch.setenv("OCR_API_BASE", "https://vision.example/v1")
+    monkeypatch.setenv("OCR_API_KEY", "sample-key")
+    monkeypatch.setenv("OCR_MODEL", "scb10x/typhoon-ocr1.5-3b")
+
+    settings = Settings()
+
+    assert settings.effective_llm_api_base == ""
+    assert settings.effective_llm_model == ""
+    assert settings.topology == "ocr_only"
+
+
+def test_settings_report_every_topology_shape(monkeypatch):
+    clear_provider_environment(monkeypatch)
+    monkeypatch.setenv("INSPECTION_PROVIDER_MODE", "live")
+    assert Settings().topology == "unconfigured"
+
+    monkeypatch.setenv("LLM_API_BASE", "https://reasoning.example/v1")
+    monkeypatch.setenv("LLM_MODEL", "sample-reasoning-model")
+    assert Settings().topology == "llm_only"
+
+    monkeypatch.setenv("OCR_API_BASE", "https://vision.example/v1")
+    monkeypatch.setenv("OCR_MODEL", "sample-vision-model")
+    assert Settings().topology == "split_ocr_llm"
+
+    monkeypatch.setenv("OCR_API_BASE", "https://reasoning.example/v1")
+    monkeypatch.setenv("OCR_MODEL", "sample-reasoning-model")
+    assert Settings().topology == "single_model"
+
+    monkeypatch.setenv("INSPECTION_PROVIDER_MODE", "mock")
+    assert Settings().topology == "mock"

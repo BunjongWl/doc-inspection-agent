@@ -34,21 +34,22 @@ def create_app(
     app.state.profile_registry = profile_registry
     live = app.state.settings.provider_mode == "live"
     if live:
+        live_settings = app.state.settings
         shared_ocr_provider = LiveOpenAIOCRProvider(
-            app.state.settings.ocr_api_base,
-            app.state.settings.ocr_api_key,
-            app.state.settings.ocr_model,
-            app.state.settings.provider_timeout_sec,
-            llm_api_base=app.state.settings.llm_api_base,
-            llm_api_key=app.state.settings.llm_api_key,
-            llm_model=app.state.settings.llm_model,
-            ocr_api_style=app.state.settings.ocr_api_style,
+            live_settings.effective_ocr_api_base,
+            live_settings.effective_ocr_api_key,
+            live_settings.effective_ocr_model,
+            live_settings.provider_timeout_sec,
+            llm_api_base=live_settings.effective_llm_api_base,
+            llm_api_key=live_settings.effective_llm_api_key,
+            llm_model=live_settings.effective_llm_model,
+            ocr_api_style=live_settings.resolved_ocr_api_style,
         )
         reasoning_provider = LiveOpenAIReasoningProvider(
-            app.state.settings.llm_api_base,
-            app.state.settings.llm_api_key,
-            app.state.settings.llm_model,
-            app.state.settings.provider_timeout_sec,
+            live_settings.effective_llm_api_base,
+            live_settings.effective_llm_api_key,
+            live_settings.effective_llm_model,
+            live_settings.provider_timeout_sec,
         )
     else:
         shared_ocr_provider = MockOCRProvider()
@@ -95,8 +96,16 @@ def create_app(
         runtime_settings = app.state.settings
         return {
             "provider_mode": runtime_settings.provider_mode,
-            "ocr_configured": bool(runtime_settings.ocr_api_base and runtime_settings.ocr_model),
-            "llm_configured": bool(runtime_settings.llm_api_base and runtime_settings.llm_model),
+            "topology": runtime_settings.topology,
+            "ocr_api_style": runtime_settings.resolved_ocr_api_style,
+            "ocr_configured": bool(
+                runtime_settings.effective_ocr_api_base and runtime_settings.effective_ocr_model
+            ),
+            "llm_configured": bool(
+                runtime_settings.effective_llm_api_base and runtime_settings.effective_llm_model
+            ),
+            "ocr_auth_configured": bool(runtime_settings.effective_ocr_api_key),
+            "llm_auth_configured": bool(runtime_settings.effective_llm_api_key),
         }
 
     @app.post("/api/inspections/image-to-record")

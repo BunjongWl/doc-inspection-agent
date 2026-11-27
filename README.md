@@ -151,7 +151,10 @@ to `live` to use an OpenAI-compatible OCR endpoint and an OpenAI-compatible reas
 | `OCR_API_BASE` | Base URL of the Vision OCR endpoint, for example `https://your-ocr-gateway.example/v1` | empty |
 | `OCR_API_KEY` | Vision OCR API key | empty |
 | `OCR_MODEL` | Vision OCR model name | empty |
-| `OCR_API_STYLE` | OCR transport: `auto`, `openai` or `ollama_markdown` | `auto` |
+| `OCR_API_STYLE` | OCR transport: `auto`, `openai`, `openai_markdown` or `ollama_markdown` | `auto` |
+| `AI_API_BASE` | Fallback base URL for both providers when `OCR_API_BASE` or `LLM_API_BASE` is empty | empty |
+| `AI_API_KEY` | Fallback API key for both providers | empty |
+| `AI_MODEL` | Fallback model name for both providers | empty |
 | `LLM_API_BASE` | Base URL of the reasoning endpoint, for example `https://your-llm-gateway.example/v1` | empty |
 | `LLM_API_KEY` | Reasoning LLM API key | empty |
 | `LLM_MODEL` | Reasoning model name | empty |
@@ -161,28 +164,78 @@ to `live` to use an OpenAI-compatible OCR endpoint and an OpenAI-compatible reas
 
 - `openai` keeps the one-stage OpenAI Vision path: the page image goes to `OCR_API_BASE` as a
   `chat/completions` request that returns the final JSON in one answer.
-- `ollama_markdown` uses a two-stage path for a task-specific OCR model served by Ollama. Stage 1
-  posts the page to the `/api/chat` route of the host in `OCR_API_BASE` with the prompt
-  `Extract all text from the image.` and reads the Markdown answer, which is stored as the raw text.
-  Stage 2 sends that Markdown, with thinking disabled through `/no_think` and
-  `chat_template_kwargs`, to `LLM_API_BASE` and asks for the profile's JSON. If the LLM rejects
-  `chat_template_kwargs` with HTTP `400`, the request is retried once without it.
-- `auto`, the default, chooses `ollama_markdown` when `OCR_MODEL` contains `typhoon-ocr` and
-  `openai` for every other model.
+- `openai_markdown` uses a two-stage path for a task-specific Markdown OCR model served behind an
+  authenticated OpenAI-compatible API (for example a hosted Typhoon OCR endpoint or vLLM serving an
+  OCR Markdown model). Stage 1 sends the page image and the full v1.5 OCR prompt to the
+  `chat/completions` route of `OCR_API_BASE` with `Authorization: Bearer <OCR_API_KEY>` and reads the
+  Markdown answer, which is stored as the raw text. Stage 2 sends that Markdown to `LLM_API_BASE` and
+  asks for the profile's JSON.
+- `ollama_markdown` uses the same two-stage path against a task-specific OCR model served by Ollama.
+  Stage 1 posts the page and the full v1.5 OCR prompt to the `/api/chat` route of the host in
+  `OCR_API_BASE` and reads the Markdown answer. Stage 2 sends that Markdown, with thinking disabled
+  through `/no_think` and `chat_template_kwargs`, to `LLM_API_BASE` and asks for the profile's JSON.
+  If the LLM rejects `chat_template_kwargs` with HTTP `400`, the request is retried once without it.
+- `auto`, the default, chooses `openai_markdown` when `OCR_API_BASE` contains `opentyphoon.ai` or
+  `OCR_MODEL` contains `ocr-markdown`; `ollama_markdown` when `OCR_MODEL` contains `typhoon-ocr` and
+  it is a `scb10x/` model, the base URL holds `11434`, or no key is set; `openai_markdown` for any
+  other `typhoon-ocr` model with a key; and `openai` otherwise.
 
-For example, with an Ollama host and a task-specific OCR model:
+`AI_API_BASE`, `AI_API_KEY` and `AI_MODEL` fill in whichever per-provider variable is empty, so one
+endpoint and one key can power OCR, reasoning, or both. When the OCR style resolves to `openai` and
+neither `LLM_API_BASE` nor `LLM_MODEL` is set, the same one-stage VLM is reused for reasoning.
+
+Three copy-paste recipes:
+
+Preset A — no GPU, mock services (the safe default):
+
+```bash
+INSPECTION_PROVIDER_MODE=mock
+```
+
+Preset B — one local VLM or one cloud API key:
 
 ```bash
 INSPECTION_PROVIDER_MODE=live
-OCR_API_BASE=https://your-ollama-host.example
-OCR_MODEL=sample/typhoon-ocr-model
-OCR_API_STYLE=auto
-LLM_API_BASE=https://your-llm-gateway.example/v1
-LLM_MODEL=sample-reasoning-model
+AI_API_BASE=https://your-single-model-gateway.example/v1
+AI_API_KEY=your-api-key-here
+AI_MODEL=your-vision-model
 ```
 
-Both `ollama_markdown` stages require `LLM_API_BASE` and `LLM_MODEL`. When either is empty, or when
-either stage fails, the inspection is still stored as `NEEDS_REVIEW` with a WARNING.
+`/api/runtime` reports `"topology": "single_model"` for this shape, and all three workflows run.
+
+Preset C — split OCR and reasoning with a local Ollama Markdown OCR model:
+
+```bash
+INSPECTION_PROVIDER_MODE=live
+OCR_API_STYLE=auto
+OCR_API_BASE=http://your-ollama-host.example:11434
+OCR_MODEL=scb10x/typhoon-ocr1.5-3b
+OCR_API_KEY=
+LLM_API_BASE=https://your-llm-gateway.example/v1
+LLM_API_KEY=your-api-key-here
+LLM_MODEL=your-reasoning-model
+```
+
+Preset C with an authenticated cloud or vLLM Markdown OCR endpoint instead of Ollama:
+
+```bash
+INSPECTION_PROVIDER_MODE=live
+OCR_API_STYLE=openai_markdown
+OCR_API_BASE=https://your-ocr-gateway.example/v1
+OCR_API_KEY=your-api-key-here
+OCR_MODEL=your-ocr-markdown-model
+LLM_API_BASE=https://your-llm-gateway.example/v1
+LLM_API_KEY=your-api-key-here
+LLM_MODEL=your-reasoning-model
+```
+
+`GET /api/runtime` reports `provider_mode`, `topology` (`mock`, `unconfigured`, `ocr_only`,
+`llm_only`, `single_model` or `split_ocr_llm`), the resolved `ocr_api_style`, `ocr_configured`,
+`llm_configured`, `ocr_auth_configured` and `llm_auth_configured`. It never returns a URL, an API key
+or a model name.
+
+Both two-stage styles require a stage-2 endpoint. When `LLM_API_BASE`/`LLM_MODEL` and `AI_*` are all
+empty, or when either stage fails, the inspection is still stored as `NEEDS_REVIEW` with a WARNING.
 
 A live-mode failure never corrupts a record. If the OCR call times out or cannot be reached, the
 inspection is stored as `NEEDS_REVIEW` with an `ocr_provider_status` WARNING and a reason. If the

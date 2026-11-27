@@ -322,6 +322,14 @@ class LiveOpenAIOCRProvider(_OpenAICompatibleProvider):
         self.ocr_api_style = (ocr_api_style or "auto").strip().lower()
 
     @property
+    def uses_openai_markdown(self) -> bool:
+        if self.ocr_api_style == "openai_markdown":
+            return True
+        return self.ocr_api_style == "auto" and (
+            "opentyphoon.ai" in self.api_base.lower() or "ocr-markdown" in self.model.lower()
+        )
+
+    @property
     def uses_ollama_markdown(self) -> bool:
         if self.ocr_api_style == "ollama_markdown":
             return True
@@ -339,6 +347,8 @@ class LiveOpenAIOCRProvider(_OpenAICompatibleProvider):
             return self._error_result(profile, "the OCR endpoint is not configured")
         role = _role_for(fixture_id)
         encoded = base64.b64encode(image_bytes).decode("ascii")
+        if self.uses_openai_markdown:
+            return self._extract_openai_markdown(encoded, profile, role)
         if self.uses_ollama_markdown:
             return self._extract_markdown(encoded, profile, role)
         messages = [
@@ -380,6 +390,36 @@ class LiveOpenAIOCRProvider(_OpenAICompatibleProvider):
             extracted_data=extracted,
             provider="live-ocr",
         )
+
+    def _extract_openai_markdown(self, encoded: str, profile: ProfileDefinition, role: str) -> OCRResult:
+        if not (self.llm_api_base and self.llm_model):
+            return self._error_result(profile, "the structuring LLM endpoint is not configured")
+        try:
+            markdown = self._openai_markdown(encoded)
+            extracted = self._structure(markdown, profile, role)
+        except (httpx.HTTPError, ValueError) as error:
+            return self._error_result(profile, f"OCR provider failed: {_safe_reason(error)}")
+        return OCRResult(
+            profile_id=profile.profile_id,
+            raw_text=markdown,
+            extracted_data=extracted,
+            provider="live-ocr",
+        )
+
+    def _openai_markdown(self, encoded: str) -> str:
+        messages = [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{encoded}"}},
+                    {"type": "text", "text": TYPHOON_OCR_V15_PROMPT},
+                ],
+            }
+        ]
+        content = self._post(messages, 4096, extra={"temperature": 0})
+        if not content.strip():
+            raise ValueError("the OCR model returned no text")
+        return content
 
     def _markdown(self, encoded: str) -> str:
         parts = urlsplit(self.api_base)
