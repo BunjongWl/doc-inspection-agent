@@ -1,0 +1,67 @@
+import json
+from pathlib import Path
+
+from backend.app.services.evaluation import DEFAULT_CASES_PATH, format_evaluation_markdown, run_phase3_evaluation
+
+REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
+README_PATH = REPOSITORY_ROOT / "README.md"
+PORTFOLIO_PATH = REPOSITORY_ROOT / "DEMO_PORTFOLIO.md"
+FORBIDDEN_MARKERS = (
+    "TODO",
+    "192.168.",
+    "100.70.",
+    "100.72.",
+    "100.119.",
+    "100.124.",
+)
+
+
+def _read(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def test_readme_links_to_the_portfolio_document():
+    readme = _read(README_PATH)
+
+    assert "DEMO_PORTFOLIO.md" in readme
+
+
+def test_portfolio_document_lists_every_evaluation_case_and_the_match_summary():
+    cases = json.loads(DEFAULT_CASES_PATH.read_text(encoding="utf-8"))["cases"]
+    portfolio = _read(PORTFOLIO_PATH)
+
+    assert len(cases) == 10
+    for case in cases:
+        assert case["test_id"] in portfolio
+    assert "matched 10/10" in portfolio
+
+
+def test_portfolio_document_quotes_the_reproducible_benchmark_table():
+    cases = json.loads(DEFAULT_CASES_PATH.read_text(encoding="utf-8"))["cases"]
+    portfolio = _read(PORTFOLIO_PATH)
+    table_rows = [line for line in portfolio.splitlines() if line.startswith("| EVAL-")]
+
+    assert len(table_rows) == len(cases)
+    assert all("|" in row and row.count("|") == 11 for row in table_rows)
+
+
+def test_portfolio_document_matches_the_live_evaluation_summary():
+    summary = run_phase3_evaluation()
+    portfolio = _read(PORTFOLIO_PATH)
+
+    assert summary["matched_count"] == 10
+    assert summary["total_cases"] == 10
+    assert summary["confirmed_csv_rows"] == 5
+    assert summary["unconfirmed_csv_rows"] == 0
+    assert f"matched {summary['matched_count']}/{summary['total_cases']}" in portfolio
+    assert f"confirmed CSV rows `{summary['confirmed_csv_rows']}`" in portfolio
+    assert f"unconfirmed CSV rows `{summary['unconfirmed_csv_rows']}`" in portfolio
+    assert format_evaluation_markdown(summary).splitlines()[0] in portfolio
+
+
+def test_public_documents_hold_no_private_markers():
+    for path in (README_PATH, PORTFOLIO_PATH):
+        text = _read(path)
+
+        for marker in FORBIDDEN_MARKERS:
+            assert marker not in text

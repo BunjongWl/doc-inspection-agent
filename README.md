@@ -256,6 +256,12 @@ npm --prefix frontend run build
 - **The PDF preview or first page looks wrong.** Only the first page is normalized; split the
   document so the page you need is page one.
 
+## Demo and portfolio
+
+See [DEMO_PORTFOLIO.md](DEMO_PORTFOLIO.md) for the 7-step Demo Day walkthrough, the architecture and
+human-in-the-loop diagrams, the reproduced `matched 10/10` benchmark table, the component boundary
+inventory and the known prototype limitations.
+
 ## Roadmap
 
 - Development & Build Sprint — 12 Dec 2026
