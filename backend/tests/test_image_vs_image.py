@@ -1,11 +1,9 @@
-import asyncio
 import base64
-import json
 
 import pytest
-from fastapi import HTTPException
-from starlette.requests import Request
+from fastapi.testclient import TestClient
 
+from backend.app.config import Settings
 from backend.app.main import create_app
 from backend.app.repositories import SQLiteRepository
 from backend.app.services.image_vs_image import ImageVsImageService
@@ -15,31 +13,14 @@ from backend.app.profiles.registry import ProfileRegistry
 PNG_BYTES = b"\x89PNG\r\n\x1a\nsynthetic-image"
 
 
-def make_request(fixture_id="matching", invoice=PNG_BYTES, purchase_order=PNG_BYTES):
-    body = json.dumps(
-        {
+def post_image_vs_image(client, fixture_id="matching", invoice=PNG_BYTES, purchase_order=PNG_BYTES):
+    return client.post(
+        "/api/inspections/image-vs-image",
+        json={
             "fixture_id": fixture_id,
             "invoice_image_base64": base64.b64encode(invoice).decode("ascii"),
             "purchase_order_image_base64": base64.b64encode(purchase_order).decode("ascii"),
-        }
-    ).encode()
-    messages = [{"type": "http.request", "body": body, "more_body": False}]
-
-    async def receive():
-        return messages.pop(0)
-
-    return Request(
-        {
-            "type": "http",
-            "method": "POST",
-            "path": "/api/inspections/image-vs-image",
-            "headers": [(b"content-type", b"application/json")],
-            "query_string": b"",
-            "server": ("testserver", 80),
-            "client": ("testclient", 123),
-            "scheme": "http",
         },
-        receive,
     )
 
 
@@ -89,14 +70,28 @@ def test_unreadable_and_invalid_images_are_rejected_or_need_review(tmp_path):
 
 
 def test_route_requires_both_valid_uploads_and_is_registered(tmp_path):
-    app = create_app()
-    endpoint = next(route.endpoint for route in app.routes if getattr(route, "path", None) == "/api/inspections/image-vs-image")
-    result = asyncio.run(endpoint(make_request()))
+    settings = Settings(database_path=str(tmp_path / "inspection.sqlite3"))
+    client = TestClient(create_app(settings=settings))
 
-    assert result["overall_status"] == "READY_TO_APPROVE"
-    with pytest.raises(HTTPException) as error:
-        asyncio.run(endpoint(make_request(purchase_order=b"")))
-    assert error.value.status_code == 400
+    response = post_image_vs_image(client)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["profile_id"] == "IMAGE_VS_IMAGE"
+    assert body["mode"] == "IMAGE_VS_IMAGE"
+    assert body["overall_status"] == "READY_TO_APPROVE"
+    assert body["processing_source"] == "mock-ocr"
+    assert all(item["status"] == "PASS" for item in body["checklist"])
+    repository = SQLiteRepository(settings.database_path)
+    stored = repository.get_inspection(body["inspection_id"])
+    assert stored["status"] == "READY_TO_APPROVE"
+    assert stored["result"]["overall_status"] == "READY_TO_APPROVE"
+    assert repository.list_audit_events(body["inspection_id"]) == []
+
+    rejected = post_image_vs_image(client, purchase_order=b"not-png")
+
+    assert rejected.status_code == 400
+    assert "purchase order" in rejected.json()["detail"]
 
 
 def test_multi_item_rows_match_regardless_of_order(tmp_path):
