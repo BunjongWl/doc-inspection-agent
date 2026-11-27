@@ -2,6 +2,8 @@ import base64
 import csv
 import io
 import json
+import shutil
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -42,7 +44,7 @@ class UnresolvedCheckReasoningProvider:
 def setup_review(tmp_path, extracted_data=None, status="NEEDS_REVIEW", reasoning_provider=None):
     repository = SQLiteRepository(str(tmp_path / "inspection.sqlite3"))
     repository.initialize()
-    original_values = extracted_data or {"date": "2026-11-26", "requester": "Sample Requester", "items": ["Sample Cable"], "quantity": [], "unit": ["pieces"]}
+    original_values = extracted_data or {"date": "2026-11-26", "requester": "Sample Requester", "items": ["Sample Cable"], "quantity": [], "unit": ["pieces"], "signature_present": True}
     repository.create_inspection(
         {
             "inspection_id": "sample-inspection-001",
@@ -262,7 +264,7 @@ def test_three_document_image_vs_image_review_round_trip_and_export(tmp_path):
     assert staged.status_code == 200
     inspection_id = staged.json()["inspection_id"]
     assert staged.json()["overall_status"] == "NEEDS_REVIEW"
-    assert len(staged.json()["checklist"]) == 8
+    assert len(staged.json()["checklist"]) == 10
 
     refused = client.post(
         f"/api/inspections/{inspection_id}/confirm",
@@ -270,10 +272,15 @@ def test_three_document_image_vs_image_review_round_trip_and_export(tmp_path):
     )
     assert refused.status_code == 409
     assert "tax_invoice_header_check" in refused.json()["detail"]
+    assert "billing_note_signature_check" in refused.json()["detail"]
     assert "po_approver_signature_check" in refused.json()["detail"]
     assert client.get(f"/api/inspections/{inspection_id}").json()["audit_events"] == []
 
-    for field, value in (("invoice.is_tax_invoice", True), ("purchase_order.approver_signed", True)):
+    for field, value in (
+        ("invoice.is_tax_invoice", True),
+        ("purchase_order.approver_signed", True),
+        ("billing_note.signed", True),
+    ):
         edited = client.patch(
             f"/api/inspections/{inspection_id}/fields",
             json={"field": field, "value": value, "actor": "sample-reviewer", "reason": "Verified on source document"},
@@ -283,12 +290,12 @@ def test_three_document_image_vs_image_review_round_trip_and_export(tmp_path):
     rechecked = client.post(f"/api/inspections/{inspection_id}/recheck", json={"actor": "sample-reviewer"})
     assert rechecked.status_code == 200
     assert rechecked.json()["status"] == "READY_TO_APPROVE"
-    assert len(rechecked.json()["checklist"]) == 8
+    assert len(rechecked.json()["checklist"]) == 10
     assert all(item["status"] == "PASS" for item in rechecked.json()["checklist"])
 
     confirmed = client.post(
         f"/api/inspections/{inspection_id}/confirm",
-        json={"action": "confirm", "actor": "sample-reviewer", "reason": "All eight checks verified"},
+        json={"action": "confirm", "actor": "sample-reviewer", "reason": "All ten checks verified"},
     )
     assert confirmed.status_code == 200
     assert confirmed.json()["status"] == "CONFIRMED"
@@ -359,3 +366,53 @@ def test_dot_path_edits_reject_empty_segments_unknown_documents_and_scalars(tmp_
         assert error.value.status_code == 422
 
     assert repository.list_audit_events("sample-inspection-001") == []
+
+
+def test_recheck_and_confirm_skip_focus_rules_disabled_after_staging(tmp_path):
+    profile_directory = tmp_path / "profiles"
+    profile_directory.mkdir()
+    for name in ("image_vs_image.json", "image_vs_api.json", "image_to_record.json"):
+        shutil.copy(Path(ProfileRegistry().profile_directory) / name, profile_directory / name)
+    client = TestClient(
+        create_app(
+            settings=Settings(
+                database_path=str(tmp_path / "inspection.sqlite3"),
+                profile_directory=str(profile_directory),
+            )
+        )
+    )
+    encoded = base64.b64encode(PNG_BYTES).decode("ascii")
+    staged = client.post(
+        "/api/inspections/image-vs-image",
+        json={
+            "fixture_id": "synthetic_set_3",
+            "billing_note_image_base64": encoded,
+            "invoice_image_base64": encoded,
+            "purchase_order_image_base64": encoded,
+        },
+    )
+    assert staged.status_code == 200
+    inspection_id = staged.json()["inspection_id"]
+    assert len(staged.json()["checklist"]) == 10
+
+    body = json.loads((profile_directory / "image_vs_image.json").read_text(encoding="utf-8"))
+    disabled = {"tax_invoice_header_check", "billing_note_signature_check", "po_approver_signature_check"}
+    for rule in body["rules"]:
+        if rule["rule_name"] in disabled:
+            rule["enabled"] = False
+    updated = client.put("/api/profiles/IMAGE_VS_IMAGE", json=body)
+    assert updated.status_code == 200
+
+    rechecked = client.post(f"/api/inspections/{inspection_id}/recheck", json={"actor": "sample-reviewer"})
+    assert rechecked.status_code == 200
+    assert rechecked.json()["status"] == "READY_TO_APPROVE"
+    names = [item["rule_name"] for item in rechecked.json()["checklist"]]
+    assert len(names) == 7
+    assert disabled.isdisjoint(names)
+
+    confirmed = client.post(
+        f"/api/inspections/{inspection_id}/confirm",
+        json={"action": "confirm", "actor": "sample-reviewer", "reason": "Remaining checks verified"},
+    )
+    assert confirmed.status_code == 200
+    assert confirmed.json()["status"] == "CONFIRMED"

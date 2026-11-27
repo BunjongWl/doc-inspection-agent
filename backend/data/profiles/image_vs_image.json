@@ -19,37 +19,56 @@
     "quantities",
     "totals",
     "is_tax_invoice",
-    "approver_signed"
+    "approver_signed",
+    "billing_note_signed",
+    "invoice_signed"
   ],
   "lookup_api": [],
   "rules": [
     {
       "rule_name": "billing_invoice_number_match",
+      "enabled": true,
       "document_fields": ["billing_note.invoice_number", "invoice.invoice_number"]
     },
     {
       "rule_name": "billing_total_match",
+      "enabled": true,
       "document_fields": ["billing_note.total", "invoice.total"]
     },
     {
       "rule_name": "purchase_order_number_match",
+      "enabled": true,
       "document_fields": ["invoice.purchase_order_number", "purchase_order.purchase_order_number"]
     },
     {
       "rule_name": "item_and_quantity_match",
+      "enabled": true,
       "document_fields": ["invoice.items", "purchase_order.items"]
     },
     {
       "rule_name": "total_match",
+      "enabled": true,
       "document_fields": ["invoice.total", "purchase_order.total"]
     },
     {
       "rule_name": "tax_invoice_header_check",
+      "enabled": true,
       "document_fields": ["invoice.is_tax_invoice"]
     },
     {
       "rule_name": "po_approver_signature_check",
+      "enabled": true,
       "document_fields": ["purchase_order.approver_signed"]
+    },
+    {
+      "rule_name": "billing_note_signature_check",
+      "enabled": true,
+      "document_fields": ["billing_note.signed"]
+    },
+    {
+      "rule_name": "invoice_signature_check",
+      "enabled": true,
+      "document_fields": ["invoice.signed"]
     }
   ],
   "action_label": "Review invoice match",

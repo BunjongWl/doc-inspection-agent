@@ -17,7 +17,9 @@
         "quantity_match": "PASS",
         "total_match": "PASS",
         "tax_invoice_header_check": "PASS",
-        "po_approver_signature_check": "PASS"
+        "po_approver_signature_check": "PASS",
+        "billing_note_signature_check": "PASS",
+        "invoice_signature_check": "PASS"
       },
       "follow_up_review": {
         "confirm": true
@@ -40,7 +42,9 @@
         "quantity_match": "PASS",
         "total_match": "PASS",
         "tax_invoice_header_check": "WARNING",
-        "po_approver_signature_check": "PASS"
+        "po_approver_signature_check": "PASS",
+        "billing_note_signature_check": "PASS",
+        "invoice_signature_check": "PASS"
       },
       "follow_up_review": null,
       "expect_in_csv": false
@@ -61,7 +65,9 @@
         "quantity_match": "PASS",
         "total_match": "PASS",
         "tax_invoice_header_check": "WARNING",
-        "po_approver_signature_check": "WARNING"
+        "po_approver_signature_check": "WARNING",
+        "billing_note_signature_check": "WARNING",
+        "invoice_signature_check": "PASS"
       },
       "follow_up_review": {
         "premature_confirm": true,
@@ -72,6 +78,10 @@
           },
           {
             "field": "purchase_order.approver_signed",
+            "value": true
+          },
+          {
+            "field": "billing_note.signed",
             "value": true
           }
         ],
@@ -160,7 +170,8 @@
         "requester_required": "PASS",
         "items_required": "PASS",
         "quantity_required": "PASS",
-        "unit_required": "PASS"
+        "unit_required": "PASS",
+        "signature_review": "PASS"
       },
       "follow_up_review": {
         "confirm": true
@@ -180,7 +191,8 @@
         "requester_required": "WARNING",
         "items_required": "PASS",
         "quantity_required": "PASS",
-        "unit_required": "PASS"
+        "unit_required": "PASS",
+        "signature_review": "PASS"
       },
       "follow_up_review": {
         "premature_confirm": true,

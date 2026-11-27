@@ -157,7 +157,7 @@ class ReviewService:
     ) -> list[dict[str, Any]]:
         mode = record["mode"]
         if mode == "IMAGE_VS_IMAGE":
-            checklist = self.image_vs_image_service.evaluate_extracted(effective_values)
+            checklist = self.image_vs_image_service.evaluate_extracted(effective_values, profile)
             failed_documents = [
                 name
                 for name, document in effective_values.items()
@@ -179,7 +179,7 @@ class ReviewService:
                 )
             return [item.model_dump(mode="json") for item in checklist]
         if mode == "IMAGE_VS_API":
-            return [item.model_dump(mode="json") for item in self._image_vs_api_checklist(effective_values)]
+            return [item.model_dump(mode="json") for item in self._image_vs_api_checklist(effective_values, profile)]
         stored_result = record["result"]
         ocr_result = OCRResult(
             profile_id=record["profile_id"],
@@ -191,7 +191,7 @@ class ReviewService:
         evaluated = self.reasoning_provider.evaluate(profile, ocr_result)
         return [item.model_dump(mode="json") for item in evaluated.checklist]
 
-    def _image_vs_api_checklist(self, effective_values: dict[str, Any]) -> list[ChecklistItem]:
+    def _image_vs_api_checklist(self, effective_values: dict[str, Any], profile: ProfileDefinition) -> list[ChecklistItem]:
         service = self.image_vs_api_service
         raw_contract = effective_values.get("contract_no")
         contract_no = raw_contract.strip() if isinstance(raw_contract, str) and raw_contract.strip() else None
@@ -202,7 +202,7 @@ class ReviewService:
                 reference = service.reference_provider.lookup(contract_no)
             except Exception:
                 reference_error = "mock reference provider is unavailable"
-        checklist = service._checklist(effective_values, reference, contract_no, reference_error)
+        checklist = service._checklist(effective_values, reference, contract_no, reference_error, profile)
         provider_error = effective_values.get("_provider_error")
         if provider_error:
             checklist.insert(

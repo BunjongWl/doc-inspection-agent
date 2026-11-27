@@ -1,11 +1,13 @@
 import base64
 import json
+import shutil
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from backend.app.config import Settings
+from backend.app.contracts import ProfileDefinition
 from backend.app.main import create_app
 from backend.app.repositories import SQLiteRepository
 from backend.app.services.document_media import create_blank_pdf_bytes
@@ -16,6 +18,25 @@ from backend.app.profiles.registry import ProfileRegistry
 
 PNG_BYTES = b"\x89PNG\r\n\x1a\nsynthetic-image"
 FIXTURE_PATH = Path(__file__).resolve().parents[1] / "data" / "fixtures" / "image_vs_image.json"
+PROFILE_FILE_NAMES = ("image_vs_image.json", "image_vs_api.json", "image_to_record.json")
+SAMPLE_PROFILE_DIRECTORY = Path(ProfileRegistry().profile_directory)
+
+
+def copy_profiles(tmp_path):
+    target = tmp_path / "profiles"
+    target.mkdir()
+    for name in PROFILE_FILE_NAMES:
+        shutil.copy(SAMPLE_PROFILE_DIRECTORY / name, target / name)
+    return target
+
+
+def profile_client(tmp_path):
+    profile_directory = copy_profiles(tmp_path)
+    settings = Settings(
+        database_path=str(tmp_path / "inspection.sqlite3"),
+        profile_directory=str(profile_directory),
+    )
+    return TestClient(create_app(settings=settings)), profile_directory
 
 
 def post_image_vs_image(client, fixture_id="matching", invoice=PNG_BYTES, purchase_order=PNG_BYTES):
@@ -236,11 +257,13 @@ def test_synthetic_set_1_three_document_billing_set_is_ready(tmp_path, media_for
     body = response.json()
     checks = {item["rule_name"]: item for item in body["checklist"]}
     assert body["overall_status"] == "READY_TO_APPROVE"
-    assert len(body["checklist"]) == 8
+    assert len(body["checklist"]) == 10
     assert all(item["status"] == "PASS" for item in body["checklist"])
     assert checks["item_identity_match"]["status"] == "PASS"
     assert checks["tax_invoice_header_check"]["status"] == "PASS"
     assert checks["po_approver_signature_check"]["status"] == "PASS"
+    assert checks["billing_note_signature_check"]["status"] == "PASS"
+    assert checks["invoice_signature_check"]["status"] == "PASS"
     assert body["extracted_data"]["billing_note"]["billing_note_number"] == "SYN-BN-101"
 
 
@@ -275,10 +298,13 @@ def test_synthetic_set_3_flags_tax_header_and_missing_approver(tmp_path, media_f
     checks = {item["rule_name"]: item for item in body["checklist"]}
     statuses = [item["status"] for item in body["checklist"]]
     assert body["overall_status"] == "NEEDS_REVIEW"
-    assert statuses.count("PASS") == 6
-    assert statuses.count("WARNING") == 2
+    assert len(body["checklist"]) == 10
+    assert statuses.count("PASS") == 7
+    assert statuses.count("WARNING") == 3
     assert checks["tax_invoice_header_check"]["status"] == "WARNING"
     assert checks["po_approver_signature_check"]["status"] == "WARNING"
+    assert checks["billing_note_signature_check"]["status"] == "WARNING"
+    assert checks["invoice_signature_check"]["status"] == "PASS"
     for rule_name in (
         "billing_invoice_number_match",
         "billing_total_match",
@@ -290,7 +316,7 @@ def test_synthetic_set_3_flags_tax_header_and_missing_approver(tmp_path, media_f
         assert checks[rule_name]["status"] == "PASS"
 
 
-def test_evaluate_extracted_recalculates_four_and_eight_checks_deterministically(tmp_path):
+def test_evaluate_extracted_recalculates_four_and_ten_checks_deterministically(tmp_path):
     service = ImageVsImageService(SQLiteRepository(str(tmp_path / "inspection.sqlite3")), ProfileRegistry())
     samples = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))["samples"]
     two_documents = {
@@ -322,6 +348,8 @@ def test_evaluate_extracted_recalculates_four_and_eight_checks_deterministically
         "total_match",
         "tax_invoice_header_check",
         "po_approver_signature_check",
+        "billing_note_signature_check",
+        "invoice_signature_check",
     ]
     assert [item.model_dump() for item in first] == [item.model_dump() for item in second]
     assert all(item.status == "PASS" for item in billing)
@@ -352,6 +380,8 @@ def test_missing_tax_header_and_approver_flags_stay_warnings(tmp_path):
 
     assert checks["tax_invoice_header_check"].status == "WARNING"
     assert checks["po_approver_signature_check"].status == "WARNING"
+    assert checks["billing_note_signature_check"].status == "WARNING"
+    assert checks["invoice_signature_check"].status == "WARNING"
     assert checks["item_identity_match"].status == "PASS"
 
 
@@ -399,3 +429,43 @@ def test_route_rejects_empty_or_invalid_billing_note_before_staging(tmp_path, bi
 
     assert response.status_code == 400
     assert not Path(settings.database_path).exists()
+
+
+def test_disabling_focus_rules_via_profile_route_skips_them_and_marks_set_3_ready(tmp_path):
+    client, profile_directory = profile_client(tmp_path)
+    body = json.loads((profile_directory / "image_vs_image.json").read_text(encoding="utf-8"))
+    disabled = {"tax_invoice_header_check", "billing_note_signature_check", "po_approver_signature_check"}
+    for rule in body["rules"]:
+        if rule["rule_name"] in disabled:
+            rule["enabled"] = False
+
+    updated = client.put("/api/profiles/IMAGE_VS_IMAGE", json=body)
+    files = generate_synthetic_billing_set("synthetic_set_3", "png")
+    response = post_three_document_inspection(client, "synthetic_set_3", files)
+
+    assert updated.status_code == 200
+    assert all(rule["enabled"] is False for rule in updated.json()["rules"] if rule["rule_name"] in disabled)
+    assert response.status_code == 200
+    result = response.json()
+    names = [item["rule_name"] for item in result["checklist"]]
+    assert result["overall_status"] == "READY_TO_APPROVE"
+    assert len(result["checklist"]) == 7
+    assert disabled.isdisjoint(names)
+
+
+def test_disabling_the_composite_rule_suppresses_identity_and_quantity_checks(tmp_path):
+    payload = ProfileRegistry().load("IMAGE_VS_IMAGE").model_dump(mode="json")
+    for rule in payload["rules"]:
+        if rule["rule_name"] == "item_and_quantity_match":
+            rule["enabled"] = False
+    profile = ProfileDefinition.model_validate(payload)
+    service = ImageVsImageService(SQLiteRepository(str(tmp_path / "inspection.sqlite3")), ProfileRegistry())
+    samples = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))["samples"]
+    two_documents = {
+        "invoice": samples["matching_invoice"]["extracted_data"],
+        "purchase_order": samples["matching_purchase_order"]["extracted_data"],
+    }
+
+    checks = {item.rule_name for item in service.evaluate_extracted(two_documents, profile)}
+
+    assert checks == {"purchase_order_number_match", "total_match"}

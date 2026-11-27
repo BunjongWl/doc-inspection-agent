@@ -3,7 +3,15 @@ from pathlib import Path
 import time
 from uuid import uuid4
 
-from backend.app.contracts import CheckStatus, ChecklistItem, InspectionMode, InspectionResult, OverallStatus
+from backend.app.contracts import (
+    CheckStatus,
+    ChecklistItem,
+    InspectionMode,
+    InspectionResult,
+    OverallStatus,
+    ProfileDefinition,
+    is_rule_enabled,
+)
 from backend.app.profiles.registry import ProfileRegistry
 from backend.app.providers.interfaces import OCRProvider
 from backend.app.providers.mock import MockOCRProvider
@@ -47,7 +55,7 @@ class ImageVsAPIService:
                 reference = self.reference_provider.lookup(contract_number)
             except Exception:
                 reference_error = "mock reference provider is unavailable"
-        checklist = self._checklist(extracted, reference, contract_number, reference_error)
+        checklist = self._checklist(extracted, reference, contract_number, reference_error, profile)
         provider_error = extracted.get("_provider_error")
         if provider_error:
             checklist.insert(
@@ -94,19 +102,23 @@ class ImageVsAPIService:
             "reference_status": "available" if reference is not None else "unavailable" if reference_error else "not_found" if contract_number else "missing_contract_reference",
         }
 
-    def _checklist(self, extracted, reference, contract_no, reference_error):
+    def _checklist(self, extracted, reference, contract_no, reference_error, profile: ProfileDefinition | None = None):
         if not contract_no or not contract_no.strip():
             reason = "Contract reference is missing; reference lookup was not attempted"
-            return [self._warning("asset_id_match", extracted.get("asset_id"), None, reason), self._warning("returned_quantity_match", extracted.get("returned_quantity"), None, reason)]
-        if reference_error:
-            return [self._warning("asset_id_match", extracted.get("asset_id"), None, reference_error), self._warning("returned_quantity_match", extracted.get("returned_quantity"), None, reference_error)]
-        if reference is None:
+            checklist = [self._warning("asset_id_match", extracted.get("asset_id"), None, reason), self._warning("returned_quantity_match", extracted.get("returned_quantity"), None, reason)]
+        elif reference_error:
+            checklist = [self._warning("asset_id_match", extracted.get("asset_id"), None, reference_error), self._warning("returned_quantity_match", extracted.get("returned_quantity"), None, reference_error)]
+        elif reference is None:
             reason = "Contract reference was not found in the mock reference data"
-            return [self._warning("asset_id_match", extracted.get("asset_id"), None, reason), self._warning("returned_quantity_match", extracted.get("returned_quantity"), None, reason)]
-        return [
-            self._compare("asset_id_match", "asset_id", extracted.get("asset_id"), reference.get("asset_id")),
-            self._compare("returned_quantity_match", "returned quantity", extracted.get("returned_quantity"), reference.get("returned_quantity")),
-        ]
+            checklist = [self._warning("asset_id_match", extracted.get("asset_id"), None, reason), self._warning("returned_quantity_match", extracted.get("returned_quantity"), None, reason)]
+        else:
+            checklist = [
+                self._compare("asset_id_match", "asset_id", extracted.get("asset_id"), reference.get("asset_id")),
+                self._compare("returned_quantity_match", "returned quantity", extracted.get("returned_quantity"), reference.get("returned_quantity")),
+            ]
+        if profile is None:
+            return checklist
+        return [item for item in checklist if is_rule_enabled(profile, item.rule_name)]
 
     def _compare(self, rule_name, label, document_value, reference_value):
         if document_value is None or reference_value is None:

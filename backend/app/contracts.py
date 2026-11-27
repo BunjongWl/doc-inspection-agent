@@ -68,6 +68,7 @@ class ProfileRule(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     rule_name: str = Field(min_length=1)
+    enabled: bool = True
 
 
 class ProfileDefinition(BaseModel):
@@ -95,3 +96,20 @@ class ProfileDefinition(BaseModel):
             if len(required_fields) != len(set(required_fields)):
                 raise ValueError("duplicate field in rule required_fields")
         return self
+
+    @model_validator(mode="after")
+    def at_least_one_enabled_rule(self):
+        if self.rules and not any(rule.enabled for rule in self.rules):
+            raise ValueError("at least one profile rule must be enabled")
+        return self
+
+
+def is_rule_enabled(profile: ProfileDefinition, rule_name: str) -> bool:
+    if rule_name in {"item_identity_match", "quantity_match"}:
+        composite = next((rule for rule in profile.rules if rule.rule_name == "item_and_quantity_match"), None)
+        if composite is not None and not composite.enabled:
+            return False
+    rule = next((candidate for candidate in profile.rules if candidate.rule_name == rule_name), None)
+    if rule is None:
+        return True
+    return rule.enabled

@@ -210,7 +210,8 @@
         "items": [
           {"name": "SPRAY CLEAN", "quantity": 20, "unit": "EA", "unit_price": "250.00", "line_total": "5000.00"}
         ],
-        "total": "5350.00"
+        "total": "5350.00",
+        "signed": true
       },
       "provider": "mock-ocr"
     },
@@ -224,7 +225,8 @@
           {"name": "SPRAY CLEAN", "quantity": 20, "unit": "EA", "unit_price": "250.00", "line_total": "5000.00"}
         ],
         "total": "5350.00",
-        "is_tax_invoice": true
+        "is_tax_invoice": true,
+        "signed": true
       },
       "provider": "mock-ocr"
     },
@@ -252,7 +254,8 @@
           {"name": "2.0mm Welding Tip", "quantity": 10, "unit": "EA", "unit_price": "250.00", "discount_percent": 20, "line_total": "2000.00"},
           {"name": "1.5mm Welding Tip", "quantity": 20, "unit": "EA", "unit_price": "250.00", "discount_percent": 20, "line_total": "4000.00"}
         ],
-        "total": "6420.00"
+        "total": "6420.00",
+        "signed": true
       },
       "provider": "mock-ocr"
     },
@@ -267,7 +270,8 @@
           {"name": "1.5mm Welding Tip", "quantity": 20, "unit": "EA", "unit_price": "250.00", "discount_percent": 20, "line_total": "4000.00"}
         ],
         "total": "6420.00",
-        "is_tax_invoice": false
+        "is_tax_invoice": false,
+        "signed": true
       },
       "provider": "mock-ocr"
     },
@@ -295,7 +299,8 @@
         "items": [
           {"item_code": "SYN-LUBE-77", "name": "Synthetic Lubricant Drum", "quantity": 4, "unit": "DR", "unit_price": "2000.00", "line_total": "8000.00"}
         ],
-        "total": "8560.00"
+        "total": "8560.00",
+        "signed": false
       },
       "provider": "mock-ocr"
     },
@@ -309,7 +314,8 @@
           {"item_code": "SYN-LUBE-77", "name": "Synthetic Lubricant Drum", "quantity": 4, "unit": "ถัง", "unit_price": "2000.00", "line_total": "8000.00"}
         ],
         "total": "8560.00",
-        "is_tax_invoice": false
+        "is_tax_invoice": false,
+        "signed": true
       },
       "provider": "mock-ocr"
     },

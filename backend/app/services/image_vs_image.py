@@ -6,7 +6,15 @@ import time
 from typing import Any
 from uuid import uuid4
 
-from backend.app.contracts import CheckStatus, ChecklistItem, InspectionMode, InspectionResult, OverallStatus
+from backend.app.contracts import (
+    CheckStatus,
+    ChecklistItem,
+    InspectionMode,
+    InspectionResult,
+    OverallStatus,
+    ProfileDefinition,
+    is_rule_enabled,
+)
 from backend.app.profiles.registry import ProfileRegistry
 from backend.app.providers.interfaces import OCRProvider
 from backend.app.providers.mock import MockOCRProvider
@@ -55,7 +63,7 @@ class ImageVsImageService:
             billing_note_result = self.ocr_provider.extract(billing_note_image, profile, f"{fixture_id}_billing_note")
             extracted_data = {"billing_note": billing_note_result.extracted_data, **extracted_data}
             field_evidence = {**billing_note_result.field_evidence, **field_evidence}
-        checklist = self.evaluate_extracted(extracted_data)
+        checklist = self.evaluate_extracted(extracted_data, profile)
         failed_documents = [
             name
             for name, document in extracted_data.items()
@@ -122,12 +130,13 @@ class ImageVsImageService:
         )
         return {**result.model_dump(mode="json"), "inspection_id": inspection_id, "processing_source": "live-ocr" if live else "mock-ocr"}
 
-    def evaluate_extracted(self, extracted_data: dict[str, object]) -> list[ChecklistItem]:
+    def evaluate_extracted(self, extracted_data: dict[str, object], profile: ProfileDefinition | None = None) -> list[ChecklistItem]:
+        active_profile = profile or self.profile_registry.load("IMAGE_VS_IMAGE")
         invoice = self._document(extracted_data.get("invoice")) or {}
         purchase_order = self._document(extracted_data.get("purchase_order")) or {}
         billing_note = self._document(extracted_data.get("billing_note"))
         if billing_note is not None:
-            return [
+            checklist = [
                 self._compare("billing_invoice_number_match", "billing note invoice number", billing_note.get("invoice_number"), invoice.get("invoice_number")),
                 self._compare("billing_total_match", "billing note total", billing_note.get("total"), invoice.get("total")),
                 self._compare("purchase_order_number_match", "purchase order number", invoice.get("purchase_order_number"), purchase_order.get("purchase_order_number")),
@@ -148,13 +157,29 @@ class ImageVsImageService:
                     "Purchase order shows an approver signature",
                     "The purchase order has no approver signature; human review is required",
                 ),
+                self._flag(
+                    "billing_note_signature_check",
+                    billing_note.get("signed") is True,
+                    billing_note.get("signed"),
+                    "Billing note shows a signature",
+                    "The billing note has no signature; human review is required",
+                ),
+                self._flag(
+                    "invoice_signature_check",
+                    invoice.get("signed") is True,
+                    invoice.get("signed"),
+                    "Invoice shows a signature",
+                    "The invoice has no signature; human review is required",
+                ),
             ]
-        return [
-            self._compare("purchase_order_number_match", "purchase_order_number", invoice.get("purchase_order_number"), purchase_order.get("purchase_order_number")),
-            self._compare_items(invoice.get("items"), purchase_order.get("items")),
-            self._compare_quantities(invoice.get("items"), purchase_order.get("items")),
-            self._compare_totals(invoice.get("total"), purchase_order.get("total")),
-        ]
+        else:
+            checklist = [
+                self._compare("purchase_order_number_match", "purchase_order_number", invoice.get("purchase_order_number"), purchase_order.get("purchase_order_number")),
+                self._compare_items(invoice.get("items"), purchase_order.get("items")),
+                self._compare_quantities(invoice.get("items"), purchase_order.get("items")),
+                self._compare_totals(invoice.get("total"), purchase_order.get("total")),
+            ]
+        return [item for item in checklist if is_rule_enabled(active_profile, item.rule_name)]
 
     def _document(self, value: object) -> dict | None:
         return value if isinstance(value, dict) else None

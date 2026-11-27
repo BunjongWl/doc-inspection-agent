@@ -9,11 +9,13 @@
   "rules": [
     {
       "rule_name": "asset_id_match",
+      "enabled": true,
       "document_field": "asset_id",
       "reference_field": "asset_id"
     },
     {
       "rule_name": "returned_quantity_match",
+      "enabled": true,
       "document_field": "returned_quantity",
       "reference_field": "returned_quantity"
     }

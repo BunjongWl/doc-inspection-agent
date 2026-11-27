@@ -27,6 +27,7 @@ INVOICE_DATA = {
     "purchase_order_number": "PO-001",
     "total": 1070,
     "is_tax_invoice": True,
+    "signed": True,
     "items": [
         {
             "item_code": "A-1",
@@ -57,7 +58,7 @@ PURCHASE_ORDER_DATA = {
     ],
 }
 
-BILLING_NOTE_DATA = {"invoice_number": "INV-001", "total": 1070}
+BILLING_NOTE_DATA = {"invoice_number": "INV-001", "total": 1070, "signed": True}
 
 RECORD_DATA = {
     "date": "2026-11-27",
@@ -272,7 +273,7 @@ def test_live_providers_stage_all_three_workflows(tmp_path):
 
     billing_body = image_vs_image.json()
     assert billing_body["overall_status"] == "READY_TO_APPROVE"
-    assert len(billing_body["checklist"]) == 8
+    assert len(billing_body["checklist"]) == 10
     assert all(item["status"] == "PASS" for item in billing_body["checklist"])
     assert billing_body["extracted_data"]["invoice"]["invoice_number"] == "INV-001"
 
@@ -445,7 +446,7 @@ def test_ollama_markdown_two_stage_runs_all_three_workflows(tmp_path):
 
     billing_body = image_vs_image.json()
     assert billing_body["overall_status"] == "READY_TO_APPROVE"
-    assert len(billing_body["checklist"]) == 8
+    assert len(billing_body["checklist"]) == 10
     assert all(item["status"] == "PASS" for item in billing_body["checklist"])
 
     api_body = image_vs_api.json()
@@ -659,6 +660,13 @@ def test_typhoon_ocr_prompt_carries_the_full_v15_rules_and_role_guidance(tmp_pat
     billing_prompt = next(item for item in structuring if "role is billing_note" in item)
     assert "เลขที่ใบกำกับ" in billing_prompt
     assert "เลขที่ใบวางบิล" in billing_prompt
+    assert '"signed"' in billing_prompt
+    assert "ผู้วางบิล" in billing_prompt
+    assert "ผู้รับวางบิล" in billing_prompt
+    invoice_prompt = next(item for item in structuring if "role is invoice" in item)
+    assert '"signed"' in invoice_prompt
+    for token in ("ผู้รับสินค้า", "ผู้ส่งสินค้า", "ผู้รับเงิน", "ผู้มีอำนาจลงนาม", "Authorized Signature"):
+        assert token in invoice_prompt
     purchase_prompt = next(item for item in structuring if "role is purchase_order" in item)
     assert "เลขที่เอกสาร" in purchase_prompt
     assert "เลขที่ใบขอซื้อ" in purchase_prompt
@@ -692,6 +700,8 @@ def test_live_adjudication_downgrades_an_ocr_uncertain_fail_to_warning(tmp_path)
         "total_match",
         "tax_invoice_header_check",
         "po_approver_signature_check",
+        "billing_note_signature_check",
+        "invoice_signature_check",
     ]
     item = next(entry for entry in body["checklist"] if entry["rule_name"] == "billing_invoice_number_match")
     assert item["status"] == "WARNING"

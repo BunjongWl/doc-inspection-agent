@@ -12,6 +12,7 @@ from backend.app.contracts import (
     InspectionResult,
     OverallStatus,
     ProfileDefinition,
+    is_rule_enabled,
 )
 from backend.app.providers.interfaces import OCRResult
 
@@ -26,8 +27,8 @@ ITEM_FIELDS = (
     "line_total",
 )
 ROLE_FIELDS = {
-    "billing_note": ("invoice_number", "total"),
-    "invoice": ("invoice_number", "purchase_order_number", "total", "is_tax_invoice", "items"),
+    "billing_note": ("invoice_number", "total", "signed"),
+    "invoice": ("invoice_number", "purchase_order_number", "total", "is_tax_invoice", "signed", "items"),
     "purchase_order": ("purchase_order_number", "total", "approver_signed", "items"),
 }
 TYPHOON_OCR_V15_PROMPT = (
@@ -102,6 +103,14 @@ def _role_extraction_rules(role: str) -> str:
             ' The "invoice_number" value must be the tax-invoice or bill number that the billing note'
             ' references inside its line-item table (a column headed "เลขที่ใบกำกับ" or "เลขที่บิล"),'
             ' never the billing note\'s own header number ("เลขที่ใบวางบิล" or "เลขที่ใบแจ้งหนี้").'
+            ' Set "signed" to true when any signature or handwritten sign-off is visible in the'
+            ' signature boxes ("ผู้วางบิล" or "ผู้รับวางบิล"), and false when every signature box is blank.'
+        )
+    if role == "invoice":
+        rules += (
+            ' Set "signed" to true when any signature or handwritten sign-off is visible in the'
+            ' signature boxes ("ผู้รับสินค้า", "ผู้ส่งสินค้า", "ผู้รับเงิน", "ผู้มีอำนาจลงนาม" or'
+            ' "Authorized Signature"), and false when every signature box is blank.'
         )
     if role == "purchase_order":
         rules += (
@@ -182,6 +191,33 @@ def _required_fields(profile: ProfileDefinition) -> list[str]:
         if required:
             return list(required)
     return list(profile.fields)
+
+
+def _signature_review_item(ocr_result: OCRResult) -> ChecklistItem:
+    value = ocr_result.extracted_data.get("signature_present")
+    present = value is True
+    return ChecklistItem(
+        rule_name="signature_review",
+        doc_1_value=value,
+        reference_value=True,
+        status=CheckStatus.PASS if present else CheckStatus.WARNING,
+        reason="Signature is present" if present else "Signature is missing or unclear; human review is required",
+    )
+
+
+def _apply_signature_rule(
+    profile: ProfileDefinition,
+    ocr_result: OCRResult,
+    checklist: list[ChecklistItem],
+) -> list[ChecklistItem]:
+    rule = next((candidate for candidate in profile.rules if candidate.rule_name == "signature_review"), None)
+    if rule is None:
+        return checklist
+    if not is_rule_enabled(profile, "signature_review"):
+        return [item for item in checklist if item.rule_name != "signature_review"]
+    if any(item.rule_name == "signature_review" for item in checklist):
+        return checklist
+    return checklist + [_signature_review_item(ocr_result)]
 
 
 def _safe_reason(error: Exception) -> str:
@@ -532,7 +568,15 @@ class LiveOpenAIReasoningProvider(_OpenAICompatibleProvider):
         checklist: list[ChecklistItem],
     ) -> InspectionResult:
         present_names = {item.rule_name for item in checklist}
-        missing = [field for field in _required_fields(profile) if not _is_present(ocr_result.extracted_data.get(field))]
+        required_enabled = is_rule_enabled(profile, "required_fields_present")
+        if not required_enabled:
+            checklist = [item for item in checklist if not item.rule_name.endswith("_required")]
+            present_names = {item.rule_name for item in checklist}
+        missing = (
+            [field for field in _required_fields(profile) if not _is_present(ocr_result.extracted_data.get(field))]
+            if required_enabled
+            else []
+        )
         for field in missing:
             rule_name = f"{field}_required"
             if rule_name not in present_names:
@@ -546,6 +590,7 @@ class LiveOpenAIReasoningProvider(_OpenAICompatibleProvider):
                     )
                 )
                 present_names.add(rule_name)
+        checklist = _apply_signature_rule(profile, ocr_result, checklist)
         claimed = str(evaluated.get("overall_status") or "")
         ready = (
             claimed == OverallStatus.READY_TO_APPROVE.value
@@ -574,17 +619,19 @@ class LiveOpenAIReasoningProvider(_OpenAICompatibleProvider):
                 reason=f"Live reasoning is unavailable; deterministic checks ran instead: {reason}",
             )
         ]
-        for field in _required_fields(profile):
-            present = _is_present(ocr_result.extracted_data.get(field))
-            checklist.append(
-                ChecklistItem(
-                    rule_name=f"{field}_required",
-                    doc_1_value=ocr_result.extracted_data.get(field),
-                    reference_value=None,
-                    status=CheckStatus.PASS if present else CheckStatus.WARNING,
-                    reason="Extracted value is present" if present else "Required value is missing",
+        if is_rule_enabled(profile, "required_fields_present"):
+            for field in _required_fields(profile):
+                present = _is_present(ocr_result.extracted_data.get(field))
+                checklist.append(
+                    ChecklistItem(
+                        rule_name=f"{field}_required",
+                        doc_1_value=ocr_result.extracted_data.get(field),
+                        reference_value=None,
+                        status=CheckStatus.PASS if present else CheckStatus.WARNING,
+                        reason="Extracted value is present" if present else "Required value is missing",
+                    )
                 )
-            )
+        checklist = _apply_signature_rule(profile, ocr_result, checklist)
         return InspectionResult(
             profile_id=profile.profile_id,
             mode=profile.mode,

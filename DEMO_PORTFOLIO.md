@@ -112,7 +112,7 @@ billing set, as PDF or PNG. Nothing is uploaded to a third party in mock mode.
 3. Click **Run inspection**.
 4. In the `Inspection review` card, read the summary: `AI result` is `READY_TO_APPROVE`,
    `Processing node` shows the mock provider, `Latency` shows the measured seconds, and
-   `Checks passing` shows `8 of 8`.
+   `Checks passing` shows `10 of 10`.
 5. Scroll the checklist table and read one row aloud: rule name, document value, reference value,
    status and reason.
 
@@ -125,9 +125,9 @@ box score.
 1. Change `Sample scenario` to
    `3-doc billing set 3 (unsigned PO and missing tax header)`.
 2. Click **Load 3-doc demo PDF set**, then **Run inspection**.
-3. Read the summary: `AI result` is `NEEDS_REVIEW` and `Checks passing` shows `6 of 8`.
-4. Open the checklist and find `Tax invoice header check` and `PO approver signature check`; both
-   are amber `WARNING` with a written reason.
+3. Read the summary: `AI result` is `NEEDS_REVIEW` and `Checks passing` shows `7 of 10`.
+4. Open the checklist and find `Tax invoice header check`, `Billing note signature check` and
+   `PO approver signature check`; all three are amber `WARNING` with a written reason.
 
 Talking point: the agent did not guess or auto-correct. A missing tax header and an unsigned
 purchase order are surfaced as review work, and the overall status stops at `NEEDS_REVIEW`.
@@ -136,20 +136,22 @@ purchase order are surfaced as review work, and the overall status stops at `NEE
 
 1. In `Reviewer`, type `Sample Reviewer`.
 2. In `Reason for confirmation`, type `Checked every value against the document`.
-3. Press **Review invoice match** while the two warnings are still open. The red
+3. Press **Review invoice match** while the three warnings are still open. The red
    `Confirmation blocked` panel appears with the server's `409 Conflict` message.
 4. In `Edit one field`, choose `invoice.is_tax_invoice`, set `New value` to `true`, enter a reason
    such as `Tax header present on the invoice`, then press **Save field edit**.
 5. Repeat for `purchase_order.approver_signed` with the value `true` and a reason such as
    `Signature visible on the PO`.
-6. Press **Recheck checklist**. The checklist recalculates, the counts become `8 of 8`, and the
+6. Repeat for `billing_note.signed` with the value `true` and a reason such as
+   `Signature visible on the billing note`.
+7. Press **Recheck checklist**. The checklist recalculates, the counts become `10 of 10`, and the
    status becomes `READY_TO_APPROVE`.
-7. Press **Review invoice match** again with the same actor and reason. The record becomes
+8. Press **Review invoice match** again with the same actor and reason. The record becomes
    `CONFIRMED` and the notice says it is ready for the confirmed-only export.
 
 Talking point: the edit is a dot-path into nested billing data, so a presenter can correct one
 value without replacing the whole record. The original AI value stays visible beside the current
-value, and both edits are in the audit trail. The 409 is the human-in-the-loop guarantee in
+value, and all three edits are in the audit trail. The 409 is the human-in-the-loop guarantee in
 action: the system refused to let the presenter confirm an unresolved record, including on the
 presenter's own first click.
 
@@ -191,16 +193,16 @@ the exact Markdown produced by `format_evaluation_markdown()` in a fresh run on 
 
 | Test ID | Mode | Scenario | Expected HTTP | Actual HTTP | Expected status | Actual status | Checks matched | Latency (s) | In CSV |
 |---|---|---|---|---|---|---|---|---|---|
-| EVAL-BILL-01 | IMAGE_VS_IMAGE | synthetic_set_1 | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 8/8 | 0.5484 | yes |
-| EVAL-BILL-02 | IMAGE_VS_IMAGE | synthetic_set_2 | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 8/8 | 0.5446 | no |
-| EVAL-BILL-03 | IMAGE_VS_IMAGE | synthetic_set_3 | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 8/8 | 0.7723 | yes |
-| EVAL-BILL-04 | IMAGE_VS_IMAGE | mismatch | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 4/4 | 0.1117 | no |
-| EVAL-API-01 | IMAGE_VS_API | matching | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 2/2 | 0.3873 | yes |
-| EVAL-API-02 | IMAGE_VS_API | quantity_mismatch | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 2/2 | 0.1043 | no |
-| EVAL-API-03 | IMAGE_VS_API | unavailable_reference | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 2/2 | 0.0604 | no |
-| EVAL-REC-01 | IMAGE_TO_RECORD | default_sample | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 5/5 | 0.2508 | yes |
-| EVAL-REC-02 | IMAGE_TO_RECORD | missing_field | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 5/5 | 0.4856 | yes |
-| EVAL-ERR-01 | IMAGE_TO_RECORD | corrupt_pdf | 400 | 400 | n/a | n/a | 0/0 | 0.2093 | no |
+| EVAL-BILL-01 | IMAGE_VS_IMAGE | synthetic_set_1 | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 10/10 | 0.8402 | yes |
+| EVAL-BILL-02 | IMAGE_VS_IMAGE | synthetic_set_2 | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 10/10 | 0.5509 | no |
+| EVAL-BILL-03 | IMAGE_VS_IMAGE | synthetic_set_3 | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 10/10 | 1.1081 | yes |
+| EVAL-BILL-04 | IMAGE_VS_IMAGE | mismatch | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 4/4 | 0.0901 | no |
+| EVAL-API-01 | IMAGE_VS_API | matching | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 2/2 | 0.2655 | yes |
+| EVAL-API-02 | IMAGE_VS_API | quantity_mismatch | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 2/2 | 0.1241 | no |
+| EVAL-API-03 | IMAGE_VS_API | unavailable_reference | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 2/2 | 0.1 | no |
+| EVAL-REC-01 | IMAGE_TO_RECORD | default_sample | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 6/6 | 0.2209 | yes |
+| EVAL-REC-02 | IMAGE_TO_RECORD | missing_field | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 6/6 | 0.4003 | yes |
+| EVAL-ERR-01 | IMAGE_TO_RECORD | corrupt_pdf | 400 | 400 | n/a | n/a | 0/0 | 0.0529 | no |
 
 `matched 10/10`; confirmed CSV rows `5`; unconfirmed CSV rows `0`.
 

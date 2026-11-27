@@ -50,6 +50,14 @@ def test_mock_reasoning_returns_schema_valid_mock_result():
     assert isinstance(result, InspectionResult)
     assert result.processing_node == "mock-reasoning"
     assert result.overall_status.value == "READY_TO_APPROVE"
+    assert [item.rule_name for item in result.checklist] == [
+        "date_required",
+        "requester_required",
+        "items_required",
+        "quantity_required",
+        "unit_required",
+        "signature_review",
+    ]
     assert all(item.status.value == "PASS" for item in result.checklist)
 
 
@@ -133,3 +141,18 @@ def test_zero_and_false_are_treated_as_present():
     assert result.overall_status.value == "READY_TO_APPROVE"
     assert result.checklist[0].doc_1_value == 0
     assert result.checklist[1].doc_1_value is False
+
+
+def test_disabled_signature_review_is_removed_from_the_mock_checklist():
+    payload = ProfileRegistry().load("IMAGE_TO_RECORD").model_dump(mode="json")
+    for rule in payload["rules"]:
+        if rule["rule_name"] == "signature_review":
+            rule["enabled"] = False
+    profile = ProfileDefinition.model_validate(payload)
+    ocr_result = MockOCRProvider().extract(b"synthetic-png-bytes", profile)
+
+    result = MockReasoningProvider().evaluate(profile, ocr_result)
+
+    assert "signature_review" not in [item.rule_name for item in result.checklist]
+    assert all(item.status.value == "PASS" for item in result.checklist)
+    assert result.overall_status.value == "READY_TO_APPROVE"

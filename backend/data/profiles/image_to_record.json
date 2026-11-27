@@ -9,10 +9,12 @@
   "rules": [
     {
       "rule_name": "required_fields_present",
+      "enabled": true,
       "required_fields": ["date", "requester", "items", "quantity", "unit"]
     },
     {
       "rule_name": "signature_review",
+      "enabled": true,
       "field": "signature_present",
       "missing_status": "WARNING"
     }

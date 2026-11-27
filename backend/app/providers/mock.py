@@ -7,6 +7,7 @@ from backend.app.contracts import (
     InspectionResult,
     OverallStatus,
     ProfileDefinition,
+    is_rule_enabled,
 )
 from backend.app.providers.interfaces import OCRResult
 
@@ -51,18 +52,32 @@ class MockReasoningProvider:
             raise ValueError("OCR result profile_id does not match selected profile")
         required_fields = self._required_fields(profile)
         checklist = []
-        for field_name in required_fields:
-            value = ocr_result.extracted_data.get(field_name)
-            present = _is_present(value)
-            status = CheckStatus.PASS if present else CheckStatus.WARNING
-            reason = "Synthetic extracted value is present" if present else "Required value is missing"
+        if is_rule_enabled(profile, "required_fields_present"):
+            for field_name in required_fields:
+                value = ocr_result.extracted_data.get(field_name)
+                present = _is_present(value)
+                status = CheckStatus.PASS if present else CheckStatus.WARNING
+                reason = "Synthetic extracted value is present" if present else "Required value is missing"
+                checklist.append(
+                    ChecklistItem(
+                        rule_name=f"{field_name}_required",
+                        doc_1_value=value,
+                        reference_value=None,
+                        status=status,
+                        reason=reason,
+                    )
+                )
+        signature_rule = next((rule for rule in profile.rules if rule.rule_name == "signature_review"), None)
+        if signature_rule is not None and is_rule_enabled(profile, "signature_review"):
+            signature_value = ocr_result.extracted_data.get("signature_present")
+            signature_present = signature_value is True
             checklist.append(
                 ChecklistItem(
-                    rule_name=f"{field_name}_required",
-                    doc_1_value=value,
-                    reference_value=None,
-                    status=status,
-                    reason=reason,
+                    rule_name="signature_review",
+                    doc_1_value=signature_value,
+                    reference_value=True,
+                    status=CheckStatus.PASS if signature_present else CheckStatus.WARNING,
+                    reason="Signature is present" if signature_present else "Signature is missing or unclear; human review is required",
                 )
             )
         overall_status = (

@@ -77,3 +77,12 @@ def test_profile_registry_rejects_unknown_id():
 def test_profile_definition_rejects_missing_required_fields():
     with pytest.raises(ValidationError):
         ProfileDefinition.model_validate({"profile_id": "IMAGE_TO_RECORD"})
+
+
+def test_profile_definition_rejects_a_profile_with_every_rule_disabled():
+    payload = ProfileRegistry().load("IMAGE_TO_RECORD").model_dump(mode="json")
+    for rule in payload["rules"]:
+        rule["enabled"] = False
+
+    with pytest.raises(ValidationError, match="at least one profile rule must be enabled"):
+        ProfileDefinition.model_validate(payload)

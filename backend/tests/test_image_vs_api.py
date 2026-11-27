@@ -1,4 +1,7 @@
 import base64
+import json
+import shutil
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
@@ -146,3 +149,34 @@ def test_route_returns_staged_reviewable_result_and_rejects_non_png(tmp_path):
 
     assert rejected.status_code == 400
     assert "PNG" in rejected.json()["detail"]
+
+
+def test_disabling_returned_quantity_focus_rule_skips_the_check(tmp_path):
+    profile_directory = tmp_path / "profiles"
+    profile_directory.mkdir()
+    target = profile_directory / "image_vs_api.json"
+    shutil.copy(Path(ProfileRegistry().profile_directory) / "image_vs_api.json", target)
+    payload = json.loads(target.read_text(encoding="utf-8"))
+    for rule in payload["rules"]:
+        if rule["rule_name"] == "returned_quantity_match":
+            rule["enabled"] = False
+    target.write_text(json.dumps(payload), encoding="utf-8")
+    settings = Settings(
+        database_path=str(tmp_path / "inspection.sqlite3"),
+        profile_directory=str(profile_directory),
+    )
+    client = TestClient(create_app(settings=settings))
+
+    response = client.post(
+        "/api/inspections/image-vs-api",
+        json={
+            "fixture_id": "quantity_mismatch",
+            "contract_no": "DEMO-CONTRACT-001",
+            "image_base64": base64.b64encode(PNG_BYTES).decode("ascii"),
+        },
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["overall_status"] == "READY_TO_APPROVE"
+    assert [item["rule_name"] for item in body["checklist"]] == ["asset_id_match"]
