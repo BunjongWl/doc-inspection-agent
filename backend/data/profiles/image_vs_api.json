@@ -1,0 +1,23 @@
+{
+  "profile_id": "IMAGE_VS_API",
+  "name": "Sample Equipment Return",
+  "department": "Sample Equipment Desk",
+  "mode": "IMAGE_VS_API",
+  "input_types": ["return_form:image/png", "contract_reference:text"],
+  "fields": ["contract_no", "asset_id", "returned_quantity"],
+  "lookup_api": ["mock_equipment_contracts"],
+  "rules": [
+    {
+      "rule_name": "asset_id_match",
+      "document_field": "asset_id",
+      "reference_field": "asset_id"
+    },
+    {
+      "rule_name": "returned_quantity_match",
+      "document_field": "returned_quantity",
+      "reference_field": "returned_quantity"
+    }
+  ],
+  "action_label": "Review equipment return",
+  "warning_conditions": ["missing_contract_reference", "contract_not_found", "reference_service_unavailable"]
+}

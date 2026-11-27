@@ -1,0 +1,97 @@
+from enum import Enum
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+class InspectionMode(str, Enum):
+    IMAGE_VS_IMAGE = "IMAGE_VS_IMAGE"
+    IMAGE_VS_API = "IMAGE_VS_API"
+    IMAGE_TO_RECORD = "IMAGE_TO_RECORD"
+
+
+class ProfileId(str, Enum):
+    IMAGE_VS_IMAGE = "IMAGE_VS_IMAGE"
+    IMAGE_VS_API = "IMAGE_VS_API"
+    IMAGE_TO_RECORD = "IMAGE_TO_RECORD"
+
+
+class CheckStatus(str, Enum):
+    PASS = "PASS"
+    FAIL = "FAIL"
+    WARNING = "WARNING"
+
+
+class OverallStatus(str, Enum):
+    NEEDS_REVIEW = "NEEDS_REVIEW"
+    READY_TO_APPROVE = "READY_TO_APPROVE"
+
+
+class FieldEvidence(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    confidence: float | None = Field(default=None, ge=0, le=1)
+    source: str | None = None
+
+
+class ChecklistItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    rule_name: str = Field(min_length=1)
+    doc_1_value: Any | None
+    reference_value: Any | None
+    status: CheckStatus
+    reason: str = Field(min_length=1)
+
+
+class InspectionResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    profile_id: ProfileId
+    mode: InspectionMode
+    overall_status: OverallStatus
+    extracted_data: dict[str, Any]
+    checklist: list[ChecklistItem]
+    processing_node: str = Field(min_length=1)
+    latency_sec: float = Field(ge=0)
+    field_evidence: dict[str, FieldEvidence] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def ready_only_when_all_checks_pass(self):
+        if self.overall_status == OverallStatus.READY_TO_APPROVE:
+            if not self.checklist or any(item.status != CheckStatus.PASS for item in self.checklist):
+                raise ValueError("READY_TO_APPROVE requires a non-empty checklist with every item passing")
+        return self
+
+
+class ProfileRule(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    rule_name: str = Field(min_length=1)
+
+
+class ProfileDefinition(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    profile_id: ProfileId
+    name: str = Field(min_length=1)
+    department: str = Field(min_length=1)
+    mode: InspectionMode
+    input_types: list[str] = Field(min_length=1)
+    fields: list[str] = Field(min_length=1)
+    lookup_api: list[str] = Field(default_factory=list)
+    rules: list[ProfileRule] = Field(default_factory=list)
+    action_label: str = Field(min_length=1)
+    warning_conditions: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def profile_id_matches_mode(self):
+        if self.profile_id.value != self.mode.value:
+            raise ValueError("profile_id and mode must identify the same inspection mode")
+        if len(self.fields) != len(set(self.fields)):
+            raise ValueError("duplicate field in profile fields")
+        for rule in self.rules:
+            required_fields = rule.model_dump().get("required_fields", [])
+            if len(required_fields) != len(set(required_fields)):
+                raise ValueError("duplicate field in rule required_fields")
+        return self

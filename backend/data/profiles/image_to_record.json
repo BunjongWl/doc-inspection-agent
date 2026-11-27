@@ -1,0 +1,22 @@
+{
+  "profile_id": "IMAGE_TO_RECORD",
+  "name": "Sample Material Request",
+  "department": "Sample Materials Desk",
+  "mode": "IMAGE_TO_RECORD",
+  "input_types": ["material_request:image/png"],
+  "fields": ["date", "requester", "items", "quantity", "unit", "signature_present"],
+  "lookup_api": [],
+  "rules": [
+    {
+      "rule_name": "required_fields_present",
+      "required_fields": ["date", "requester", "items", "quantity", "unit"]
+    },
+    {
+      "rule_name": "signature_review",
+      "field": "signature_present",
+      "missing_status": "WARNING"
+    }
+  ],
+  "action_label": "Review material request",
+  "warning_conditions": ["uncertain_handwriting", "missing_required_field", "signature_unclear"]
+}

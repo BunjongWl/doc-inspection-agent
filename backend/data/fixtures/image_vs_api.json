@@ -1,0 +1,30 @@
+{
+  "version": "synthetic-image-vs-api-v1",
+  "samples": {
+    "matching": {
+      "profile_id": "IMAGE_VS_API",
+      "raw_text": "Synthetic return form contract DEMO-CONTRACT-001; asset DEMO-ASSET-001; returned quantity 1",
+      "extracted_data": {"contract_no": "DEMO-CONTRACT-001", "asset_id": "DEMO-ASSET-001", "returned_quantity": 1},
+      "field_evidence": {"contract_no": {"confidence": 0.99, "source": "synthetic sample"}, "asset_id": {"confidence": 0.98, "source": "synthetic sample"}, "returned_quantity": {"confidence": 0.97, "source": "synthetic sample"}},
+      "provider": "mock-ocr"
+    },
+    "quantity_mismatch": {
+      "profile_id": "IMAGE_VS_API",
+      "raw_text": "Synthetic return form contract DEMO-CONTRACT-001; asset DEMO-ASSET-001; returned quantity 2",
+      "extracted_data": {"contract_no": "DEMO-CONTRACT-001", "asset_id": "DEMO-ASSET-001", "returned_quantity": 2},
+      "field_evidence": {},
+      "provider": "mock-ocr"
+    },
+    "missing_contract": {
+      "profile_id": "IMAGE_VS_API",
+      "raw_text": "Synthetic return form with missing contract number",
+      "extracted_data": {"asset_id": "DEMO-ASSET-001", "returned_quantity": 1},
+      "field_evidence": {},
+      "provider": "mock-ocr"
+    }
+  },
+  "references": {
+    "DEMO-CONTRACT-001": {"asset_id": "DEMO-ASSET-001", "returned_quantity": 1, "source": "mock_reference"}
+  },
+  "unavailable_contracts": ["DEMO-API-UNAVAILABLE"]
+}

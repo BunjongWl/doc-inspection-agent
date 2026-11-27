@@ -1,7 +1,7 @@
 # doc-inspection-agent
 
 A configurable document inspection agent that reads documents, checks them against per-profile
-rules, and hands the result to a human for review and confirmation.
+rules, and hands the result to a person for review and confirmation.
 
 ![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
 
@@ -9,38 +9,252 @@ rules, and hands the result to a human for review and confirmation.
 
 `doc-inspection-agent` is a document inspection assistant built as a "Mini AI Agent Engineering"
 final project. It separates document reading, rule-based analysis, and human confirmation, and
-supports three work modes:
+supports three work modes.
 
 | Mode | Input | What it does |
 |---|---|---|
-| `IMAGE_VS_IMAGE` | two document images (invoice vs PO) | reads and compares PO numbers, items, quantities and totals |
-| `IMAGE_VS_API` | a document image + a reference id | fetches reference data from an API and compares it |
-| `IMAGE_TO_RECORD` | a filled form image | extracts fields into records for human review and CSV export |
+| `IMAGE_VS_IMAGE` | `Bill` + `Inv` + `PO` documents, or a two-document invoice/PO set (PDF or PNG) | compares document numbers, items, quantities and totals across the billing set |
+| `IMAGE_VS_API` | one document plus a contract reference | fetches reference data from the mock reference API and compares it with the document |
+| `IMAGE_TO_RECORD` | one filled form (PDF or PNG) | extracts fields into records for human review and CSV export |
+
+Documents may be uploaded as `.pdf` or `.png`. A PDF is normalized in memory to a PNG of its first
+page with `pypdfium2`; the original file is not stored.
 
 The LLM interprets unstructured data and matches meaning, but only items a person confirms are
-recorded or exported — the AI never approves anything by itself. The public version uses sample
-data and mock services only.
+recorded or exported. The AI never approves anything by itself. The public version uses sample data
+and mock services only.
 
-## Features
+## Human-in-the-loop guarantee
 
-- Profile-based inspection rules (3 sample profiles)
-- OCR reading of Thai text and tables
-- LLM interpretation and matching, with a reason for each result
-- `PASS` / `FAIL` / `WARNING` checklist per field, with human review, edit and confirm
-- Audit log of every decision and edit
-- CSV export of confirmed records only
+- Every inspection ends as `NEEDS_REVIEW` or `READY_TO_APPROVE`; neither one records anything by
+  itself.
+- A confirmation request with unresolved required fields or non-`PASS` checklist items is refused
+  with `409 Conflict`. The reviewer must edit the fields (or recheck) first.
+- Confirming is an explicit action with an actor and a reason, and it is appended to an append-only
+  audit trail together with every earlier edit and recheck.
+- Only records in the `CONFIRMED` state are returned by the CSV export, and the export is generated
+  on request — no unconfirmed record ever leaves the system.
+
+## Architecture
+
+- **Frontend** — Next.js (App Router) + Tailwind CSS, served on `3098`. It proxies `/api/*` and
+  `/backend-health` to the backend through `next.config.mjs`.
+- **Backend** — FastAPI + Pydantic, served on `8098`. It owns the inspection services, the profile
+  registry, the review service, the export service and the provider adapters.
+- **Storage** — SQLite. Inspections are staged in one table and every review action is appended to
+  an `audit_events` table; both live in `backend/data/inspection.sqlite3` by default.
+- **Providers** — `mock` by default, or `live` through any OpenAI-compatible Vision OCR and
+  Reasoning LLM endpoint. The adapter is configured entirely from environment variables and behaves
+  the same way for both providers.
+- **Profiles** — JSON files under `backend/data/profiles/`, editable through the Profile Studio at
+  `/profiles` or the profile API.
+- **Evaluation** — a 10-case synthetic benchmark that drives every mode through the real HTTP
+  routes with `TestClient` and asserts the match, the CSV membership and the human-confirmation
+  guard.
+
+```text
+backend/
+  app/            FastAPI app, routes, services, providers, profiles registry, SQLite access
+  data/           profiles, fixtures and the local SQLite database (database is gitignored)
+  tests/          pytest suites, including the Phase 3 evaluation benchmark
+frontend/
+  src/app/        Next.js pages: / (intake + review) and /profiles (Profile Studio)
+  src/components/ intake, review, export and profile-editing components
+  src/lib/        typed backend client and document helpers
+  src/styles/     shared design tokens
+```
 
 ## Prerequisites
 
-- **Frontend** — Next.js + Tailwind CSS
-- **Backend** — FastAPI (Python), Pydantic, SQLite
-- **OCR** — Typhoon OCR (via an OCR worker API)
-- **Reasoning** — Qwen (remote), Gemma 4 (offline failover)
-- **Connectivity** — Tailscale mesh
+- **Python 3.10+** (`backend/pyproject.toml` requires `>=3.10`)
+- **Node.js 20+** and npm
+- Git
 
-## Getting started
+No OCR or LLM service is required for the default mock mode.
 
-<!-- TODO: install + run steps (clone, install dependencies, configure .env from .env.example, run) -->
+## Clean-clone quickstart
+
+All commands are run from the repository root. Use the `backend\.venv\Scripts\...` form on
+Windows; on macOS and Linux use `backend/.venv/bin/...` instead.
+
+### 1. Clone and enter the project
+
+```bash
+git clone <your-fork-url> doc-inspection-agent
+cd doc-inspection-agent
+```
+
+### 2. Backend
+
+```bash
+python -m venv backend\.venv
+backend\.venv\Scripts\python.exe -m pip install --upgrade pip
+backend\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+```
+
+Create the local backend environment file from the tracked template:
+
+```bash
+copy .env.example .env
+```
+
+(On macOS and Linux: `cp .env.example .env`.) The template already binds the backend to
+`127.0.0.1:8098`, the frontend origin to `http://localhost:3098`, and the provider mode to `mock`.
+Edit the copy only for a live provider; never commit it.
+
+Start the API from the repository root:
+
+```bash
+backend\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8098 --reload
+```
+
+The SQLite file and its tables are created on first use under `backend/data/`. The database file is
+gitignored; delete it to start from a clean inspection history.
+
+### 3. Frontend
+
+```bash
+copy frontend\.env.example frontend\.env.local
+npm --prefix frontend install
+npm --prefix frontend run dev
+```
+
+(On macOS and Linux: `cp frontend/.env.example frontend/.env.local`.) The frontend listens on
+`http://localhost:3098` and proxies API calls to `BACKEND_BASE_URL`, which defaults to
+`http://127.0.0.1:8098`.
+
+### 4. Verify
+
+```bash
+curl http://127.0.0.1:8098/health
+curl http://127.0.0.1:8098/api/runtime
+```
+
+`/health` returns `{"status":"ok"}`. `/api/runtime` reports the active provider mode and whether an
+OCR endpoint and an LLM endpoint are configured. Open `http://localhost:3098` for the inspection
+workspace and `http://localhost:3098/profiles` for the Profile Studio.
+
+## Configuration — mock vs live providers
+
+The backend reads `.env` from the working directory (the repository root when the quickstart is
+followed). `INSPECTION_PROVIDER_MODE=mock` is the safe default and needs no external service. Set it
+to `live` to use an OpenAI-compatible OCR endpoint and an OpenAI-compatible reasoning endpoint.
+
+| Variable | Purpose | Default |
+|---|---|---|
+| `BACKEND_HOST` | Interface the API binds to | `127.0.0.1` |
+| `BACKEND_PORT` | Backend port | `8098` |
+| `FRONTEND_PORT` | Port used to build the default allowed origins | `3098` |
+| `ALLOWED_ORIGINS` | Comma-separated CORS origins | `http://localhost:3098,http://127.0.0.1:3098` |
+| `DATABASE_PATH` | SQLite file path | `backend/data/inspection.sqlite3` |
+| `INSPECTION_PROVIDER_MODE` | `mock` or `live` | `mock` |
+| `OCR_API_BASE` | Base URL of the Vision OCR endpoint, for example `https://your-ocr-gateway.example/v1` | empty |
+| `OCR_API_KEY` | Vision OCR API key | empty |
+| `OCR_MODEL` | Vision OCR model name | empty |
+| `LLM_API_BASE` | Base URL of the reasoning endpoint, for example `https://your-llm-gateway.example/v1` | empty |
+| `LLM_API_KEY` | Reasoning LLM API key | empty |
+| `LLM_MODEL` | Reasoning model name | empty |
+| `PROVIDER_TIMEOUT_SEC` | Per-request timeout for both live providers | `30` |
+
+A live-mode failure never corrupts a record. If the OCR call times out or cannot be reached, the
+inspection is stored as `NEEDS_REVIEW` with an `ocr_provider_status` WARNING and a reason. If the
+reasoning call fails or its endpoint is not configured, the checklist falls back to the
+deterministic rule checks for the selected profile.
+
+The frontend `.env.local` holds `PORT`, `BACKEND_BASE_URL`, `NEXT_PUBLIC_BACKEND_PORT` and
+`NEXT_PUBLIC_FRONTEND_PORT`; only the tracked `frontend/.env.example` template is committed.
+
+## Using the app
+
+1. Pick one of the three sample profiles on the home page. The runtime badge shows whether the
+   backend is in `mock` or `live` mode.
+2. Add the required documents as PDF or PNG files, or take a camera shot for a PNG. The
+   `IMAGE_VS_IMAGE` profile also accepts the optional third `Bill`/`Inv`/`PO` document for a
+   three-document billing set.
+3. Run the inspection. The result lists each rule with `PASS`, `FAIL` or `WARNING`, the extracted
+   values and the reason behind every check.
+4. Review the inspection, edit any field with an actor and a reason, and recheck. Edits and rechecks
+   are appended to the audit trail.
+5. Confirm only when the review is complete. A premature confirmation is refused with `409` while
+   required values or checklist items are unresolved.
+6. Export confirmed records from the CSV panel. The export contains only `CONFIRMED` rows.
+7. Open `/profiles` to review or edit a profile's metadata, fields, rules and warning conditions.
+   Every save is validated by the backend before it replaces the stored profile.
+
+## API reference
+
+All routes are served by the backend on `8098` and proxied under the same paths by the frontend on
+`3098`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/health` | Liveness check |
+| `GET` | `/api/runtime` | Active provider mode and endpoint configuration |
+| `POST` | `/api/inspections/image-vs-image` | Inspect a two- or three-document billing set |
+| `POST` | `/api/inspections/image-vs-api` | Inspect a document against mock reference data |
+| `POST` | `/api/inspections/image-to-record` | Inspect one PDF or PNG document as a raw body |
+| `GET` | `/api/inspections/{inspection_id}` | Read the staged inspection and its effective values |
+| `PATCH` | `/api/inspections/{inspection_id}/fields` | Edit one field with `field`, `value`, `actor`, `reason` |
+| `POST` | `/api/inspections/{inspection_id}/recheck` | Recompute the checklist and overall status |
+| `POST` | `/api/inspections/{inspection_id}/confirm` | Confirm with `action`, `actor`, `reason` |
+| `GET` | `/api/exports/confirmed.csv` | CSV export of confirmed records only |
+| `GET` | `/api/profiles` | List every profile |
+| `GET` | `/api/profiles/{profile_id}` | Read one profile |
+| `PUT` | `/api/profiles/{profile_id}` | Validate and save one profile |
+
+`IMAGE_TO_RECORD` takes the file as the raw request body with `Content-Type: image/png` or
+`application/pdf`. `IMAGE_VS_IMAGE` and `IMAGE_VS_API` take JSON with base64 document fields
+(`invoice_image_base64`, `purchase_order_image_base64`, optional `billing_note_image_base64`,
+`image_base64`, optional `contract_no`, and `fixture_id`). Unsupported upload types return `415`;
+undecodable or corrupt documents return `400`.
+
+## Tests and evaluation
+
+Run the backend suite from the repository root with the project virtual environment:
+
+```bash
+backend\.venv\Scripts\python.exe -m pytest -p no:cacheprovider backend/tests -q
+```
+
+Run the Phase 3 evaluation benchmark on its own:
+
+```bash
+backend\.venv\Scripts\python.exe -m pytest -p no:cacheprovider backend/tests/test_phase3_evaluation.py -q
+```
+
+The benchmark generates its own synthetic documents, runs all 10 cases through the real HTTP
+routes against a temporary database, and asserts `matched 10/10`, 5 confirmed CSV rows and 0
+unconfirmed CSV rows. It also asserts that premature confirmation returns `409` and that a corrupt
+PDF returns `400` without staging a record.
+
+Run the frontend checks:
+
+```bash
+npm --prefix frontend run typecheck
+npm --prefix frontend run build
+```
+
+## Troubleshooting
+
+- **A port is already in use.** `8098` and `3098` are the fixed ports for this project. Check what
+  owns the port with `netstat -ano | findstr :8098` (or `:3098`), stop that process, and start the
+  dev server again. Do not change the ports in one place only.
+- **The frontend says the backend cannot be reached.** Confirm `http://127.0.0.1:8098/health`
+  answers, and that `frontend/.env.local` points `BACKEND_BASE_URL` at the same host and port.
+- **CORS error in the browser console.** Add the frontend origin to `ALLOWED_ORIGINS` in `.env`
+  and restart the backend.
+- **`400` on an upload.** The bytes match neither a PNG nor a PDF signature, the PDF is corrupt, a
+  PDF has no pages, or a strict PNG check failed (signature, chunk layout, CRC, image data size).
+  Re-export the document as a single-page PDF or a valid PNG.
+- **`415` on an upload.** The request `Content-Type` is not `image/png` or `application/pdf` for
+  the `IMAGE_TO_RECORD` route.
+- **`409` when confirming.** Required values or checklist items are still unresolved. Edit the
+  reported fields (or recheck) until every check is `PASS`, then confirm again.
+- **A live inspection returns `NEEDS_REVIEW` with an `ocr_provider_status` warning.** The live OCR
+  endpoint timed out or failed. Check `OCR_API_BASE`, `OCR_API_KEY`, `OCR_MODEL` and
+  `PROVIDER_TIMEOUT_SEC`, then check `/api/runtime` to confirm the endpoint is configured.
+- **The PDF preview or first page looks wrong.** Only the first page is normalized; split the
+  document so the page you need is page one.
 
 ## Roadmap
 
