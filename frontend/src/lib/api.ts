@@ -123,7 +123,7 @@ async function requestProfile<T>(
         throw new ApiError("The profile request timed out. Check the mock backend and try again.", 0);
       }
       throw new ApiError(
-        "The mock backend could not be reached. Check that the FastAPI service runs on port 8000, then try again.",
+        "The mock backend could not be reached. Check that the FastAPI service runs on port 8098, then try again.",
         0,
       );
     }
@@ -202,7 +202,7 @@ async function requestInspection<T>(
         throw new Error("The inspection timed out before the backend answered. Try again.");
       }
       throw new Error(
-        "The mock backend could not be reached. Check that the FastAPI service runs on port 8000, then try again.",
+        "The mock backend could not be reached. Check that the FastAPI service runs on port 8098, then try again.",
       );
     }
     if (!response.ok) {
@@ -309,7 +309,7 @@ async function requestReview<T>(
         throw new ApiError("The review request timed out. Check the mock backend and try again.", 0);
       }
       throw new ApiError(
-        "The mock backend could not be reached. Check that the FastAPI service runs on port 8000, then try again.",
+        "The mock backend could not be reached. Check that the FastAPI service runs on port 8098, then try again.",
         0,
       );
     }
@@ -442,7 +442,7 @@ export async function fetchConfirmedCsv(signal?: AbortSignal): Promise<Confirmed
         throw new Error("The confirmed export timed out before the mock backend answered. Try again.");
       }
       throw new Error(
-        "The confirmed export could not be reached. Check that the FastAPI service runs on port 8000, then try again.",
+        "The confirmed export could not be reached. Check that the FastAPI service runs on port 8098, then try again.",
       );
     }
     if (!response.ok) {

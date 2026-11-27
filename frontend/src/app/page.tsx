@@ -360,7 +360,7 @@ export default function InspectionPage() {
               <h3 className="state-title">Profiles could not be loaded</h3>
               <p className="state-text">
                 The mock backend did not answer. Check that the FastAPI service is running on port
-                8000, then retry. Inspection stays available once the connection returns.
+                8098, then retry. Inspection stays available once the connection returns.
               </p>
               <div className="state-actions">
                 <button type="button" className="button-secondary" onClick={retry}>

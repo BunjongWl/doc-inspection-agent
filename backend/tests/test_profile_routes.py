@@ -145,8 +145,57 @@ def test_unknown_profile_id_is_rejected_without_creating_a_file(client, profile_
 def test_cors_preflight_allows_the_local_frontend_origin(client):
     response = client.options(
         "/api/profiles",
-        headers={"Origin": "http://localhost:3000", "Access-Control-Request-Method": "GET"},
+        headers={"Origin": "http://localhost:3098", "Access-Control-Request-Method": "GET"},
     )
 
     assert response.status_code == 200
-    assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
+    assert response.headers["access-control-allow-origin"] == "http://localhost:3098"
+
+
+def test_settings_default_to_the_locked_backend_and_frontend_ports():
+    settings = Settings()
+
+    assert settings.backend_host == "127.0.0.1"
+    assert settings.backend_port == 8098
+    assert settings.frontend_port == 3098
+    assert settings.allowed_origins == ("http://localhost:3098", "http://127.0.0.1:3098")
+
+
+def test_settings_read_port_origin_and_database_overrides(monkeypatch):
+    monkeypatch.setenv("BACKEND_HOST", "0.0.0.0")
+    monkeypatch.setenv("BACKEND_PORT", "8198")
+    monkeypatch.setenv("FRONTEND_PORT", "3198")
+    monkeypatch.setenv("DATABASE_PATH", "sample/local.sqlite3")
+    monkeypatch.setenv("ALLOWED_ORIGINS", " http://localhost:3198 , http://127.0.0.1:3198 ,")
+
+    settings = Settings()
+
+    assert settings.backend_host == "0.0.0.0"
+    assert settings.backend_port == 8198
+    assert settings.frontend_port == 3198
+    assert settings.database_path == "sample/local.sqlite3"
+    assert settings.allowed_origins == ("http://localhost:3198", "http://127.0.0.1:3198")
+
+
+def test_allowed_origins_follow_the_frontend_port_without_an_override(monkeypatch):
+    monkeypatch.delenv("ALLOWED_ORIGINS", raising=False)
+    monkeypatch.setenv("FRONTEND_PORT", "3198")
+
+    assert Settings().allowed_origins == ("http://localhost:3198", "http://127.0.0.1:3198")
+
+
+def test_settings_fall_back_when_a_port_override_is_empty(monkeypatch):
+    monkeypatch.setenv("BACKEND_PORT", "")
+    monkeypatch.setenv("FRONTEND_PORT", "   ")
+
+    settings = Settings()
+
+    assert settings.backend_port == 8098
+    assert settings.frontend_port == 3098
+
+
+def test_settings_reject_a_port_override_that_is_not_a_whole_number(monkeypatch):
+    monkeypatch.setenv("BACKEND_PORT", "eighty")
+
+    with pytest.raises(ValueError, match="BACKEND_PORT must be a whole number"):
+        Settings()
