@@ -76,6 +76,16 @@ def _build_app(settings: Settings, case: dict[str, Any]):
 
 def _stage_image_vs_image(client: TestClient, case: dict[str, Any]):
     scenario = case["scenario"]
+    if case.get("omit_purchase_order_image"):
+        files = generate_synthetic_billing_set(case["fixture_id"], case["media_format"])
+        payload: dict[str, Any] = {
+            "fixture_id": case["fixture_id"],
+            "billing_note_image_base64": _encode_payload(files["billing_note"]),
+            "invoice_image_base64": _encode_payload(files["invoice"]),
+        }
+        if case.get("purchase_order_number"):
+            payload["purchase_order_number"] = case["purchase_order_number"]
+        return client.post("/api/inspections/image-vs-image", json=payload)
     if scenario.startswith("synthetic_set_"):
         files = generate_synthetic_billing_set(scenario, case["media_format"])
         response = client.post(
@@ -203,6 +213,7 @@ def _run_case(case: dict[str, Any], settings: Settings) -> dict[str, Any]:
             "inspection_id": inspection_id,
             "expect_in_csv": case["expect_in_csv"],
             "in_csv": False,
+            "in_json": False,
         }
         matched = response.status_code == case["expected_http_status"]
         if response.status_code == 200:
@@ -233,6 +244,14 @@ def _read_confirmed_csv(settings: Settings) -> list[dict[str, str]]:
         return list(csv.DictReader(io.StringIO(response.text, newline="")))
 
 
+def _read_confirmed_json(settings: Settings) -> list[dict[str, Any]]:
+    with TestClient(create_app(settings=settings)) as client:
+        response = client.get("/api/exports/confirmed.json")
+        if response.status_code != 200:
+            raise ValueError(f"confirmed.json returned HTTP {response.status_code}")
+        return list(response.json()["records"])
+
+
 def run_phase3_evaluation(cases_path: str | Path | None = None) -> dict[str, Any]:
     cases_file = Path(cases_path) if cases_path is not None else DEFAULT_CASES_PATH
     cases = json.loads(cases_file.read_text(encoding="utf-8"))["cases"]
@@ -241,17 +260,23 @@ def run_phase3_evaluation(cases_path: str | Path | None = None) -> dict[str, Any
         settings = Settings(database_path=str(Path(workspace) / "inspection.sqlite3"), provider_mode="mock")
         rows = [_run_case(case, settings) for case in cases]
         csv_rows = _read_confirmed_csv(settings)
+        json_rows = _read_confirmed_json(settings)
         csv_actors = {row["confirmation_actor"] for row in csv_rows}
+        json_actors = {row["confirmation_actor"] for row in json_rows}
         expected_actors = {f"eval-{case['test_id']}" for case in cases if case["expect_in_csv"]}
         for row in rows:
-            row["in_csv"] = f"eval-{row['test_id']}" in csv_actors
-            if row["in_csv"] != row["expect_in_csv"]:
+            actor = f"eval-{row['test_id']}"
+            row["in_csv"] = actor in csv_actors
+            row["in_json"] = actor in json_actors
+            if row["in_csv"] != row["expect_in_csv"] or row["in_json"] != row["expect_in_csv"]:
                 row["matched"] = False
         summary = {
             "matched_count": sum(1 for row in rows if row["matched"]),
             "total_cases": len(rows),
             "confirmed_csv_rows": len(csv_rows),
+            "confirmed_json_rows": len(json_rows),
             "unconfirmed_csv_rows": sum(1 for row in csv_rows if row["confirmation_actor"] not in expected_actors),
+            "unconfirmed_json_rows": sum(1 for row in json_rows if row["confirmation_actor"] not in expected_actors),
             "total_latency_sec": round(time.perf_counter() - started, 4),
             "database_path": settings.database_path,
             "cases_path": str(cases_file),

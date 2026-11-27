@@ -7,6 +7,7 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 README_PATH = REPOSITORY_ROOT / "README.md"
 README_TH_PATH = REPOSITORY_ROOT / "README.th.md"
 PORTFOLIO_PATH = REPOSITORY_ROOT / "DEMO_PORTFOLIO.md"
+CONTRIBUTING_PATH = REPOSITORY_ROOT / "CONTRIBUTING.md"
 FORBIDDEN_MARKERS = (
     "TODO",
     "192.168.",
@@ -56,10 +57,10 @@ def test_portfolio_document_lists_every_evaluation_case_and_the_match_summary():
     cases = json.loads(DEFAULT_CASES_PATH.read_text(encoding="utf-8"))["cases"]
     portfolio = _read(PORTFOLIO_PATH)
 
-    assert len(cases) == 10
+    assert len(cases) == 12
     for case in cases:
         assert case["test_id"] in portfolio
-    assert "matched 10/10" in portfolio
+    assert "matched 12/12" in portfolio
 
 
 def test_portfolio_document_quotes_the_reproducible_benchmark_table():
@@ -75,18 +76,27 @@ def test_portfolio_document_matches_the_live_evaluation_summary():
     summary = run_phase3_evaluation()
     portfolio = _read(PORTFOLIO_PATH)
 
-    assert summary["matched_count"] == 10
-    assert summary["total_cases"] == 10
-    assert summary["confirmed_csv_rows"] == 5
+    assert summary["matched_count"] == 12
+    assert summary["total_cases"] == 12
+    assert summary["confirmed_csv_rows"] == 6
+    assert summary["confirmed_json_rows"] == 6
     assert summary["unconfirmed_csv_rows"] == 0
+    assert summary["unconfirmed_json_rows"] == 0
     assert f"matched {summary['matched_count']}/{summary['total_cases']}" in portfolio
     assert f"confirmed CSV rows `{summary['confirmed_csv_rows']}`" in portfolio
     assert f"unconfirmed CSV rows `{summary['unconfirmed_csv_rows']}`" in portfolio
     assert format_evaluation_markdown(summary).splitlines()[0] in portfolio
 
 
+def test_contributing_guide_covers_setup_verification_and_data_safety():
+    contributing = _read(CONTRIBUTING_PATH)
+
+    for token in ("8098", "3098", "pytest", "typecheck"):
+        assert token in contributing
+
+
 def test_public_documents_hold_no_private_markers():
-    for path in (README_PATH, README_TH_PATH, PORTFOLIO_PATH):
+    for path in (README_PATH, README_TH_PATH, PORTFOLIO_PATH, CONTRIBUTING_PATH):
         text = _read(path)
 
         for marker in FORBIDDEN_MARKERS:

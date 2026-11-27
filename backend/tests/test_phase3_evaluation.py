@@ -11,6 +11,8 @@ EXPECTED_TEST_IDS = [
     "EVAL-BILL-02",
     "EVAL-BILL-03",
     "EVAL-BILL-04",
+    "EVAL-BILL-05",
+    "EVAL-BILL-06",
     "EVAL-API-01",
     "EVAL-API-02",
     "EVAL-API-03",
@@ -42,25 +44,27 @@ def summary(default_database_state):
     return run_phase3_evaluation()
 
 
-def test_dataset_defines_ten_unique_synthetic_cases():
+def test_dataset_defines_twelve_unique_synthetic_cases():
     payload = json.loads(DEFAULT_CASES_PATH.read_text(encoding="utf-8"))
     cases = payload["cases"]
 
-    assert len(cases) == 10
+    assert len(cases) == 12
     assert [case["test_id"] for case in cases] == EXPECTED_TEST_IDS
-    assert len({case["test_id"] for case in cases}) == 10
-    assert sum(1 for case in cases if case["expect_in_csv"]) == 5
+    assert len({case["test_id"] for case in cases}) == 12
+    assert sum(1 for case in cases if case["expect_in_csv"]) == 6
     assert all(case["mode"] in {"IMAGE_VS_IMAGE", "IMAGE_VS_API", "IMAGE_TO_RECORD"} for case in cases)
     serialized = json.dumps(payload)
     for forbidden in ("http://", "https://", "password", "secret", "api_key"):
         assert forbidden not in serialized.lower()
 
 
-def test_evaluation_matches_all_ten_cases(summary):
-    assert summary["matched_count"] == 10
-    assert summary["total_cases"] == 10
-    assert summary["confirmed_csv_rows"] == 5
+def test_evaluation_matches_all_twelve_cases(summary):
+    assert summary["matched_count"] == 12
+    assert summary["total_cases"] == 12
+    assert summary["confirmed_csv_rows"] == 6
+    assert summary["confirmed_json_rows"] == 6
     assert summary["unconfirmed_csv_rows"] == 0
+    assert summary["unconfirmed_json_rows"] == 0
     assert summary["cases_path"] == str(DEFAULT_CASES_PATH)
     assert all(row["matched"] for row in summary["cases"])
     assert all(row["latency_sec"] >= 0 for row in summary["cases"])
@@ -72,11 +76,15 @@ def test_evaluation_records_expected_csv_membership_per_case(summary):
 
     assert by_id["EVAL-BILL-01"]["in_csv"] is True
     assert by_id["EVAL-BILL-03"]["in_csv"] is True
+    assert by_id["EVAL-BILL-05"]["in_csv"] is True
     assert by_id["EVAL-API-01"]["in_csv"] is True
     assert by_id["EVAL-REC-01"]["in_csv"] is True
     assert by_id["EVAL-REC-02"]["in_csv"] is True
-    for test_id in ("EVAL-BILL-02", "EVAL-BILL-04", "EVAL-API-02", "EVAL-API-03", "EVAL-ERR-01"):
+    for test_id in ("EVAL-BILL-02", "EVAL-BILL-04", "EVAL-BILL-06", "EVAL-API-02", "EVAL-API-03", "EVAL-ERR-01"):
         assert by_id[test_id]["in_csv"] is False
+    for row in summary["cases"]:
+        assert row["in_json"] is row["expect_in_csv"]
+        assert row["in_json"] is row["in_csv"]
 
 
 def test_evaluation_proves_premature_confirmation_is_refused(summary):
@@ -101,10 +109,10 @@ def test_markdown_report_lists_every_case_and_the_match_summary(summary):
     markdown = format_evaluation_markdown(summary)
     table_rows = [line for line in markdown.splitlines() if line.startswith("| EVAL-")]
 
-    assert len(table_rows) == 10
+    assert len(table_rows) == 12
     for test_id in EXPECTED_TEST_IDS:
         assert test_id in markdown
-    assert "matched 10/10" in markdown
+    assert "matched 12/12" in markdown
 
 
 def test_evaluation_uses_an_isolated_temporary_database(summary, default_database_state):

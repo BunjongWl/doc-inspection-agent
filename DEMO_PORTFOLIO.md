@@ -78,9 +78,9 @@ backend\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.
 npm --prefix frontend run dev
 ```
 
-Rehearsal checklist: the header shows the `MOCK` badge and `Backend Online`; three profiles load on
-the home page; the `Sample scenario` list opens; the confirmed export panel starts in its empty
-state on a clean database.
+Rehearsal checklist: the header shows the `MOCK` badge, `Backend Online` and the `TH` / `EN`
+language toggle; three profiles load on the home page; the `Sample scenario` list opens; the
+confirmed export panel starts in its empty state on a clean database.
 
 ### Step 1 — Problem (30 seconds)
 
@@ -97,12 +97,22 @@ never approves anything. A person still decides.
 3. Point at the read-only schema preview and the metadata, field, rule and warning groups. State
    that a profile is a JSON document edited here or through `PUT /api/profiles/{profile_id}`, and
    that every save is validated before it replaces the stored profile.
-4. Click **Document inspection** to return to `/`.
-5. Choose the profile `Sample Invoice versus Purchase Order`. The intake shows three document slots:
-   `Billing note — Bill (optional)`, `Tax invoice — Inv` and `Purchase order — PO`.
+4. In the focus-check group, toggle one rule off and on again, and point at the boolean signature
+   controls: `invoice.is_tax_invoice`, `purchase_order.approver_signed` and `billing_note.signed`.
+   A disabled focus check disappears from the printed checklist on the next inspection.
+5. Open the `Integration endpoints` group and read the two optional paths: `lookup_api`
+   (`/api/mock-etl/purchase-orders`, the Mock PO ETL) and `export_endpoint`
+   (`/api/exports/confirmed.json`, the confirmed feed).
+6. Switch the header toggle from `EN` to `TH` and back: every title, helper text, status word and
+   error message stays in the chosen language, with the Thai vowels and tone marks legible.
+7. Click **Document inspection** to return to `/`.
+8. Choose the profile `Sample Invoice versus Purchase Order`. The intake shows three document slots:
+   `Billing note — Bill (optional)`, `Tax invoice — Inv` and `Purchase order — PO`, plus the
+   `Purchase order source` choice between `Upload PO document` and `Look up PO from Mock ETL`.
 
 Talking point: the same intake accepts a two-document invoice/PO set or a full three-document
-billing set, as PDF or PNG. Nothing is uploaded to a third party in mock mode.
+billing set, as PDF or PNG, and the PO can come from a file or from the Mock PO ETL lookup. Nothing
+is uploaded to a third party in mock mode.
 
 ### Step 3 — Stage 1 OCR and Stage 2 reasoning on the normal set (90 seconds)
 
@@ -118,7 +128,9 @@ billing set, as PDF or PNG. Nothing is uploaded to a third party in mock mode.
 
 Talking point: Stage 1 turns each page into text and field candidates; Stage 2 interprets the values
 and matches meaning across documents. The result is a checklist a reviewer can audit, not a black
-box score.
+box score. The same run is readable in `TH` or `EN`, and `GET /api/runtime` shows the active
+`Preset A`, `Preset B` or `Preset C` topology (mock defaults, a local model, or a cloud key) as
+described in [README.th.md](README.th.md).
 
 ### Step 4 — The challenging billing set (90 seconds)
 
@@ -130,7 +142,9 @@ box score.
    `PO approver signature check`; all three are amber `WARNING` with a written reason.
 
 Talking point: the agent did not guess or auto-correct. A missing tax header and an unsigned
-purchase order are surfaced as review work, and the overall status stops at `NEEDS_REVIEW`.
+purchase order are surfaced as review work, and the overall status stops at `NEEDS_REVIEW`. Each
+signature row also has a boolean control (`True` / `False`) in the review panel, so a reviewer can
+record the value they see instead of typing raw JSON.
 
 ### Step 5 — The 409 guard, a dot-path edit, recheck and confirmation (120 seconds)
 
@@ -159,12 +173,19 @@ presenter's own first click.
 
 1. Scroll to `Audit trail` and press **Append-only history**. Read the ordered events: two
    `Field edited`, one `Checklist rechecked`, one `Decision recorded`, each with actor and time.
-2. Scroll to `Confirmed-only CSV export`. The preview lists exactly the confirmed rows and the chip
+2. Scroll to `Recent inspections`. The bounded list shows the staged and confirmed records from this
+   session with their status, passing-check count and update time, and `Open` restores one of them
+   without re-uploading a document.
+3. Scroll to `Confirmed-only CSV export`. The preview lists exactly the confirmed rows and the chip
    shows the row count.
-3. Press **Download confirmed.csv**. Open the file and show that only `CONFIRMED` rows are present.
+4. Press **Download confirmed.csv**. Open the file and show that only `CONFIRMED` rows are present.
+5. Press **Preview confirmed.json API payload** and then **Download confirmed.json**. The feed carries the same
+   confirmed records with their ids, values, decision time and confirmation actor; the row count
+   matches the CSV export.
 
-Talking point: every edit, recheck and decision is appended, never overwritten, and the export is
-generated on request from confirmed rows only. A record still under review never leaves the system.
+Talking point: every edit, recheck and decision is appended, never overwritten, and both exports are
+generated on request from confirmed rows only. A record still under review never leaves the system,
+and the `Recent inspections` switcher makes a reloaded record reachable without a new upload.
 
 ### Step 7 — Provider outage, offline fallback and the 3-node roadmap (60 seconds)
 
@@ -172,7 +193,9 @@ generated on request from confirmed rows only. A record still under review never
    the `/health` probe.
 2. Explain the live path: setting `INSPECTION_PROVIDER_MODE=live` with `OCR_API_BASE` and
    `LLM_API_BASE` points the same services at OpenAI-compatible endpoints, and `/api/runtime` shows
-   which endpoints are configured.
+   which endpoints are configured. The same page names the active runtime preset: `Preset A` (mock
+   defaults), `Preset B` (one local model serving both stages) or `Preset C` (cloud OCR and reasoning
+   keys), with the setup steps in [README.th.md](README.th.md).
 3. Explain the outage behavior: a failed or timed-out OCR call stages the inspection as
    `NEEDS_REVIEW` with an `ocr_provider_status` warning and a reason; a failed reasoning call falls
    back to the deterministic rule checks. A timeout never corrupts a record.
@@ -185,26 +208,30 @@ generated on request from confirmed rows only. A record still under review never
 
 ---
 
-## 3. Reproducible Evaluation Results (`matched 10/10`)
+## 3. Reproducible Evaluation Results (`matched 12/12`)
 
 The benchmark drives all three work modes through the real HTTP routes with `TestClient`, against a
-temporary database, and asserts match, CSV membership and the confirmation guard. The table below is
-the exact Markdown produced by `format_evaluation_markdown()` in a fresh run on 2026-11-27.
+temporary database, and asserts match, CSV and JSON membership and the confirmation guard. The table
+below is the exact Markdown produced by `format_evaluation_markdown()` in a fresh run on 2026-11-27.
 
 | Test ID | Mode | Scenario | Expected HTTP | Actual HTTP | Expected status | Actual status | Checks matched | Latency (s) | In CSV |
 |---|---|---|---|---|---|---|---|---|---|
-| EVAL-BILL-01 | IMAGE_VS_IMAGE | synthetic_set_1 | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 10/10 | 0.8402 | yes |
-| EVAL-BILL-02 | IMAGE_VS_IMAGE | synthetic_set_2 | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 10/10 | 0.5509 | no |
-| EVAL-BILL-03 | IMAGE_VS_IMAGE | synthetic_set_3 | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 10/10 | 1.1081 | yes |
-| EVAL-BILL-04 | IMAGE_VS_IMAGE | mismatch | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 4/4 | 0.0901 | no |
-| EVAL-API-01 | IMAGE_VS_API | matching | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 2/2 | 0.2655 | yes |
-| EVAL-API-02 | IMAGE_VS_API | quantity_mismatch | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 2/2 | 0.1241 | no |
-| EVAL-API-03 | IMAGE_VS_API | unavailable_reference | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 2/2 | 0.1 | no |
-| EVAL-REC-01 | IMAGE_TO_RECORD | default_sample | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 6/6 | 0.2209 | yes |
-| EVAL-REC-02 | IMAGE_TO_RECORD | missing_field | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 6/6 | 0.4003 | yes |
-| EVAL-ERR-01 | IMAGE_TO_RECORD | corrupt_pdf | 400 | 400 | n/a | n/a | 0/0 | 0.0529 | no |
+| EVAL-BILL-01 | IMAGE_VS_IMAGE | synthetic_set_1 | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 10/10 | 0.8564 | yes |
+| EVAL-BILL-02 | IMAGE_VS_IMAGE | synthetic_set_2 | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 10/10 | 0.408 | no |
+| EVAL-BILL-03 | IMAGE_VS_IMAGE | synthetic_set_3 | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 10/10 | 0.7205 | yes |
+| EVAL-BILL-04 | IMAGE_VS_IMAGE | mismatch | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 4/4 | 0.1148 | no |
+| EVAL-BILL-05 | IMAGE_VS_IMAGE | po_etl_lookup | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 10/10 | 0.3798 | yes |
+| EVAL-BILL-06 | IMAGE_VS_IMAGE | po_etl_not_found | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 1/1 | 0.3767 | no |
+| EVAL-API-01 | IMAGE_VS_API | matching | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 2/2 | 0.2235 | yes |
+| EVAL-API-02 | IMAGE_VS_API | quantity_mismatch | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 2/2 | 0.0683 | no |
+| EVAL-API-03 | IMAGE_VS_API | unavailable_reference | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 2/2 | 0.103 | no |
+| EVAL-REC-01 | IMAGE_TO_RECORD | default_sample | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 6/6 | 0.2285 | yes |
+| EVAL-REC-02 | IMAGE_TO_RECORD | missing_field | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 6/6 | 0.4124 | yes |
+| EVAL-ERR-01 | IMAGE_TO_RECORD | corrupt_pdf | 400 | 400 | n/a | n/a | 0/0 | 0.0659 | no |
 
-`matched 10/10`; confirmed CSV rows `5`; unconfirmed CSV rows `0`.
+`matched 12/12`; confirmed CSV rows `6`; unconfirmed CSV rows `0`. The same run reported `6`
+confirmed JSON records and `0` unconfirmed JSON records, so `GET /api/exports/confirmed.json` matches
+the CSV export row for row (`confirmed_json_rows == confirmed_csv_rows == 6`).
 
 **How to reproduce the table.** From the repository root:
 
@@ -218,20 +245,28 @@ backend\.venv\Scripts\python.exe -c "from backend.app.services.evaluation import
 backend\.venv\Scripts\python.exe -m pytest -p no:cacheprovider backend/tests/test_phase3_evaluation.py -q
 ```
 
-**Verification method.** The suite reads the same 10 cases from
+**Verification method.** The suite reads the same 12 cases from
 `backend/data/fixtures/phase3_eval_cases.json`, runs each through the real route, and compares the
 HTTP status, the overall status, every expected checklist status, the follow-up guard behavior and
-the CSV membership. Latency is measured per case with `time.perf_counter()` and is expected to
-change between runs; it is reported as measured, not as a target. The row-by-row meaning:
+the CSV and JSON membership. Latency is measured per case with `time.perf_counter()` and is expected
+to change between runs; it is reported as measured, not as a target. The row-by-row meaning:
 
-- `EVAL-BILL-01`, `EVAL-API-01` and `EVAL-REC-01` prove the happy path from upload to
-  `READY_TO_APPROVE` and into the confirmed export.
-- `EVAL-BILL-02`, `EVAL-BILL-03`, `EVAL-BILL-04`, `EVAL-API-02`, `EVAL-API-03` and `EVAL-REC-02`
-  prove that warnings and mismatches stay at `NEEDS_REVIEW` and out of the export unless a person
-  confirms them.
+- `EVAL-BILL-01`, `EVAL-BILL-05`, `EVAL-API-01` and `EVAL-REC-01` prove the happy path from upload
+  to `READY_TO_APPROVE` and into the confirmed exports. `EVAL-BILL-05` reaches it with no
+  purchase-order file at all: the clean PO record comes from the Mock PO ETL lookup.
+- `EVAL-BILL-02`, `EVAL-BILL-03`, `EVAL-BILL-04`, `EVAL-BILL-06`, `EVAL-API-02`, `EVAL-API-03` and
+  `EVAL-REC-02` prove that warnings and mismatches stay at `NEEDS_REVIEW` and out of the export
+  unless a person confirms them. `EVAL-BILL-06` is the unknown-PO case: the lookup warning blocks
+  the record from both exports.
 - `EVAL-BILL-03` and `EVAL-REC-02` also prove the `409 Conflict` guard, the edit, the recheck and
   the confirmation that follows.
 - `EVAL-ERR-01` proves a corrupt PDF returns `400` and stages no record.
+
+**How to reproduce the JSON parity check.** The same run reads both export routes:
+
+```bash
+backend\.venv\Scripts\python.exe -c "from backend.app.services.evaluation import run_phase3_evaluation; s = run_phase3_evaluation(); print(s['confirmed_csv_rows'], s['confirmed_json_rows'], s['unconfirmed_csv_rows'], s['unconfirmed_json_rows'])"
+```
 
 ---
 
@@ -239,14 +274,16 @@ change between runs; it is reported as measured, not as a target. The row-by-row
 
 | Capability | Mock / Demo (this public repository) | Environment Live (this repository, opt-in) | Future Private Repo (separate project) |
 |---|---|---|---|
-| Document intake | PDF and PNG upload, camera PNG capture, in-browser demo documents | Same code path, no change | Multi-page PDF handling and batch upload |
+| Document intake | PDF and PNG upload, camera PNG capture, in-browser demo documents, and a `Purchase order source` choice between an uploaded PO and the Mock PO ETL lookup | Same code path, no change | Multi-page PDF handling and batch upload |
 | Stage 1 reading | Deterministic mock OCR with fixture-backed values and evidence | `OCR_API_BASE`, `OCR_API_KEY`, `OCR_MODEL` against an OpenAI-compatible Vision endpoint | Managed OCR capacity, retries and provider failover |
 | Stage 2 reasoning | Deterministic mock reasoning and rule checks | `LLM_API_BASE`, `LLM_API_KEY`, `LLM_MODEL` against an OpenAI-compatible reasoning endpoint | Model routing, prompt governance and cost controls |
-| Profiles | Three JSON profiles, Profile Studio and validated profile API | Same registry | Company profile library with versioning and approvals |
+| Profiles | Three JSON profiles, Profile Studio, validated profile API, per-rule focus check toggles and boolean signature controls | Same registry | Company profile library with versioning and approvals |
 | Inspection modes | `IMAGE_VS_IMAGE`, `IMAGE_VS_API`, `IMAGE_TO_RECORD` | Same services | Additional modes and company-specific rule packs |
-| Reference data | In-repo mock reference fixtures | Same interface, endpoint configured by environment | Live ERP / contract system lookup |
-| Review and confirmation | Human edit, recheck, `409` guard, explicit confirm, append-only audit | Same flow | RBAC, SSO, per-user identity and four-eyes policy |
-| Export | Confirmed-only CSV generated on request | Same endpoint | Scheduled export and write-back to company systems |
+| Reference data | In-repo mock reference fixtures plus the in-repo `mock_po_etl.json` Mock PO ETL lookup selected through `lookup_api` | Same interface, endpoint configured by environment | Live ERP / contract system lookup |
+| Review and confirmation | Human edit, recheck, `409` guard, explicit confirm, append-only audit, and a `Recent inspections` switcher that reopens a staged or confirmed record | Same flow | RBAC, SSO, per-user identity and four-eyes policy |
+| Export | Confirmed-only CSV and the matching `confirmed.json` feed, both generated on request, with an in-page preview | Same endpoints | Scheduled export and write-back to company systems |
+| Presentation language | `TH` / `EN` toggle for every label, status word and error message | Same UI | Per-user locale and translated company vocabulary |
+| AI runtime topology | `Preset A` mock defaults, `Preset B` one local model, `Preset C` cloud keys, reported by `/api/runtime` | Same topology switch | Managed model routing and capacity behind the same OpenAI-compatible interface |
 | Storage | Local SQLite, temporary database in the benchmark | Same schema | Managed database, retention and backup policy |
 | Demo data | Synthetic documents and anonymized sets | Same | Real documents under company data controls |
 | Deployment | Local processes on the fixed development ports | Environment-configured endpoints | Private infrastructure and access control |
