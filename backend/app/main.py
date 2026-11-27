@@ -56,13 +56,6 @@ def create_app(
         reasoning_provider=reasoning_provider,
         provider_mode=app.state.settings.provider_mode,
     )
-    app.state.review_service = review_service or ReviewService(
-        repository=SQLiteRepository(app.state.settings.database_path),
-        profile_registry=profile_registry,
-    )
-    app.include_router(create_review_router(app.state.review_service))
-    app.state.export_service = ExportService(SQLiteRepository(app.state.settings.database_path))
-    app.include_router(create_export_router(app.state.export_service))
     app.state.image_vs_image_service = ImageVsImageService(
         repository=SQLiteRepository(app.state.settings.database_path),
         profile_registry=profile_registry,
@@ -77,6 +70,15 @@ def create_app(
         provider_mode=app.state.settings.provider_mode,
     )
     app.include_router(create_image_vs_api_router(app.state.image_vs_api_service))
+    app.state.review_service = review_service or ReviewService(
+        repository=SQLiteRepository(app.state.settings.database_path),
+        profile_registry=profile_registry,
+        image_vs_image_service=app.state.image_vs_image_service,
+        image_vs_api_service=app.state.image_vs_api_service,
+    )
+    app.include_router(create_review_router(app.state.review_service))
+    app.state.export_service = ExportService(SQLiteRepository(app.state.settings.database_path))
+    app.include_router(create_export_router(app.state.export_service))
     app.include_router(create_profile_router(profile_registry))
 
     @app.get("/health")

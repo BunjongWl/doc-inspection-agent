@@ -1,11 +1,14 @@
+import copy
 from datetime import datetime, timezone
 from typing import Any
 
-from backend.app.contracts import ProfileDefinition
+from backend.app.contracts import CheckStatus, ChecklistItem, ProfileDefinition
 from backend.app.profiles.registry import ProfileRegistry
 from backend.app.providers.interfaces import OCRResult, ReasoningProvider
 from backend.app.providers.mock import MockReasoningProvider
 from backend.app.repositories import SQLiteRepository
+from backend.app.services.image_vs_api import ImageVsAPIService
+from backend.app.services.image_vs_image import ImageVsImageService
 
 
 class ReviewError(ValueError):
@@ -14,16 +17,59 @@ class ReviewError(ValueError):
         self.status_code = status_code
 
 
+def _field_parts(field: str) -> list[str]:
+    parts = field.split(".")
+    if len(parts) > 2 or any(not part for part in parts):
+        raise ReviewError("field is not part of the inspection result", 422)
+    return parts
+
+
+def read_field_value(extracted_data: dict[str, Any], field: str) -> Any:
+    parts = _field_parts(field)
+    if len(parts) == 1:
+        if parts[0] not in extracted_data:
+            raise ReviewError("field is not part of the inspection result", 422)
+        return extracted_data[parts[0]]
+    document = extracted_data.get(parts[0])
+    if not isinstance(document, dict) or parts[1] not in document:
+        raise ReviewError("field is not part of the inspection result", 422)
+    return document[parts[1]]
+
+
+def write_field_value(extracted_data: dict[str, Any], field: str, value: Any) -> None:
+    parts = _field_parts(field)
+    if len(parts) == 1:
+        extracted_data[parts[0]] = value
+        return
+    document = extracted_data.get(parts[0])
+    if not isinstance(document, dict) or parts[1] not in document:
+        raise ReviewError("field is not part of the inspection result", 422)
+    document[parts[1]] = value
+
+
+def apply_field_edits(original_values: dict[str, Any], events: list[dict[str, Any]]) -> dict[str, Any]:
+    values = copy.deepcopy(original_values)
+    for event in events:
+        if event["event_type"] == "field_edited":
+            details = event["details"]
+            write_field_value(values, details["field"], copy.deepcopy(details["edited_value"]))
+    return values
+
+
 class ReviewService:
     def __init__(
         self,
         repository: SQLiteRepository,
         profile_registry: ProfileRegistry,
         reasoning_provider: ReasoningProvider | None = None,
+        image_vs_image_service: ImageVsImageService | None = None,
+        image_vs_api_service: ImageVsAPIService | None = None,
     ):
         self.repository = repository
         self.profile_registry = profile_registry
         self.reasoning_provider = reasoning_provider or MockReasoningProvider()
+        self.image_vs_image_service = image_vs_image_service or ImageVsImageService(repository, profile_registry)
+        self.image_vs_api_service = image_vs_api_service or ImageVsAPIService(repository, profile_registry)
 
     def get(self, inspection_id: str) -> dict[str, Any]:
         record = self._record_or_404(inspection_id)
@@ -41,15 +87,14 @@ class ReviewService:
     def edit(self, inspection_id: str, field: str, value: Any, actor: str, reason: str) -> dict[str, Any]:
         record = self._record_or_404(inspection_id)
         original_values = record["result"].get("extracted_data", {})
-        if field not in original_values:
-            raise ReviewError("field is not part of the inspection result", 422)
+        original_value = read_field_value(original_values, field)
         self._require_label(actor, "actor")
         self._require_label(reason, "reason")
         self._append_event(
             inspection_id,
             "field_edited",
             actor,
-            {"field": field, "original_value": original_values[field], "edited_value": value, "reason": reason},
+            {"field": field, "original_value": original_value, "edited_value": value, "reason": reason},
         )
         return self.get(inspection_id)
 
@@ -59,7 +104,7 @@ class ReviewService:
         original_values = record["result"].get("extracted_data", {})
         effective_values = self._human_values(original_values, self.repository.list_audit_events(inspection_id))
         profile = self.profile_registry.load(record["profile_id"])
-        unresolved_fields = [field for field in self._required_fields(profile) if self._missing(effective_values.get(field))]
+        unresolved_fields = [field for field in self._required_fields(profile, record["mode"]) if self._missing(effective_values.get(field))]
         checklist = self._recalculated_checklist(record, profile, effective_values)
         unresolved_checks = [item["rule_name"] for item in checklist if item["status"] != "PASS"]
         status = "NEEDS_REVIEW" if unresolved_fields or unresolved_checks else "READY_TO_APPROVE"
@@ -89,7 +134,7 @@ class ReviewService:
         events = self.repository.list_audit_events(inspection_id)
         effective_values = self._human_values(original_values, events)
         profile = self.profile_registry.load(record["profile_id"])
-        unresolved = [field for field in self._required_fields(profile) if self._missing(effective_values.get(field))]
+        unresolved = [field for field in self._required_fields(profile, record["mode"]) if self._missing(effective_values.get(field))]
         if unresolved:
             raise ReviewError(f"required values are unresolved: {', '.join(unresolved)}", 409)
         checklist = self._recalculated_checklist(record, profile, effective_values)
@@ -110,6 +155,31 @@ class ReviewService:
     def _recalculated_checklist(
         self, record: dict[str, Any], profile: ProfileDefinition, effective_values: dict[str, Any]
     ) -> list[dict[str, Any]]:
+        mode = record["mode"]
+        if mode == "IMAGE_VS_IMAGE":
+            checklist = self.image_vs_image_service.evaluate_extracted(effective_values)
+            failed_documents = [
+                name
+                for name, document in effective_values.items()
+                if isinstance(document, dict) and document.get("_provider_error")
+            ]
+            if failed_documents:
+                reason = "; ".join(
+                    f"{name}: {effective_values[name].get('_provider_error')}" for name in failed_documents
+                )
+                checklist.insert(
+                    0,
+                    ChecklistItem(
+                        rule_name="ocr_provider_status",
+                        doc_1_value=failed_documents,
+                        reference_value=None,
+                        status=CheckStatus.WARNING,
+                        reason=f"Live OCR is unavailable for {', '.join(failed_documents)}; human review is required: {reason}",
+                    ),
+                )
+            return [item.model_dump(mode="json") for item in checklist]
+        if mode == "IMAGE_VS_API":
+            return [item.model_dump(mode="json") for item in self._image_vs_api_checklist(effective_values)]
         stored_result = record["result"]
         ocr_result = OCRResult(
             profile_id=record["profile_id"],
@@ -121,6 +191,32 @@ class ReviewService:
         evaluated = self.reasoning_provider.evaluate(profile, ocr_result)
         return [item.model_dump(mode="json") for item in evaluated.checklist]
 
+    def _image_vs_api_checklist(self, effective_values: dict[str, Any]) -> list[ChecklistItem]:
+        service = self.image_vs_api_service
+        raw_contract = effective_values.get("contract_no")
+        contract_no = raw_contract.strip() if isinstance(raw_contract, str) and raw_contract.strip() else None
+        reference = None
+        reference_error = None
+        if contract_no is not None:
+            try:
+                reference = service.reference_provider.lookup(contract_no)
+            except Exception:
+                reference_error = "mock reference provider is unavailable"
+        checklist = service._checklist(effective_values, reference, contract_no, reference_error)
+        provider_error = effective_values.get("_provider_error")
+        if provider_error:
+            checklist.insert(
+                0,
+                ChecklistItem(
+                    rule_name="ocr_provider_status",
+                    doc_1_value=None,
+                    reference_value=None,
+                    status=CheckStatus.WARNING,
+                    reason=f"Live OCR is unavailable; human review is required: {provider_error}",
+                ),
+            )
+        return checklist
+
     def _append_event(self, inspection_id: str, event_type: str, actor: str, details: dict[str, Any]) -> None:
         self.repository.append_audit_event(
             inspection_id,
@@ -128,14 +224,13 @@ class ReviewService:
         )
 
     def _human_values(self, original_values: dict[str, Any], events: list[dict[str, Any]]) -> dict[str, Any]:
-        human_values = dict(original_values)
-        for event in events:
-            if event["event_type"] == "field_edited":
-                details = event["details"]
-                human_values[details["field"]] = details["edited_value"]
-        return human_values
+        return apply_field_edits(original_values, events)
 
-    def _required_fields(self, profile) -> list[str]:
+    def _required_fields(self, profile, mode: str | None = None) -> list[str]:
+        if mode == "IMAGE_VS_IMAGE":
+            return []
+        if mode == "IMAGE_VS_API":
+            return ["contract_no", "asset_id", "returned_quantity"]
         for rule in profile.rules:
             required_fields = rule.model_dump().get("required_fields")
             if required_fields:

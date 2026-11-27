@@ -1,3 +1,8 @@
+import base64
+import csv
+import io
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -7,6 +12,9 @@ from backend.app.main import create_app
 from backend.app.profiles.registry import ProfileRegistry
 from backend.app.repositories import SQLiteRepository
 from backend.app.services.review import ReviewError, ReviewService
+
+
+PNG_BYTES = b"\x89PNG\r\n\x1a\nsynthetic-image"
 
 
 class UnresolvedCheckReasoningProvider:
@@ -234,4 +242,120 @@ def test_http_confirmation_with_unresolved_check_returns_conflict_and_changes_no
     fetched = client.get("/api/inspections/sample-inspection-001")
     assert fetched.status_code == 200
     assert fetched.json()["status"] == "READY_TO_APPROVE"
+    assert repository.list_audit_events("sample-inspection-001") == []
+
+
+def test_three_document_image_vs_image_review_round_trip_and_export(tmp_path):
+    database_path = str(tmp_path / "inspection.sqlite3")
+    client = TestClient(create_app(settings=Settings(database_path=database_path)))
+    encoded = base64.b64encode(PNG_BYTES).decode("ascii")
+
+    staged = client.post(
+        "/api/inspections/image-vs-image",
+        json={
+            "fixture_id": "synthetic_set_3",
+            "billing_note_image_base64": encoded,
+            "invoice_image_base64": encoded,
+            "purchase_order_image_base64": encoded,
+        },
+    )
+    assert staged.status_code == 200
+    inspection_id = staged.json()["inspection_id"]
+    assert staged.json()["overall_status"] == "NEEDS_REVIEW"
+    assert len(staged.json()["checklist"]) == 8
+
+    refused = client.post(
+        f"/api/inspections/{inspection_id}/confirm",
+        json={"action": "confirm", "actor": "sample-reviewer", "reason": "Premature confirmation"},
+    )
+    assert refused.status_code == 409
+    assert "tax_invoice_header_check" in refused.json()["detail"]
+    assert "po_approver_signature_check" in refused.json()["detail"]
+    assert client.get(f"/api/inspections/{inspection_id}").json()["audit_events"] == []
+
+    for field, value in (("invoice.is_tax_invoice", True), ("purchase_order.approver_signed", True)):
+        edited = client.patch(
+            f"/api/inspections/{inspection_id}/fields",
+            json={"field": field, "value": value, "actor": "sample-reviewer", "reason": "Verified on source document"},
+        )
+        assert edited.status_code == 200
+
+    rechecked = client.post(f"/api/inspections/{inspection_id}/recheck", json={"actor": "sample-reviewer"})
+    assert rechecked.status_code == 200
+    assert rechecked.json()["status"] == "READY_TO_APPROVE"
+    assert len(rechecked.json()["checklist"]) == 8
+    assert all(item["status"] == "PASS" for item in rechecked.json()["checklist"])
+
+    confirmed = client.post(
+        f"/api/inspections/{inspection_id}/confirm",
+        json={"action": "confirm", "actor": "sample-reviewer", "reason": "All eight checks verified"},
+    )
+    assert confirmed.status_code == 200
+    assert confirmed.json()["status"] == "CONFIRMED"
+    original_values = confirmed.json()["original_result"]["extracted_data"]
+    assert original_values["invoice"]["is_tax_invoice"] is False
+    assert original_values["purchase_order"]["approver_signed"] is False
+
+    exported = client.get("/api/exports/confirmed.csv")
+    assert exported.status_code == 200
+    rows = list(csv.DictReader(io.StringIO(exported.text, newline="")))
+    assert len(rows) == 1
+    confirmed_values = json.loads(rows[0]["confirmed_values"])
+    assert confirmed_values["invoice"]["is_tax_invoice"] is True
+    assert confirmed_values["purchase_order"]["approver_signed"] is True
+
+
+def test_image_vs_api_review_round_trip_and_unknown_dot_path(tmp_path):
+    database_path = str(tmp_path / "inspection.sqlite3")
+    client = TestClient(create_app(settings=Settings(database_path=database_path)))
+
+    staged = client.post(
+        "/api/inspections/image-vs-api",
+        json={
+            "fixture_id": "quantity_mismatch",
+            "contract_no": "DEMO-CONTRACT-001",
+            "image_base64": base64.b64encode(PNG_BYTES).decode("ascii"),
+        },
+    )
+    assert staged.status_code == 200
+    inspection_id = staged.json()["inspection_id"]
+    assert staged.json()["overall_status"] == "NEEDS_REVIEW"
+
+    unknown = client.patch(
+        f"/api/inspections/{inspection_id}/fields",
+        json={"field": "unknown_doc.total", "value": 1, "actor": "sample-reviewer", "reason": "Probe"},
+    )
+    assert unknown.status_code == 422
+
+    before = client.post(f"/api/inspections/{inspection_id}/recheck", json={"actor": "sample-reviewer"})
+    assert before.status_code == 200
+    assert before.json()["status"] == "NEEDS_REVIEW"
+
+    edited = client.patch(
+        f"/api/inspections/{inspection_id}/fields",
+        json={"field": "returned_quantity", "value": 1, "actor": "sample-reviewer", "reason": "Counted returned units"},
+    )
+    assert edited.status_code == 200
+
+    rechecked = client.post(f"/api/inspections/{inspection_id}/recheck", json={"actor": "sample-reviewer"})
+    assert rechecked.status_code == 200
+    assert rechecked.json()["status"] == "READY_TO_APPROVE"
+
+    confirmed = client.post(
+        f"/api/inspections/{inspection_id}/confirm",
+        json={"action": "confirm", "actor": "sample-reviewer", "reason": "Quantity verified"},
+    )
+    assert confirmed.status_code == 200
+    assert confirmed.json()["status"] == "CONFIRMED"
+
+
+def test_dot_path_edits_reject_empty_segments_unknown_documents_and_scalars(tmp_path):
+    repository, service = setup_review(tmp_path)
+
+    for field in ("invoice.", ".total", "a.b.c", "requester.name", "unknown_doc.total"):
+        with pytest.raises(ReviewError) as error:
+            service.edit("sample-inspection-001", field, True, "sample-reviewer", "Probe")
+
+        assert error.value.status_code == 422
+
     assert repository.list_audit_events("sample-inspection-001") == []

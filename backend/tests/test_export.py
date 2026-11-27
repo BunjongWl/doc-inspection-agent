@@ -100,3 +100,53 @@ def test_export_route_includes_only_confirmed_rows(tmp_path):
     assert json.loads(rows[0]["confirmed_values"])["requester"] == "Sample Confirmed Requester"
     assert rows[0]["decision_time"] == "2026-11-26T01:02:03Z"
     assert rows[0]["confirmation_actor"] == "sample-reviewer"
+
+
+def test_export_applies_nested_dot_path_edits_without_mutating_original(tmp_path):
+    repository = SQLiteRepository(str(tmp_path / "inspection.sqlite3"))
+    repository.initialize()
+    repository.create_inspection(
+        {
+            "inspection_id": "nested-record",
+            "profile_id": "IMAGE_VS_IMAGE",
+            "mode": "IMAGE_VS_IMAGE",
+            "status": "CONFIRMED",
+            "result": {
+                "extracted_data": {
+                    "invoice": {"invoice_number": "SYN-INV-303", "is_tax_invoice": False},
+                    "purchase_order": {"purchase_order_number": "SYN-PO-4500303", "approver_signed": False},
+                }
+            },
+            "created_at": "2026-11-27T00:00:00Z",
+            "updated_at": "2026-11-27T00:00:00Z",
+        }
+    )
+    for field in ("invoice.is_tax_invoice", "purchase_order.approver_signed"):
+        repository.append_audit_event(
+            "nested-record",
+            {
+                "event_type": "field_edited",
+                "actor": "sample-reviewer",
+                "occurred_at": "2026-11-27T01:02:03Z",
+                "details": {"field": field, "original_value": False, "edited_value": True, "reason": "Verified"},
+            },
+        )
+    repository.append_audit_event(
+        "nested-record",
+        {
+            "event_type": "decision",
+            "actor": "sample-reviewer",
+            "occurred_at": "2026-11-27T01:03:04Z",
+            "details": {"decision": "confirmed", "reason": "Checked"},
+        },
+    )
+
+    rows = list(csv.DictReader(io.StringIO(ExportService(repository).confirmed_csv(), newline="")))
+
+    assert len(rows) == 1
+    confirmed_values = json.loads(rows[0]["confirmed_values"])
+    assert confirmed_values["invoice"]["is_tax_invoice"] is True
+    assert confirmed_values["purchase_order"]["approver_signed"] is True
+    stored = repository.get_inspection("nested-record")
+    assert stored["result"]["extracted_data"]["invoice"]["is_tax_invoice"] is False
+    assert stored["result"]["extracted_data"]["purchase_order"]["approver_signed"] is False
