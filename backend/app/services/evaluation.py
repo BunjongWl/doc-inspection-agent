@@ -1,0 +1,291 @@
+import base64
+import csv
+import gc
+import io
+import json
+import struct
+import time
+import zlib
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
+
+from fastapi.testclient import TestClient
+
+from backend.app.config import Settings
+from backend.app.main import create_app
+from backend.app.profiles.registry import ProfileRegistry
+from backend.app.providers.interfaces import OCRResult
+from backend.app.providers.mock import MockReasoningProvider
+from backend.app.repositories import SQLiteRepository
+from backend.app.services.document_media import PNG_SIGNATURE, create_blank_pdf_bytes
+from backend.app.services.image_to_record import ImageToRecordService
+from backend.app.services.synthetic_samples import generate_synthetic_billing_set
+
+DEFAULT_CASES_PATH = Path(__file__).resolve().parents[2] / "data" / "fixtures" / "phase3_eval_cases.json"
+PNG_BYTES = b"\x89PNG\r\n\x1a\nsynthetic-evaluation-image"
+CORRUPT_PDF_BYTES = b"%PDF-1.7\nbroken"
+
+
+class MissingRequesterOCRProvider:
+    def extract(self, image_bytes: bytes, profile, fixture_id: str | None = None) -> OCRResult:
+        if not image_bytes:
+            raise ValueError("image input is empty")
+        return OCRResult(
+            profile_id=profile.profile_id,
+            raw_text="Synthetic material request with one unreadable field",
+            extracted_data={
+                "date": "2026-11-26",
+                "requester": None,
+                "items": ["Sample Cable"],
+                "quantity": [2],
+                "unit": ["pieces"],
+                "signature_present": True,
+            },
+            provider="mock-ocr-missing-field",
+        )
+
+
+def _png_chunk(chunk_type: bytes, data: bytes) -> bytes:
+    payload = chunk_type + data
+    return struct.pack(">I", len(data)) + payload + struct.pack(">I", zlib.crc32(payload) & 0xFFFFFFFF)
+
+
+def _valid_png() -> bytes:
+    header = _png_chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+    scanline = b"\x00\x00\x00\x00"
+    return PNG_SIGNATURE + header + _png_chunk(b"IDAT", zlib.compress(scanline)) + _png_chunk(b"IEND", b"")
+
+
+def _encode_payload(value: bytes) -> str:
+    return base64.b64encode(value).decode("ascii")
+
+
+def _build_app(settings: Settings, case: dict[str, Any]):
+    if case.get("scenario") == "missing_field":
+        image_to_record_service = ImageToRecordService(
+            repository=SQLiteRepository(settings.database_path),
+            profile_registry=ProfileRegistry(settings.profile_directory),
+            ocr_provider=MissingRequesterOCRProvider(),
+            reasoning_provider=MockReasoningProvider(),
+            provider_mode=settings.provider_mode,
+        )
+        return create_app(settings=settings, image_to_record_service=image_to_record_service)
+    return create_app(settings=settings)
+
+
+def _stage_image_vs_image(client: TestClient, case: dict[str, Any]):
+    scenario = case["scenario"]
+    if scenario.startswith("synthetic_set_"):
+        files = generate_synthetic_billing_set(scenario, case["media_format"])
+        response = client.post(
+            "/api/inspections/image-vs-image",
+            json={
+                "fixture_id": case["fixture_id"],
+                "billing_note_image_base64": _encode_payload(files["billing_note"]),
+                "invoice_image_base64": _encode_payload(files["invoice"]),
+                "purchase_order_image_base64": _encode_payload(files["purchase_order"]),
+            },
+        )
+        return response
+    media = create_blank_pdf_bytes() if case["media_format"] == "pdf" else PNG_BYTES
+    response = client.post(
+        "/api/inspections/image-vs-image",
+        json={
+            "fixture_id": case["fixture_id"],
+            "invoice_image_base64": _encode_payload(media),
+            "purchase_order_image_base64": _encode_payload(media),
+        },
+    )
+    return response
+
+
+def _stage_image_vs_api(client: TestClient, case: dict[str, Any]):
+    media = create_blank_pdf_bytes() if case["media_format"] == "pdf" else PNG_BYTES
+    payload: dict[str, Any] = {
+        "fixture_id": case["fixture_id"],
+        "image_base64": _encode_payload(media),
+    }
+    if case.get("contract_no"):
+        payload["contract_no"] = case["contract_no"]
+    return client.post("/api/inspections/image-vs-api", json=payload)
+
+
+def _stage_image_to_record(client: TestClient, case: dict[str, Any]):
+    if case["scenario"] == "corrupt_pdf":
+        return client.post(
+            "/api/inspections/image-to-record",
+            content=CORRUPT_PDF_BYTES,
+            headers={"content-type": "application/pdf"},
+        )
+    media = create_blank_pdf_bytes() if case["media_format"] == "pdf" else _valid_png()
+    content_type = "application/pdf" if case["media_format"] == "pdf" else "image/png"
+    return client.post(
+        "/api/inspections/image-to-record",
+        content=media,
+        headers={"content-type": content_type},
+    )
+
+
+def _stage_case(client: TestClient, case: dict[str, Any]):
+    mode = case["mode"]
+    if mode == "IMAGE_VS_IMAGE":
+        return _stage_image_vs_image(client, case)
+    if mode == "IMAGE_VS_API":
+        return _stage_image_vs_api(client, case)
+    if mode == "IMAGE_TO_RECORD":
+        return _stage_image_to_record(client, case)
+    raise ValueError(f"unknown evaluation mode: {mode}")
+
+
+def _run_follow_up(client: TestClient, case: dict[str, Any], inspection_id: str) -> tuple[bool, dict[str, Any]]:
+    follow_up = case["follow_up_review"]
+    actor = f"eval-{case['test_id']}"
+    detail: dict[str, Any] = {}
+    matched = True
+    if follow_up.get("premature_confirm"):
+        response = client.post(
+            f"/api/inspections/{inspection_id}/confirm",
+            json={"action": "confirm", "actor": actor, "reason": "Evaluation premature confirmation"},
+        )
+        detail["premature_confirm_status"] = response.status_code
+        matched = matched and response.status_code == 409
+    edit_statuses = []
+    for edit in follow_up.get("edits", []):
+        response = client.patch(
+            f"/api/inspections/{inspection_id}/fields",
+            json={
+                "field": edit["field"],
+                "value": edit["value"],
+                "actor": actor,
+                "reason": "Evaluation correction",
+            },
+        )
+        edit_statuses.append(response.status_code)
+        matched = matched and response.status_code == 200
+    if edit_statuses:
+        detail["edit_statuses"] = edit_statuses
+    if follow_up.get("recheck"):
+        response = client.post(f"/api/inspections/{inspection_id}/recheck", json={"actor": actor})
+        detail["recheck_status"] = response.status_code
+        recheck_body = response.json() if response.status_code == 200 else {}
+        detail["recheck_overall_status"] = recheck_body.get("status")
+        matched = matched and response.status_code == 200 and recheck_body.get("status") == "READY_TO_APPROVE"
+    if follow_up.get("confirm"):
+        response = client.post(
+            f"/api/inspections/{inspection_id}/confirm",
+            json={"action": "confirm", "actor": actor, "reason": "Evaluation human confirmation"},
+        )
+        detail["confirm_status"] = response.status_code
+        confirm_body = response.json() if response.status_code == 200 else {}
+        detail["confirm_overall_status"] = confirm_body.get("status")
+        matched = matched and response.status_code == 200 and confirm_body.get("status") == "CONFIRMED"
+    return matched, detail
+
+
+def _run_case(case: dict[str, Any], settings: Settings) -> dict[str, Any]:
+    started = time.perf_counter()
+    with TestClient(_build_app(settings, case)) as client:
+        response = _stage_case(client, case)
+        inspection_id = response.json().get("inspection_id") if response.status_code == 200 else None
+        row: dict[str, Any] = {
+            "test_id": case["test_id"],
+            "mode": case["mode"],
+            "media_format": case["media_format"],
+            "scenario": case["scenario"],
+            "expected_http_status": case["expected_http_status"],
+            "actual_http_status": response.status_code,
+            "expected_overall_status": case.get("expected_overall_status"),
+            "actual_overall_status": None,
+            "check_matches": "0/0",
+            "checks": {},
+            "follow_up": {},
+            "inspection_id": inspection_id,
+            "expect_in_csv": case["expect_in_csv"],
+            "in_csv": False,
+        }
+        matched = response.status_code == case["expected_http_status"]
+        if response.status_code == 200:
+            body = response.json()
+            row["actual_overall_status"] = body.get("overall_status")
+            matched = matched and body.get("overall_status") == case.get("expected_overall_status")
+            expected_checks = case.get("expected_check_statuses", {})
+            actual_checks = {item["rule_name"]: item["status"] for item in body.get("checklist", [])}
+            row["checks"] = actual_checks
+            matched_checks = sum(1 for name, status in expected_checks.items() if actual_checks.get(name) == status)
+            row["check_matches"] = f"{matched_checks}/{len(expected_checks)}"
+            matched = matched and matched_checks == len(expected_checks)
+            follow_up = case.get("follow_up_review")
+            if follow_up:
+                follow_up_matched, follow_up_detail = _run_follow_up(client, case, inspection_id)
+                row["follow_up"] = follow_up_detail
+                matched = matched and follow_up_matched
+        row["matched"] = matched
+        row["latency_sec"] = round(time.perf_counter() - started, 4)
+        return row
+
+
+def _read_confirmed_csv(settings: Settings) -> list[dict[str, str]]:
+    with TestClient(create_app(settings=settings)) as client:
+        response = client.get("/api/exports/confirmed.csv")
+        if response.status_code != 200:
+            raise ValueError(f"confirmed.csv returned HTTP {response.status_code}")
+        return list(csv.DictReader(io.StringIO(response.text, newline="")))
+
+
+def run_phase3_evaluation(cases_path: str | Path | None = None) -> dict[str, Any]:
+    cases_file = Path(cases_path) if cases_path is not None else DEFAULT_CASES_PATH
+    cases = json.loads(cases_file.read_text(encoding="utf-8"))["cases"]
+    started = time.perf_counter()
+    with TemporaryDirectory(prefix="phase3-eval-") as workspace:
+        settings = Settings(database_path=str(Path(workspace) / "inspection.sqlite3"), provider_mode="mock")
+        rows = [_run_case(case, settings) for case in cases]
+        csv_rows = _read_confirmed_csv(settings)
+        csv_actors = {row["confirmation_actor"] for row in csv_rows}
+        expected_actors = {f"eval-{case['test_id']}" for case in cases if case["expect_in_csv"]}
+        for row in rows:
+            row["in_csv"] = f"eval-{row['test_id']}" in csv_actors
+            if row["in_csv"] != row["expect_in_csv"]:
+                row["matched"] = False
+        summary = {
+            "matched_count": sum(1 for row in rows if row["matched"]),
+            "total_cases": len(rows),
+            "confirmed_csv_rows": len(csv_rows),
+            "unconfirmed_csv_rows": sum(1 for row in csv_rows if row["confirmation_actor"] not in expected_actors),
+            "total_latency_sec": round(time.perf_counter() - started, 4),
+            "database_path": settings.database_path,
+            "cases_path": str(cases_file),
+            "cases": rows,
+        }
+        gc.collect()
+    return summary
+
+
+def format_evaluation_markdown(summary: dict[str, Any]) -> str:
+    lines = [
+        "| Test ID | Mode | Scenario | Expected HTTP | Actual HTTP | Expected status | Actual status | Checks matched | Latency (s) | In CSV |",
+        "|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for row in summary["cases"]:
+        lines.append(
+            "| {test_id} | {mode} | {scenario} | {expected_http_status} | {actual_http_status} | "
+            "{expected_status} | {actual_status} | {check_matches} | {latency_sec} | {in_csv} |".format(
+                test_id=row["test_id"],
+                mode=row["mode"],
+                scenario=row["scenario"],
+                expected_http_status=row["expected_http_status"],
+                actual_http_status=row["actual_http_status"],
+                expected_status=row["expected_overall_status"] or "n/a",
+                actual_status=row["actual_overall_status"] or "n/a",
+                check_matches=row["check_matches"],
+                latency_sec=row["latency_sec"],
+                in_csv="yes" if row["in_csv"] else "no",
+            )
+        )
+    lines.append("")
+    lines.append(
+        f"matched {summary['matched_count']}/{summary['total_cases']}; "
+        f"confirmed CSV rows {summary['confirmed_csv_rows']}; "
+        f"unconfirmed CSV rows {summary['unconfirmed_csv_rows']}."
+    )
+    return "\n".join(lines) + "\n"

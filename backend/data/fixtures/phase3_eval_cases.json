@@ -1,0 +1,211 @@
+{
+  "version": "synthetic-phase3-eval-v1",
+  "cases": [
+    {
+      "test_id": "EVAL-BILL-01",
+      "mode": "IMAGE_VS_IMAGE",
+      "media_format": "pdf",
+      "scenario": "synthetic_set_1",
+      "fixture_id": "synthetic_set_1",
+      "expected_http_status": 200,
+      "expected_overall_status": "READY_TO_APPROVE",
+      "expected_check_statuses": {
+        "billing_invoice_number_match": "PASS",
+        "billing_total_match": "PASS",
+        "purchase_order_number_match": "PASS",
+        "item_identity_match": "PASS",
+        "quantity_match": "PASS",
+        "total_match": "PASS",
+        "tax_invoice_header_check": "PASS",
+        "po_approver_signature_check": "PASS"
+      },
+      "follow_up_review": {
+        "confirm": true
+      },
+      "expect_in_csv": true
+    },
+    {
+      "test_id": "EVAL-BILL-02",
+      "mode": "IMAGE_VS_IMAGE",
+      "media_format": "pdf",
+      "scenario": "synthetic_set_2",
+      "fixture_id": "synthetic_set_2",
+      "expected_http_status": 200,
+      "expected_overall_status": "NEEDS_REVIEW",
+      "expected_check_statuses": {
+        "billing_invoice_number_match": "PASS",
+        "billing_total_match": "PASS",
+        "purchase_order_number_match": "PASS",
+        "item_identity_match": "PASS",
+        "quantity_match": "PASS",
+        "total_match": "PASS",
+        "tax_invoice_header_check": "WARNING",
+        "po_approver_signature_check": "PASS"
+      },
+      "follow_up_review": null,
+      "expect_in_csv": false
+    },
+    {
+      "test_id": "EVAL-BILL-03",
+      "mode": "IMAGE_VS_IMAGE",
+      "media_format": "pdf",
+      "scenario": "synthetic_set_3",
+      "fixture_id": "synthetic_set_3",
+      "expected_http_status": 200,
+      "expected_overall_status": "NEEDS_REVIEW",
+      "expected_check_statuses": {
+        "billing_invoice_number_match": "PASS",
+        "billing_total_match": "PASS",
+        "purchase_order_number_match": "PASS",
+        "item_identity_match": "PASS",
+        "quantity_match": "PASS",
+        "total_match": "PASS",
+        "tax_invoice_header_check": "WARNING",
+        "po_approver_signature_check": "WARNING"
+      },
+      "follow_up_review": {
+        "premature_confirm": true,
+        "edits": [
+          {
+            "field": "invoice.is_tax_invoice",
+            "value": true
+          },
+          {
+            "field": "purchase_order.approver_signed",
+            "value": true
+          }
+        ],
+        "recheck": true,
+        "confirm": true
+      },
+      "expect_in_csv": true
+    },
+    {
+      "test_id": "EVAL-BILL-04",
+      "mode": "IMAGE_VS_IMAGE",
+      "media_format": "png",
+      "scenario": "mismatch",
+      "fixture_id": "mismatch",
+      "expected_http_status": 200,
+      "expected_overall_status": "NEEDS_REVIEW",
+      "expected_check_statuses": {
+        "purchase_order_number_match": "PASS",
+        "item_identity_match": "PASS",
+        "quantity_match": "FAIL",
+        "total_match": "FAIL"
+      },
+      "follow_up_review": null,
+      "expect_in_csv": false
+    },
+    {
+      "test_id": "EVAL-API-01",
+      "mode": "IMAGE_VS_API",
+      "media_format": "pdf",
+      "scenario": "matching",
+      "fixture_id": "matching",
+      "contract_no": "DEMO-CONTRACT-001",
+      "expected_http_status": 200,
+      "expected_overall_status": "READY_TO_APPROVE",
+      "expected_check_statuses": {
+        "asset_id_match": "PASS",
+        "returned_quantity_match": "PASS"
+      },
+      "follow_up_review": {
+        "confirm": true
+      },
+      "expect_in_csv": true
+    },
+    {
+      "test_id": "EVAL-API-02",
+      "mode": "IMAGE_VS_API",
+      "media_format": "png",
+      "scenario": "quantity_mismatch",
+      "fixture_id": "quantity_mismatch",
+      "contract_no": "DEMO-CONTRACT-001",
+      "expected_http_status": 200,
+      "expected_overall_status": "NEEDS_REVIEW",
+      "expected_check_statuses": {
+        "asset_id_match": "PASS",
+        "returned_quantity_match": "FAIL"
+      },
+      "follow_up_review": null,
+      "expect_in_csv": false
+    },
+    {
+      "test_id": "EVAL-API-03",
+      "mode": "IMAGE_VS_API",
+      "media_format": "png",
+      "scenario": "unavailable_reference",
+      "fixture_id": "matching",
+      "contract_no": "DEMO-API-UNAVAILABLE",
+      "expected_http_status": 200,
+      "expected_overall_status": "NEEDS_REVIEW",
+      "expected_check_statuses": {
+        "asset_id_match": "WARNING",
+        "returned_quantity_match": "WARNING"
+      },
+      "follow_up_review": null,
+      "expect_in_csv": false
+    },
+    {
+      "test_id": "EVAL-REC-01",
+      "mode": "IMAGE_TO_RECORD",
+      "media_format": "pdf",
+      "scenario": "default_sample",
+      "fixture_id": "IMAGE_TO_RECORD",
+      "expected_http_status": 200,
+      "expected_overall_status": "READY_TO_APPROVE",
+      "expected_check_statuses": {
+        "date_required": "PASS",
+        "requester_required": "PASS",
+        "items_required": "PASS",
+        "quantity_required": "PASS",
+        "unit_required": "PASS"
+      },
+      "follow_up_review": {
+        "confirm": true
+      },
+      "expect_in_csv": true
+    },
+    {
+      "test_id": "EVAL-REC-02",
+      "mode": "IMAGE_TO_RECORD",
+      "media_format": "png",
+      "scenario": "missing_field",
+      "fixture_id": "missing_requester",
+      "expected_http_status": 200,
+      "expected_overall_status": "NEEDS_REVIEW",
+      "expected_check_statuses": {
+        "date_required": "PASS",
+        "requester_required": "WARNING",
+        "items_required": "PASS",
+        "quantity_required": "PASS",
+        "unit_required": "PASS"
+      },
+      "follow_up_review": {
+        "premature_confirm": true,
+        "edits": [
+          {
+            "field": "requester",
+            "value": "Sample Requester"
+          }
+        ],
+        "recheck": true,
+        "confirm": true
+      },
+      "expect_in_csv": true
+    },
+    {
+      "test_id": "EVAL-ERR-01",
+      "mode": "IMAGE_TO_RECORD",
+      "media_format": "pdf",
+      "scenario": "corrupt_pdf",
+      "fixture_id": "corrupt_pdf",
+      "expected_http_status": 400,
+      "expected_overall_status": null,
+      "expected_check_statuses": {},
+      "follow_up_review": null,
+      "expect_in_csv": false
+    }
+  ]
+}

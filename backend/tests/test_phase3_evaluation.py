@@ -1,0 +1,116 @@
+import json
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from backend.app.services.evaluation import DEFAULT_CASES_PATH, format_evaluation_markdown, run_phase3_evaluation
+
+EXPECTED_TEST_IDS = [
+    "EVAL-BILL-01",
+    "EVAL-BILL-02",
+    "EVAL-BILL-03",
+    "EVAL-BILL-04",
+    "EVAL-API-01",
+    "EVAL-API-02",
+    "EVAL-API-03",
+    "EVAL-REC-01",
+    "EVAL-REC-02",
+    "EVAL-ERR-01",
+]
+DEFAULT_DATABASE_PATH = Path(__file__).resolve().parents[1] / "data" / "inspection.sqlite3"
+
+
+def _database_state(path: Path) -> dict:
+    if not path.is_file():
+        return {"exists": False, "rows": 0}
+    connection = sqlite3.connect(path)
+    try:
+        rows = connection.execute("SELECT COUNT(*) FROM inspections").fetchone()[0]
+    finally:
+        connection.close()
+    return {"exists": True, "rows": rows}
+
+
+@pytest.fixture(scope="module")
+def default_database_state():
+    return _database_state(DEFAULT_DATABASE_PATH)
+
+
+@pytest.fixture(scope="module")
+def summary(default_database_state):
+    return run_phase3_evaluation()
+
+
+def test_dataset_defines_ten_unique_synthetic_cases():
+    payload = json.loads(DEFAULT_CASES_PATH.read_text(encoding="utf-8"))
+    cases = payload["cases"]
+
+    assert len(cases) == 10
+    assert [case["test_id"] for case in cases] == EXPECTED_TEST_IDS
+    assert len({case["test_id"] for case in cases}) == 10
+    assert sum(1 for case in cases if case["expect_in_csv"]) == 5
+    assert all(case["mode"] in {"IMAGE_VS_IMAGE", "IMAGE_VS_API", "IMAGE_TO_RECORD"} for case in cases)
+    serialized = json.dumps(payload)
+    for forbidden in ("http://", "https://", "password", "secret", "api_key"):
+        assert forbidden not in serialized.lower()
+
+
+def test_evaluation_matches_all_ten_cases(summary):
+    assert summary["matched_count"] == 10
+    assert summary["total_cases"] == 10
+    assert summary["confirmed_csv_rows"] == 5
+    assert summary["unconfirmed_csv_rows"] == 0
+    assert summary["cases_path"] == str(DEFAULT_CASES_PATH)
+    assert all(row["matched"] for row in summary["cases"])
+    assert all(row["latency_sec"] >= 0 for row in summary["cases"])
+    assert all(row["check_matches"] != "0/0" for row in summary["cases"] if row["actual_http_status"] == 200)
+
+
+def test_evaluation_records_expected_csv_membership_per_case(summary):
+    by_id = {row["test_id"]: row for row in summary["cases"]}
+
+    assert by_id["EVAL-BILL-01"]["in_csv"] is True
+    assert by_id["EVAL-BILL-03"]["in_csv"] is True
+    assert by_id["EVAL-API-01"]["in_csv"] is True
+    assert by_id["EVAL-REC-01"]["in_csv"] is True
+    assert by_id["EVAL-REC-02"]["in_csv"] is True
+    for test_id in ("EVAL-BILL-02", "EVAL-BILL-04", "EVAL-API-02", "EVAL-API-03", "EVAL-ERR-01"):
+        assert by_id[test_id]["in_csv"] is False
+
+
+def test_evaluation_proves_premature_confirmation_is_refused(summary):
+    by_id = {row["test_id"]: row for row in summary["cases"]}
+
+    assert by_id["EVAL-BILL-03"]["follow_up"]["premature_confirm_status"] == 409
+    assert by_id["EVAL-BILL-03"]["follow_up"]["recheck_overall_status"] == "READY_TO_APPROVE"
+    assert by_id["EVAL-BILL-03"]["follow_up"]["confirm_overall_status"] == "CONFIRMED"
+    assert by_id["EVAL-REC-02"]["follow_up"]["premature_confirm_status"] == 409
+    assert by_id["EVAL-REC-02"]["follow_up"]["recheck_overall_status"] == "READY_TO_APPROVE"
+    assert by_id["EVAL-REC-02"]["follow_up"]["confirm_overall_status"] == "CONFIRMED"
+
+
+def test_evaluation_rejects_corrupt_pdf_without_staging_a_record(summary):
+    error_row = next(row for row in summary["cases"] if row["test_id"] == "EVAL-ERR-01")
+
+    assert error_row["actual_http_status"] == 400
+    assert error_row["inspection_id"] is None
+
+
+def test_markdown_report_lists_every_case_and_the_match_summary(summary):
+    markdown = format_evaluation_markdown(summary)
+    table_rows = [line for line in markdown.splitlines() if line.startswith("| EVAL-")]
+
+    assert len(table_rows) == 10
+    for test_id in EXPECTED_TEST_IDS:
+        assert test_id in markdown
+    assert "matched 10/10" in markdown
+
+
+def test_evaluation_uses_an_isolated_temporary_database(summary, default_database_state):
+    temporary_database = Path(summary["database_path"])
+
+    assert temporary_database.name == "inspection.sqlite3"
+    assert temporary_database != DEFAULT_DATABASE_PATH
+    assert not temporary_database.exists()
+    assert _database_state(DEFAULT_DATABASE_PATH) == default_database_state
