@@ -6,6 +6,7 @@ from backend.app.routes.export import create_export_router
 from backend.app.routes.inspections import create_image_vs_api_router, create_inspection_router
 from backend.app.routes.profile_routes import create_profile_router
 from backend.app.profiles.registry import ProfileRegistry
+from backend.app.providers.live_openai import LiveOpenAIOCRProvider, LiveOpenAIReasoningProvider
 from backend.app.providers.mock import MockOCRProvider, MockReasoningProvider
 from backend.app.repositories import SQLiteRepository
 from backend.app.routes.review import create_review_router
@@ -31,11 +32,29 @@ def create_app(
     )
     profile_registry = ProfileRegistry(app.state.settings.profile_directory)
     app.state.profile_registry = profile_registry
+    live = app.state.settings.provider_mode == "live"
+    if live:
+        shared_ocr_provider = LiveOpenAIOCRProvider(
+            app.state.settings.ocr_api_base,
+            app.state.settings.ocr_api_key,
+            app.state.settings.ocr_model,
+            app.state.settings.provider_timeout_sec,
+        )
+        reasoning_provider = LiveOpenAIReasoningProvider(
+            app.state.settings.llm_api_base,
+            app.state.settings.llm_api_key,
+            app.state.settings.llm_model,
+            app.state.settings.provider_timeout_sec,
+        )
+    else:
+        shared_ocr_provider = MockOCRProvider()
+        reasoning_provider = MockReasoningProvider()
     app.state.image_to_record_service = image_to_record_service or ImageToRecordService(
         repository=SQLiteRepository(app.state.settings.database_path),
         profile_registry=profile_registry,
-        ocr_provider=MockOCRProvider(),
-        reasoning_provider=MockReasoningProvider(),
+        ocr_provider=shared_ocr_provider,
+        reasoning_provider=reasoning_provider,
+        provider_mode=app.state.settings.provider_mode,
     )
     app.state.review_service = review_service or ReviewService(
         repository=SQLiteRepository(app.state.settings.database_path),
@@ -47,11 +66,15 @@ def create_app(
     app.state.image_vs_image_service = ImageVsImageService(
         repository=SQLiteRepository(app.state.settings.database_path),
         profile_registry=profile_registry,
+        ocr_provider=shared_ocr_provider if live else None,
+        provider_mode=app.state.settings.provider_mode,
     )
     app.include_router(create_inspection_router(app.state.image_vs_image_service))
     app.state.image_vs_api_service = ImageVsAPIService(
         repository=SQLiteRepository(app.state.settings.database_path),
         profile_registry=profile_registry,
+        ocr_provider=shared_ocr_provider if live else None,
+        provider_mode=app.state.settings.provider_mode,
     )
     app.include_router(create_image_vs_api_router(app.state.image_vs_api_service))
     app.include_router(create_profile_router(profile_registry))
@@ -59,6 +82,15 @@ def create_app(
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get("/api/runtime")
+    def runtime() -> dict[str, object]:
+        runtime_settings = app.state.settings
+        return {
+            "provider_mode": runtime_settings.provider_mode,
+            "ocr_configured": bool(runtime_settings.ocr_api_base and runtime_settings.ocr_model),
+            "llm_configured": bool(runtime_settings.llm_api_base and runtime_settings.llm_model),
+        }
 
     @app.post("/api/inspections/image-to-record")
     async def image_to_record(request: Request) -> dict[str, object]:

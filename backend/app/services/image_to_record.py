@@ -1,8 +1,10 @@
 import struct
+import time
 import zlib
 from datetime import datetime, timezone
 from uuid import uuid4
 
+from backend.app.contracts import CheckStatus, ChecklistItem, InspectionResult, OverallStatus
 from backend.app.profiles.registry import ProfileRegistry
 from backend.app.providers.interfaces import OCRProvider, ReasoningProvider
 from backend.app.repositories import SQLiteRepository
@@ -135,17 +137,54 @@ class ImageToRecordService:
         profile_registry: ProfileRegistry,
         ocr_provider: OCRProvider,
         reasoning_provider: ReasoningProvider,
+        provider_mode: str = "mock",
     ):
         self.repository = repository
         self.profile_registry = profile_registry
         self.ocr_provider = ocr_provider
         self.reasoning_provider = reasoning_provider
+        self.provider_mode = provider_mode
 
     def inspect(self, image_bytes: bytes) -> dict[str, object]:
+        started = time.perf_counter()
         image_bytes = normalize_document_bytes(image_bytes, "document image", strict_png_chunks=True)
         profile = self.profile_registry.load("IMAGE_TO_RECORD")
         ocr_result = self.ocr_provider.extract(image_bytes, profile)
         result = self.reasoning_provider.evaluate(profile, ocr_result)
+        elapsed = round(time.perf_counter() - started, 4)
+        provider_error = ocr_result.extracted_data.get("_provider_error")
+        checklist = list(result.checklist)
+        if provider_error:
+            checklist.insert(
+                0,
+                ChecklistItem(
+                    rule_name="ocr_provider_status",
+                    doc_1_value=None,
+                    reference_value=None,
+                    status=CheckStatus.WARNING,
+                    reason=f"Live OCR is unavailable; human review is required: {provider_error}",
+                ),
+            )
+        processing_node = result.processing_node
+        if self.provider_mode == "live":
+            processing_node = (
+                "live-ocr+live-reasoning"
+                if result.processing_node.startswith("live-ocr")
+                else "live-ocr+deterministic-checks"
+            )
+        result = InspectionResult(
+            profile_id=result.profile_id,
+            mode=result.mode,
+            overall_status=OverallStatus.NEEDS_REVIEW if provider_error else result.overall_status,
+            extracted_data=result.extracted_data,
+            checklist=checklist,
+            processing_node=processing_node,
+            latency_sec=elapsed,
+            field_evidence=result.field_evidence,
+        )
+        processing_source = ocr_result.provider
+        if processing_source.startswith("live-ocr"):
+            processing_source = "live-ocr"
         now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         inspection_id = str(uuid4())
         serialized_result = result.model_dump(mode="json")
@@ -163,5 +202,5 @@ class ImageToRecordService:
         return {
             **serialized_result,
             "inspection_id": inspection_id,
-            "processing_source": ocr_result.provider,
+            "processing_source": processing_source,
         }

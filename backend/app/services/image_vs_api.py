@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 from pathlib import Path
+import time
 from uuid import uuid4
 
 from backend.app.contracts import CheckStatus, ChecklistItem, InspectionMode, InspectionResult, OverallStatus
@@ -19,35 +20,56 @@ class ImageVsAPIService:
         ocr_provider: OCRProvider | None = None,
         reference_provider: MockReferenceProvider | None = None,
         fixture_path: str | Path | None = None,
+        provider_mode: str = "mock",
     ):
         self.repository = repository
         self.profile_registry = profile_registry
         self.fixture_path = Path(fixture_path) if fixture_path is not None else Path(__file__).resolve().parents[2] / "data" / "fixtures" / "image_vs_api.json"
         self.ocr_provider = ocr_provider or MockOCRProvider(self.fixture_path)
         self.reference_provider = reference_provider or MockReferenceProvider(self.fixture_path)
+        self.provider_mode = provider_mode
 
     def inspect(self, image_bytes: bytes, contract_no: str | None, fixture_id: str = "matching") -> dict[str, object]:
+        started = time.perf_counter()
         image_bytes = normalize_document_bytes(image_bytes, "return form image")
         profile = self.profile_registry.load("IMAGE_VS_API")
         ocr_result = self.ocr_provider.extract(image_bytes, profile, fixture_id)
         extracted = ocr_result.extracted_data
+        contract_number = contract_no.strip() if contract_no and contract_no.strip() else None
+        if contract_number is None and self.provider_mode == "live":
+            extracted_contract = extracted.get("contract_no")
+            if isinstance(extracted_contract, str) and extracted_contract.strip():
+                contract_number = extracted_contract.strip()
         reference = None
         reference_error = None
-        if contract_no and contract_no.strip():
+        if contract_number is not None:
             try:
-                reference = self.reference_provider.lookup(contract_no.strip())
+                reference = self.reference_provider.lookup(contract_number)
             except Exception:
                 reference_error = "mock reference provider is unavailable"
-        checklist = self._checklist(extracted, reference, contract_no, reference_error)
+        checklist = self._checklist(extracted, reference, contract_number, reference_error)
+        provider_error = extracted.get("_provider_error")
+        if provider_error:
+            checklist.insert(
+                0,
+                ChecklistItem(
+                    rule_name="ocr_provider_status",
+                    doc_1_value=None,
+                    reference_value=None,
+                    status=CheckStatus.WARNING,
+                    reason=f"Live OCR is unavailable; human review is required: {provider_error}",
+                ),
+            )
         overall_status = OverallStatus.READY_TO_APPROVE if all(item.status == CheckStatus.PASS for item in checklist) else OverallStatus.NEEDS_REVIEW
+        live = self.provider_mode == "live"
         result = InspectionResult(
             profile_id=profile.profile_id,
             mode=InspectionMode.IMAGE_VS_API,
             overall_status=overall_status,
             extracted_data=extracted,
             checklist=checklist,
-            processing_node="mock-ocr+mock-reference+deterministic-checks",
-            latency_sec=0,
+            processing_node="live-ocr+mock-reference+deterministic-checks" if live else "mock-ocr+mock-reference+deterministic-checks",
+            latency_sec=round(time.perf_counter() - started, 4),
             field_evidence=ocr_result.field_evidence,
         )
         now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -67,9 +89,9 @@ class ImageVsAPIService:
         return {
             **result.model_dump(mode="json"),
             "inspection_id": inspection_id,
-            "processing_source": ocr_result.provider,
+            "processing_source": "live-ocr" if live else ocr_result.provider,
             "reference_source": "mock_reference",
-            "reference_status": "available" if reference is not None else "unavailable" if reference_error else "not_found" if contract_no else "missing_contract_reference",
+            "reference_status": "available" if reference is not None else "unavailable" if reference_error else "not_found" if contract_number else "missing_contract_reference",
         }
 
     def _checklist(self, extracted, reference, contract_no, reference_error):

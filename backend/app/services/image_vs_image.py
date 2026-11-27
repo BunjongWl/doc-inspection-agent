@@ -2,10 +2,12 @@ from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 import re
+import time
 from uuid import uuid4
 
 from backend.app.contracts import CheckStatus, ChecklistItem, InspectionMode, InspectionResult, OverallStatus
 from backend.app.profiles.registry import ProfileRegistry
+from backend.app.providers.interfaces import OCRProvider
 from backend.app.providers.mock import MockOCRProvider
 from backend.app.repositories import SQLiteRepository
 from backend.app.services.document_media import normalize_document_bytes
@@ -17,11 +19,14 @@ class ImageVsImageService:
         repository: SQLiteRepository,
         profile_registry: ProfileRegistry,
         fixture_path: str | Path | None = None,
+        ocr_provider: OCRProvider | None = None,
+        provider_mode: str = "mock",
     ):
         self.repository = repository
         self.profile_registry = profile_registry
         self.fixture_path = Path(fixture_path) if fixture_path is not None else Path(__file__).resolve().parents[2] / "data" / "fixtures" / "image_vs_image.json"
-        self.ocr_provider = MockOCRProvider(self.fixture_path)
+        self.ocr_provider = ocr_provider or MockOCRProvider(self.fixture_path)
+        self.provider_mode = provider_mode
 
     def inspect(
         self,
@@ -30,6 +35,7 @@ class ImageVsImageService:
         fixture_id: str = "matching",
         billing_note_image: bytes | None = None,
     ) -> dict[str, object]:
+        started = time.perf_counter()
         invoice_image = normalize_document_bytes(invoice_image, "invoice image")
         purchase_order_image = normalize_document_bytes(purchase_order_image, "purchase order image")
         if billing_note_image is not None:
@@ -47,15 +53,36 @@ class ImageVsImageService:
             extracted_data = {"billing_note": billing_note_result.extracted_data, **extracted_data}
             field_evidence = {**billing_note_result.field_evidence, **field_evidence}
         checklist = self.evaluate_extracted(extracted_data)
+        failed_documents = [
+            name
+            for name, document in extracted_data.items()
+            if isinstance(document, dict) and document.get("_provider_error")
+        ]
+        if failed_documents:
+            reason = "; ".join(
+                f"{name}: {extracted_data[name].get('_provider_error')}" for name in failed_documents
+            )
+            checklist.insert(
+                0,
+                ChecklistItem(
+                    rule_name="ocr_provider_status",
+                    doc_1_value=failed_documents,
+                    reference_value=None,
+                    status=CheckStatus.WARNING,
+                    reason=f"Live OCR is unavailable for {', '.join(failed_documents)}; human review is required: {reason}",
+                ),
+            )
         overall_status = OverallStatus.READY_TO_APPROVE if checklist and all(item.status == CheckStatus.PASS for item in checklist) else OverallStatus.NEEDS_REVIEW
+        elapsed = round(time.perf_counter() - started, 4)
+        live = self.provider_mode == "live"
         result = InspectionResult(
             profile_id=profile.profile_id,
             mode=InspectionMode.IMAGE_VS_IMAGE,
             overall_status=overall_status,
             extracted_data=extracted_data,
             checklist=checklist,
-            processing_node="mock-ocr+deterministic-checks",
-            latency_sec=0,
+            processing_node="live-ocr+deterministic-checks" if live else "mock-ocr+deterministic-checks",
+            latency_sec=elapsed,
             field_evidence=field_evidence,
         )
         now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -72,7 +99,7 @@ class ImageVsImageService:
                 "updated_at": now,
             }
         )
-        return {**result.model_dump(mode="json"), "inspection_id": inspection_id, "processing_source": "mock-ocr"}
+        return {**result.model_dump(mode="json"), "inspection_id": inspection_id, "processing_source": "live-ocr" if live else "mock-ocr"}
 
     def evaluate_extracted(self, extracted_data: dict[str, object]) -> list[ChecklistItem]:
         invoice = self._document(extracted_data.get("invoice")) or {}

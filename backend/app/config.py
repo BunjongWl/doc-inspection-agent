@@ -1,6 +1,12 @@
 import os
 from dataclasses import dataclass, field
 
+from dotenv import load_dotenv
+
+load_dotenv()
+
+PROVIDER_MODES = ("mock", "live")
+
 
 def _env_int(name: str, fallback: int) -> int:
     raw = os.getenv(name)
@@ -10,6 +16,33 @@ def _env_int(name: str, fallback: int) -> int:
         return int(raw)
     except ValueError as error:
         raise ValueError(f"{name} must be a whole number, got {raw!r}") from error
+
+
+def _env_text(name: str, fallback: str = "") -> str:
+    raw = os.getenv(name)
+    if raw is None:
+        return fallback
+    return raw.strip()
+
+
+def _env_provider_mode() -> str:
+    mode = _env_text("INSPECTION_PROVIDER_MODE", "mock").lower() or "mock"
+    if mode not in PROVIDER_MODES:
+        raise ValueError(f"INSPECTION_PROVIDER_MODE must be one of {PROVIDER_MODES}, got {mode!r}")
+    return mode
+
+
+def _env_positive_float(name: str, fallback: float) -> float:
+    raw = os.getenv(name)
+    if raw is None or raw.strip() == "":
+        return fallback
+    try:
+        value = float(raw)
+    except ValueError as error:
+        raise ValueError(f"{name} must be a positive number, got {raw!r}") from error
+    if value <= 0:
+        raise ValueError(f"{name} must be a positive number, got {raw!r}")
+    return value
 
 
 def _env_origins(frontend_port: int) -> tuple[str, ...]:
@@ -34,4 +67,14 @@ class Settings:
     frontend_port: int = field(default_factory=lambda: _env_int("FRONTEND_PORT", 3098))
     allowed_origins: tuple[str, ...] = field(
         default_factory=lambda: _env_origins(_env_int("FRONTEND_PORT", 3098))
+    )
+    provider_mode: str = field(default_factory=_env_provider_mode)
+    ocr_api_base: str = field(default_factory=lambda: _env_text("OCR_API_BASE"))
+    ocr_api_key: str = field(default_factory=lambda: _env_text("OCR_API_KEY"))
+    ocr_model: str = field(default_factory=lambda: _env_text("OCR_MODEL"))
+    llm_api_base: str = field(default_factory=lambda: _env_text("LLM_API_BASE"))
+    llm_api_key: str = field(default_factory=lambda: _env_text("LLM_API_KEY"))
+    llm_model: str = field(default_factory=lambda: _env_text("LLM_MODEL"))
+    provider_timeout_sec: float = field(
+        default_factory=lambda: _env_positive_float("PROVIDER_TIMEOUT_SEC", 30.0)
     )

@@ -199,3 +199,58 @@ def test_settings_reject_a_port_override_that_is_not_a_whole_number(monkeypatch)
 
     with pytest.raises(ValueError, match="BACKEND_PORT must be a whole number"):
         Settings()
+
+
+def test_settings_default_to_mock_providers_without_endpoints(monkeypatch):
+    for name in (
+        "INSPECTION_PROVIDER_MODE",
+        "OCR_API_BASE",
+        "OCR_API_KEY",
+        "OCR_MODEL",
+        "LLM_API_BASE",
+        "LLM_API_KEY",
+        "LLM_MODEL",
+        "PROVIDER_TIMEOUT_SEC",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+    settings = Settings()
+
+    assert settings.provider_mode == "mock"
+    assert settings.ocr_api_base == ""
+    assert settings.ocr_api_key == ""
+    assert settings.ocr_model == ""
+    assert settings.llm_api_base == ""
+    assert settings.llm_api_key == ""
+    assert settings.llm_model == ""
+    assert settings.provider_timeout_sec == 30.0
+
+
+def test_settings_read_provider_overrides_and_reject_bad_values(monkeypatch):
+    monkeypatch.setenv("INSPECTION_PROVIDER_MODE", "live")
+    monkeypatch.setenv("OCR_API_BASE", "https://vision.example/v1")
+    monkeypatch.setenv("OCR_API_KEY", "sample-key")
+    monkeypatch.setenv("OCR_MODEL", "sample-vision-model")
+    monkeypatch.setenv("LLM_API_BASE", "https://reasoning.example/v1")
+    monkeypatch.setenv("LLM_API_KEY", "sample-key")
+    monkeypatch.setenv("LLM_MODEL", "sample-reasoning-model")
+    monkeypatch.setenv("PROVIDER_TIMEOUT_SEC", "12.5")
+
+    settings = Settings()
+
+    assert settings.provider_mode == "live"
+    assert settings.ocr_api_base == "https://vision.example/v1"
+    assert settings.ocr_model == "sample-vision-model"
+    assert settings.llm_api_base == "https://reasoning.example/v1"
+    assert settings.llm_model == "sample-reasoning-model"
+    assert settings.provider_timeout_sec == 12.5
+
+    monkeypatch.setenv("INSPECTION_PROVIDER_MODE", "invalid")
+    with pytest.raises(ValueError, match="INSPECTION_PROVIDER_MODE must be one of"):
+        Settings()
+
+    monkeypatch.setenv("INSPECTION_PROVIDER_MODE", "live")
+    for invalid_timeout in ("0", "-5"):
+        monkeypatch.setenv("PROVIDER_TIMEOUT_SEC", invalid_timeout)
+        with pytest.raises(ValueError, match="PROVIDER_TIMEOUT_SEC must be a positive number"):
+            Settings()
