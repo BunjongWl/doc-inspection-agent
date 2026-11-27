@@ -1,0 +1,1143 @@
+"use client";
+
+import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
+
+import {
+  ApiError,
+  describeValue,
+  formatRuleName,
+  getProfile,
+  updateProfile,
+  type ProfileDefinition,
+  type ProfileRule,
+} from "@/lib/api";
+import { tokens } from "@/styles/tokens";
+
+type ProfileEditorFormProps = {
+  profiles: ProfileDefinition[];
+  initialProfileId?: string;
+};
+
+type LoadState = "loading" | "ready" | "error";
+type SaveState = "idle" | "saving" | "saved";
+type ListKey = "input_types" | "fields" | "warning_conditions";
+type PendingSwitch = { id: string; name: string };
+
+const stackStyle: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: tokens.space.x6,
+  minWidth: 0,
+};
+
+const formStackStyle: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: tokens.space.x6,
+  minWidth: 0,
+};
+
+const groupStackStyle: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: tokens.space.x3,
+  minWidth: 0,
+};
+
+const metadataGridStyle: CSSProperties = {
+  display: "grid",
+  gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+  gap: tokens.space.x4,
+};
+
+const fieldStackStyle: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: tokens.space.x1,
+  minWidth: 0,
+};
+
+const labelStyle: CSSProperties = {
+  display: "block",
+  margin: 0,
+  fontSize: tokens.type.caption.size,
+  fontWeight: 600,
+  lineHeight: tokens.type.caption.lineHeight,
+  color: tokens.color.ink,
+};
+
+const groupTitleStyle: CSSProperties = {
+  margin: 0,
+  fontSize: tokens.type.body.size,
+  fontWeight: 600,
+  lineHeight: tokens.type.sectionTitle.lineHeight,
+  color: tokens.color.ink,
+};
+
+const helpStyle: CSSProperties = {
+  margin: 0,
+  fontSize: tokens.type.caption.size,
+  fontWeight: tokens.type.caption.weight,
+  lineHeight: tokens.type.caption.lineHeight,
+  color: tokens.color.inkSecondary,
+};
+
+const rowStyle: CSSProperties = {
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "flex-end",
+  gap: tokens.space.x2,
+  minWidth: 0,
+};
+
+const growStyle: CSSProperties = {
+  flex: "1 1 220px",
+  minWidth: 0,
+};
+
+const inputBaseStyle: CSSProperties = {
+  width: "100%",
+  minHeight: tokens.control.height,
+  padding: `${tokens.space.x2} ${tokens.space.x3}`,
+  border: `1px solid ${tokens.color.border}`,
+  borderRadius: tokens.radius.control,
+  background: tokens.color.surface,
+  color: tokens.color.ink,
+  fontFamily: "inherit",
+  fontSize: tokens.type.body.size,
+  fontWeight: tokens.type.body.weight,
+  lineHeight: tokens.type.body.lineHeight,
+};
+
+const errorTextStyle: CSSProperties = {
+  display: "flex",
+  alignItems: "flex-start",
+  gap: tokens.space.x1,
+  margin: 0,
+  fontSize: tokens.type.caption.size,
+  fontWeight: tokens.type.caption.weight,
+  lineHeight: tokens.type.caption.lineHeight,
+  color: tokens.color.status.danger.foreground,
+};
+
+const errorIconStyle: CSSProperties = {
+  width: tokens.size.iconSmall,
+  height: tokens.size.iconSmall,
+  flex: "none",
+  marginTop: "2px",
+};
+
+const bannerStyle: CSSProperties = {
+  display: "flex",
+  alignItems: "flex-start",
+  gap: tokens.space.x2,
+  padding: tokens.space.x3,
+  borderRadius: tokens.radius.control,
+  background: tokens.color.status.danger.background,
+  color: tokens.color.status.danger.foreground,
+};
+
+const bannerTextStyle: CSSProperties = {
+  margin: 0,
+  fontSize: tokens.type.body.size,
+  fontWeight: tokens.type.body.weight,
+  lineHeight: tokens.type.body.lineHeight,
+};
+
+const bannerIconStyle: CSSProperties = {
+  width: tokens.size.iconMedium,
+  height: tokens.size.iconMedium,
+  flex: "none",
+  marginTop: "2px",
+};
+
+const selectorGridStyle: CSSProperties = {
+  display: "grid",
+  gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
+  gap: tokens.space.x3,
+  marginTop: tokens.space.x3,
+};
+
+const radioStyle: CSSProperties = {
+  flex: "none",
+  width: tokens.size.iconMedium,
+  height: tokens.size.iconMedium,
+  margin: "2px 0 0",
+  accentColor: tokens.color.ink,
+};
+
+const confirmStyle: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: tokens.space.x3,
+  marginTop: tokens.space.x4,
+  padding: tokens.space.x3,
+  border: `1px solid ${tokens.color.border}`,
+  borderRadius: tokens.radius.control,
+  background: tokens.color.surface,
+};
+
+const ruleStyle: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: tokens.space.x3,
+  paddingTop: tokens.space.x3,
+  borderTop: `1px solid ${tokens.color.border}`,
+};
+
+const identityStyle: CSSProperties = {
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  gap: tokens.space.x2,
+  marginTop: tokens.space.x2,
+};
+
+const detailsStyle: CSSProperties = {
+  marginTop: tokens.space.x3,
+  paddingTop: tokens.space.x3,
+  borderTop: `1px solid ${tokens.color.border}`,
+};
+
+const summaryStyle: CSSProperties = {
+  cursor: "pointer",
+  fontSize: tokens.type.body.size,
+  fontWeight: 600,
+  lineHeight: tokens.type.sectionTitle.lineHeight,
+  color: tokens.color.ink,
+};
+
+const preStyle: CSSProperties = {
+  maxHeight: "420px",
+  margin: `${tokens.space.x2} 0 0`,
+  padding: tokens.space.x3,
+  overflow: "auto",
+  border: `1px solid ${tokens.color.border}`,
+  borderRadius: tokens.radius.control,
+  background: tokens.color.surface,
+  color: tokens.color.ink,
+  fontFamily: "ui-monospace, \"Cascadia Mono\", \"Segoe UI Mono\", monospace",
+  fontSize: tokens.type.caption.size,
+  lineHeight: tokens.type.caption.lineHeight,
+};
+
+function inputStyle(invalid: boolean): CSSProperties {
+  return {
+    ...inputBaseStyle,
+    borderColor: invalid ? tokens.color.status.danger.foreground : tokens.color.border,
+  };
+}
+
+function selectionCardStyle(selected: boolean): CSSProperties {
+  return {
+    display: "flex",
+    alignItems: "flex-start",
+    gap: tokens.space.x2,
+    padding: tokens.space.x3,
+    border: `1px solid ${selected ? tokens.color.ink : tokens.color.border}`,
+    boxShadow: selected ? `inset 0 0 0 1px ${tokens.color.ink}` : "none",
+    borderRadius: tokens.radius.control,
+    background: tokens.color.surface,
+    cursor: "pointer",
+    minWidth: 0,
+  };
+}
+
+function CheckIcon() {
+  return (
+    <svg
+      className="badge-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 12.5 9 17.5 20 6.5" />
+    </svg>
+  );
+}
+
+function AlertIcon({ style }: { style: CSSProperties }) {
+  return (
+    <svg
+      style={style}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 3 2.5 20h19L12 3Z" />
+      <path d="M12 9v5" />
+      <path d="M12 17h.01" />
+    </svg>
+  );
+}
+
+function requiredFieldsOf(rule: ProfileRule): string[] | null {
+  const value = rule.required_fields;
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  return value.map((item) => String(item));
+}
+
+function cloneProfile(profile: ProfileDefinition): ProfileDefinition {
+  return {
+    ...profile,
+    input_types: [...profile.input_types],
+    fields: [...profile.fields],
+    lookup_api: [...profile.lookup_api],
+    warning_conditions: [...profile.warning_conditions],
+    rules: profile.rules.map((rule) => {
+      const required = requiredFieldsOf(rule);
+      return required ? { ...rule, required_fields: [...required] } : { ...rule };
+    }),
+  };
+}
+
+function normalizeProfile(draft: ProfileDefinition): ProfileDefinition {
+  return {
+    ...draft,
+    name: draft.name.trim(),
+    department: draft.department.trim(),
+    action_label: draft.action_label.trim(),
+    input_types: draft.input_types.map((value) => value.trim()),
+    fields: draft.fields.map((value) => value.trim()),
+    warning_conditions: draft.warning_conditions.map((value) => value.trim()),
+    rules: draft.rules.map((rule) => {
+      const required = requiredFieldsOf(rule);
+      const next = { ...rule, rule_name: rule.rule_name.trim() };
+      return required ? { ...next, required_fields: required.map((value) => value.trim()) } : next;
+    }),
+  };
+}
+
+function duplicateValue(values: string[]): string | null {
+  const seen = new Set<string>();
+  for (const value of values) {
+    if (seen.has(value)) {
+      return value;
+    }
+    seen.add(value);
+  }
+  return null;
+}
+
+function validateProfile(draft: ProfileDefinition): Record<string, string> {
+  const errors: Record<string, string> = {};
+
+  if (!draft.name) {
+    errors.name = "Enter a profile name. It is the title a reviewer sees.";
+  }
+  if (!draft.department) {
+    errors.department = "Enter the department this profile serves.";
+  }
+  if (!draft.action_label) {
+    errors.action_label = "Enter the action label a reviewer clicks, such as Review material request.";
+  }
+
+  if (draft.input_types.length === 0) {
+    errors.input_types = "Keep at least one input type. The intake page needs to know what a document provides.";
+  } else if (draft.input_types.some((value) => !value)) {
+    errors.input_types = "Every input type needs a name. Type a name or remove the blank row.";
+  } else {
+    const repeated = duplicateValue(draft.input_types);
+    if (repeated) {
+      errors.input_types = `Duplicate input type: ${repeated}. Each input type is listed once.`;
+    }
+  }
+
+  if (draft.fields.length === 0) {
+    errors.fields = "Keep at least one field. A profile with no fields cannot inspect a document.";
+  } else if (draft.fields.some((value) => !value)) {
+    errors.fields = "Every field needs a name. Type a name or remove the blank row.";
+  } else {
+    const repeated = duplicateValue(draft.fields);
+    if (repeated) {
+      errors.fields = `Duplicate field name: ${repeated}. Each field is checked once, so rename or remove the repeat.`;
+    }
+  }
+
+  if (draft.warning_conditions.some((value) => !value)) {
+    errors.warning_conditions = "Every warning condition needs a name. Type a name or remove the blank row.";
+  }
+
+  draft.rules.forEach((rule, index) => {
+    if (!rule.rule_name) {
+      errors[`rule.${index}.rule_name`] = "Enter a rule name. The checklist uses it as the label.";
+    }
+    const required = requiredFieldsOf(rule);
+    if (!required) {
+      return;
+    }
+    if (required.some((value) => !value)) {
+      errors[`rule.${index}.required_fields`] = "Every required field needs a name. Type a name or remove the blank row.";
+      return;
+    }
+    const repeated = duplicateValue(required);
+    if (repeated) {
+      errors[`rule.${index}.required_fields`] = `Duplicate required field: ${repeated}. Each field is required once.`;
+    }
+  });
+
+  return errors;
+}
+
+function ListEditor({
+  idPrefix,
+  addLabel,
+  label,
+  help,
+  values,
+  error,
+  disabled,
+  showLabel = true,
+  onChange,
+  onAdd,
+  onRemove,
+}: {
+  idPrefix: string;
+  addLabel: string;
+  label: string;
+  help: string;
+  values: string[];
+  error?: string;
+  disabled: boolean;
+  showLabel?: boolean;
+  onChange: (index: number, value: string) => void;
+  onAdd: () => void;
+  onRemove: (index: number) => void;
+}) {
+  return (
+    <div style={fieldStackStyle}>
+      {showLabel ? <p style={labelStyle}>{label}</p> : null}
+      {showLabel ? <p style={helpStyle}>{help}</p> : null}
+      <div style={groupStackStyle}>
+        {values.map((value, index) => (
+          <div key={index} style={rowStyle}>
+            <div style={growStyle}>
+              <input
+                id={`${idPrefix}-${index}`}
+                type="text"
+                value={value}
+                onChange={(event) => onChange(index, event.target.value)}
+                aria-label={`${label} ${index + 1}`}
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? `${idPrefix}-error` : undefined}
+                disabled={disabled}
+                style={inputStyle(Boolean(error))}
+              />
+            </div>
+            <button
+              type="button"
+              className="button-secondary button-small"
+              onClick={() => onRemove(index)}
+              aria-label={`Remove ${label.toLowerCase()} ${index + 1}`}
+              disabled={disabled}
+            >
+              Remove
+            </button>
+          </div>
+        ))}
+      </div>
+      <div className="action-row">
+        <button
+          type="button"
+          className="button-secondary button-small"
+          onClick={onAdd}
+          disabled={disabled}
+        >
+          {addLabel}
+        </button>
+      </div>
+      {error ? (
+        <p id={`${idPrefix}-error`} style={errorTextStyle} role="alert">
+          <AlertIcon style={errorIconStyle} />
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorFormProps) {
+  const [selectedId, setSelectedId] = useState(initialProfileId ?? profiles[0]?.profile_id ?? "");
+  const [draft, setDraft] = useState<ProfileDefinition | null>(null);
+  const [saved, setSaved] = useState<ProfileDefinition | null>(null);
+  const [loadState, setLoadState] = useState<LoadState>("loading");
+  const [saveState, setSaveState] = useState<SaveState>("idle");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [serverError, setServerError] = useState("");
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [pendingSwitch, setPendingSwitch] = useState<PendingSwitch | null>(null);
+
+  useEffect(() => {
+    if (!selectedId) {
+      return;
+    }
+    const controller = new AbortController();
+    let mounted = true;
+    setLoadState("loading");
+    setServerError("");
+    setFieldErrors({});
+    setSaveState("idle");
+    getProfile(selectedId, controller.signal)
+      .then((profile) => {
+        if (mounted) {
+          setDraft(cloneProfile(profile));
+          setSaved(cloneProfile(profile));
+          setLoadState("ready");
+        }
+      })
+      .catch((error) => {
+        if (mounted) {
+          setLoadState("error");
+          setServerError(
+            error instanceof ApiError
+              ? error.message
+              : "This profile could not be loaded. Check the mock backend and retry.",
+          );
+        }
+      });
+    return () => {
+      mounted = false;
+      controller.abort();
+    };
+  }, [selectedId, loadAttempt]);
+
+  const currentProfile = profiles.find((profile) => profile.profile_id === selectedId) ?? null;
+  const dirty = Boolean(draft && saved && JSON.stringify(draft) !== JSON.stringify(saved));
+  const busy = loadState !== "ready" || saveState === "saving";
+
+  const updateDraft = (patch: Partial<ProfileDefinition>) => {
+    setDraft((current) => (current ? { ...current, ...patch } : current));
+    setSaveState("idle");
+    setServerError("");
+    setFieldErrors({});
+  };
+
+  const updateList = (listKey: ListKey, index: number, value: string) => {
+    if (!draft) {
+      return;
+    }
+    const next = draft[listKey].map((item, itemIndex) => (itemIndex === index ? value : item));
+    updateDraft({ [listKey]: next } as Partial<ProfileDefinition>);
+  };
+
+  const addToList = (listKey: ListKey) => {
+    if (!draft) {
+      return;
+    }
+    updateDraft({ [listKey]: [...draft[listKey], ""] } as Partial<ProfileDefinition>);
+  };
+
+  const removeFromList = (listKey: ListKey, index: number) => {
+    if (!draft) {
+      return;
+    }
+    updateDraft({
+      [listKey]: draft[listKey].filter((_item, itemIndex) => itemIndex !== index),
+    } as Partial<ProfileDefinition>);
+  };
+
+  const updateRuleName = (ruleIndex: number, value: string) => {
+    if (!draft) {
+      return;
+    }
+    updateDraft({
+      rules: draft.rules.map((rule, index) =>
+        index === ruleIndex ? { ...rule, rule_name: value } : rule,
+      ),
+    });
+  };
+
+  const updateRequiredField = (ruleIndex: number, fieldIndex: number, value: string) => {
+    if (!draft) {
+      return;
+    }
+    updateDraft({
+      rules: draft.rules.map((rule, index) => {
+        if (index !== ruleIndex) {
+          return rule;
+        }
+        const required = requiredFieldsOf(rule) ?? [];
+        return {
+          ...rule,
+          required_fields: required.map((item, itemIndex) => (itemIndex === fieldIndex ? value : item)),
+        };
+      }),
+    });
+  };
+
+  const addRequiredField = (ruleIndex: number) => {
+    if (!draft) {
+      return;
+    }
+    updateDraft({
+      rules: draft.rules.map((rule, index) => {
+        if (index !== ruleIndex) {
+          return rule;
+        }
+        return { ...rule, required_fields: [...(requiredFieldsOf(rule) ?? []), ""] };
+      }),
+    });
+  };
+
+  const removeRequiredField = (ruleIndex: number, fieldIndex: number) => {
+    if (!draft) {
+      return;
+    }
+    updateDraft({
+      rules: draft.rules.map((rule, index) => {
+        if (index !== ruleIndex) {
+          return rule;
+        }
+        const required = requiredFieldsOf(rule) ?? [];
+        return {
+          ...rule,
+          required_fields: required.filter((_item, itemIndex) => itemIndex !== fieldIndex),
+        };
+      }),
+    });
+  };
+
+  const addRule = () => {
+    if (!draft) {
+      return;
+    }
+    updateDraft({ rules: [...draft.rules, { rule_name: "" }] });
+  };
+
+  const removeRule = (ruleIndex: number) => {
+    if (!draft) {
+      return;
+    }
+    updateDraft({ rules: draft.rules.filter((_rule, index) => index !== ruleIndex) });
+  };
+
+  const requestSwitch = (profileId: string) => {
+    if (profileId === selectedId) {
+      return;
+    }
+    if (dirty) {
+      const target = profiles.find((profile) => profile.profile_id === profileId);
+      setPendingSwitch({ id: profileId, name: target?.name ?? profileId });
+      return;
+    }
+    setPendingSwitch(null);
+    setSelectedId(profileId);
+  };
+
+  const confirmSwitch = () => {
+    if (!pendingSwitch) {
+      return;
+    }
+    setSelectedId(pendingSwitch.id);
+    setPendingSwitch(null);
+  };
+
+  const revert = () => {
+    if (!saved) {
+      return;
+    }
+    setDraft(cloneProfile(saved));
+    setFieldErrors({});
+    setServerError("");
+    setSaveState("idle");
+  };
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!draft) {
+      return;
+    }
+    const normalized = normalizeProfile(draft);
+    const errors = validateProfile(normalized);
+    setFieldErrors(errors);
+    setServerError("");
+    if (Object.keys(errors).length > 0) {
+      setSaveState("idle");
+      window.setTimeout(() => {
+        const firstInvalid = document.querySelector<HTMLElement>("[aria-invalid='true']");
+        firstInvalid?.focus();
+      }, 0);
+      return;
+    }
+    setSaveState("saving");
+    try {
+      const updated = await updateProfile(normalized.profile_id, normalized);
+      setDraft(cloneProfile(updated));
+      setSaved(cloneProfile(updated));
+      setSaveState("saved");
+    } catch (error) {
+      setSaveState("idle");
+      setServerError(
+        error instanceof ApiError
+          ? error.message
+          : "This profile could not be saved. Check the mock backend and try again.",
+      );
+    }
+  };
+
+  if (!currentProfile) {
+    return (
+      <section className="card" aria-labelledby="profile-editor-title">
+        <div className="card-body">
+          <h2 className="section-title" id="profile-editor-title">
+            Profile editor
+          </h2>
+          <p className="section-note">
+            No sample profiles were loaded, so there is nothing to edit yet.
+          </p>
+        </div>
+      </section>
+    );
+  }
+
+  const ruleSettings = (rule: ProfileRule) =>
+    Object.entries(rule)
+      .filter(([key]) => key !== "rule_name" && key !== "required_fields")
+      .map(([key, value]) => `${formatRuleName(key)}: ${describeValue(value)}`)
+      .join(" · ");
+
+  return (
+    <div style={stackStyle} data-profile-state={loadState} data-save-state={saveState}>
+      <section className="card" aria-labelledby="profile-select-title">
+        <div className="card-body">
+          <div className="section-heading">
+            <div>
+              <h2 className="section-title" id="profile-select-title">
+                Choose a profile
+              </h2>
+              <p className="section-note">
+                Pick one of the three sample profiles to edit. Its saved version loads before any
+                change is made.
+              </p>
+            </div>
+            <span className="meta-chip">{profiles.length} sample profiles</span>
+          </div>
+          <fieldset style={{ margin: 0, padding: 0, border: 0, minWidth: 0 }} disabled={saveState === "saving"}>
+            <legend className="sr-only">Inspection profile</legend>
+            <div style={selectorGridStyle}>
+              {profiles.map((profile) => {
+                const selected = profile.profile_id === selectedId;
+                return (
+                  <label key={profile.profile_id} style={selectionCardStyle(selected)}>
+                    <input
+                      type="radio"
+                      name="profile-editor-choice"
+                      value={profile.profile_id}
+                      checked={selected}
+                      onChange={() => requestSwitch(profile.profile_id)}
+                      style={radioStyle}
+                    />
+                    <span style={{ display: "flex", flexDirection: "column", gap: tokens.space.x1, minWidth: 0 }}>
+                      <span
+                        style={{
+                          fontSize: tokens.type.body.size,
+                          fontWeight: 600,
+                          lineHeight: tokens.type.sectionTitle.lineHeight,
+                          color: tokens.color.ink,
+                          overflowWrap: "anywhere",
+                        }}
+                      >
+                        {profile.name}
+                      </span>
+                      <span style={helpStyle}>{profile.department}</span>
+                      <span className="chip-row" style={{ marginTop: tokens.space.x1 }}>
+                        <span className="meta-chip">{profile.mode}</span>
+                        {selected ? (
+                          <span className="badge badge--neutral">
+                            <CheckIcon />
+                            Selected
+                          </span>
+                        ) : null}
+                      </span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+
+          {pendingSwitch ? (
+            <div style={confirmStyle} role="group" aria-labelledby="switch-confirm-title">
+              <div style={fieldStackStyle}>
+                <p id="switch-confirm-title" style={groupTitleStyle}>
+                  Discard unsaved changes?
+                </p>
+                <p style={helpStyle}>
+                  Your edits to {currentProfile.name} are not saved. Switching to{" "}
+                  {pendingSwitch.name} reloads its saved version and discards them.
+                </p>
+              </div>
+              <div className="action-row">
+                <button
+                  type="button"
+                  className="button-secondary button-small"
+                  onClick={() => setPendingSwitch(null)}
+                >
+                  Keep editing
+                </button>
+                <button type="button" className="button-primary button-small" onClick={confirmSwitch}>
+                  Discard and switch
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      </section>
+
+      <section className="card" aria-labelledby="profile-editor-title">
+        <div className="card-body">
+          <div className="section-heading">
+            <div>
+              <h2 className="section-title" id="profile-editor-title">
+                Edit profile
+              </h2>
+              <p className="section-note">
+                Saving checks the profile with the mock backend before it replaces the stored file.
+              </p>
+            </div>
+            {saveState === "saved" ? (
+              <span className="badge badge--success" role="status">
+                <CheckIcon />
+                Profile saved
+              </span>
+            ) : dirty ? (
+              <span className="meta-chip">Unsaved changes</span>
+            ) : (
+              <span className="meta-chip">No changes yet</span>
+            )}
+          </div>
+
+          {loadState === "loading" ? (
+            <div style={{ marginTop: tokens.space.x4 }}>
+              <span className="sr-only" role="status">
+                Loading the profile
+              </span>
+              <div className="skeleton-stack" aria-hidden="true">
+                <div className="skeleton skeleton-title" />
+                <div className="skeleton skeleton-line" />
+                <div className="skeleton skeleton-line skeleton-line--short" />
+                <div className="skeleton skeleton-line" />
+              </div>
+            </div>
+          ) : null}
+
+          {loadState === "error" ? (
+            <div className="state-panel" role="alert">
+              <span className="state-icon state-icon--danger" aria-hidden="true">
+                <AlertIcon style={{ width: tokens.size.iconMedium, height: tokens.size.iconMedium }} />
+              </span>
+              <h3 className="state-title">This profile could not be loaded</h3>
+              <p className="state-text">{serverError}</p>
+              <div className="state-actions">
+                <button
+                  type="button"
+                  className="button-secondary"
+                  onClick={() => setLoadAttempt((value) => value + 1)}
+                >
+                  Retry
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {loadState === "ready" && draft ? (
+            <form
+              onSubmit={handleSubmit}
+              style={{ ...formStackStyle, marginTop: tokens.space.x4 }}
+              noValidate
+              data-profile-id={draft.profile_id}
+              data-profile-state={loadState}
+              data-save-state={saveState}
+            >
+              <div style={identityStyle}>
+                <span className="meta-chip identifier">{draft.profile_id}</span>
+                <span className="meta-chip">{draft.mode}</span>
+                <span className="meta-chip">Mode and ID stay locked</span>
+              </div>
+
+              {Object.keys(fieldErrors).length > 0 ? (
+                <div style={bannerStyle} role="alert">
+                  <AlertIcon style={bannerIconStyle} />
+                  <p style={bannerTextStyle}>
+                    {Object.keys(fieldErrors).length === 1
+                      ? "One field needs attention before this profile can be saved. Fix the highlighted field below."
+                      : `${Object.keys(fieldErrors).length} fields need attention before this profile can be saved. Fix the highlighted fields below.`}
+                  </p>
+                </div>
+              ) : null}
+
+              {serverError && loadState === "ready" ? (
+                <div style={bannerStyle} role="alert">
+                  <AlertIcon style={bannerIconStyle} />
+                  <p style={bannerTextStyle}>{serverError}</p>
+                </div>
+              ) : null}
+
+              <div style={metadataGridStyle}>
+                <div style={fieldStackStyle}>
+                  <label style={labelStyle} htmlFor="profile-name">
+                    Profile name
+                  </label>
+                  <input
+                    id="profile-name"
+                    type="text"
+                    value={draft.name}
+                    onChange={(event) => updateDraft({ name: event.target.value })}
+                    aria-invalid={fieldErrors.name ? true : undefined}
+                    aria-describedby={fieldErrors.name ? "profile-name-error" : undefined}
+                    disabled={saveState === "saving"}
+                    style={inputStyle(Boolean(fieldErrors.name))}
+                  />
+                  {fieldErrors.name ? (
+                    <p id="profile-name-error" style={errorTextStyle} role="alert">
+                      <AlertIcon style={errorIconStyle} />
+                      {fieldErrors.name}
+                    </p>
+                  ) : null}
+                </div>
+
+                <div style={fieldStackStyle}>
+                  <label style={labelStyle} htmlFor="profile-department">
+                    Department
+                  </label>
+                  <input
+                    id="profile-department"
+                    type="text"
+                    value={draft.department}
+                    onChange={(event) => updateDraft({ department: event.target.value })}
+                    aria-invalid={fieldErrors.department ? true : undefined}
+                    aria-describedby={fieldErrors.department ? "profile-department-error" : undefined}
+                    disabled={saveState === "saving"}
+                    style={inputStyle(Boolean(fieldErrors.department))}
+                  />
+                  {fieldErrors.department ? (
+                    <p id="profile-department-error" style={errorTextStyle} role="alert">
+                      <AlertIcon style={errorIconStyle} />
+                      {fieldErrors.department}
+                    </p>
+                  ) : null}
+                </div>
+
+                <div style={fieldStackStyle}>
+                  <label style={labelStyle} htmlFor="profile-action-label">
+                    Action label
+                  </label>
+                  <input
+                    id="profile-action-label"
+                    type="text"
+                    value={draft.action_label}
+                    onChange={(event) => updateDraft({ action_label: event.target.value })}
+                    aria-invalid={fieldErrors.action_label ? true : undefined}
+                    aria-describedby={fieldErrors.action_label ? "profile-action-label-error" : undefined}
+                    disabled={saveState === "saving"}
+                    style={inputStyle(Boolean(fieldErrors.action_label))}
+                  />
+                  {fieldErrors.action_label ? (
+                    <p id="profile-action-label-error" style={errorTextStyle} role="alert">
+                      <AlertIcon style={errorIconStyle} />
+                      {fieldErrors.action_label}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="card-section" style={groupStackStyle}>
+                <div>
+                  <h3 style={groupTitleStyle}>Input types</h3>
+                  <p style={helpStyle}>
+                    What each document provides to this inspection, in the form name:type.
+                  </p>
+                </div>
+                <ListEditor
+                  idPrefix="profile-input-type"
+                  addLabel="Add input type"
+                  label="Input types"
+                  help="At least one input type is required."
+                  values={draft.input_types}
+                  error={fieldErrors.input_types}
+                  disabled={saveState === "saving"}
+                  showLabel={false}
+                  onChange={(index, value) => updateList("input_types", index, value)}
+                  onAdd={() => addToList("input_types")}
+                  onRemove={(index) => removeFromList("input_types", index)}
+                />
+              </div>
+
+              <div className="card-section" style={groupStackStyle}>
+                <div>
+                  <h3 style={groupTitleStyle}>Fields</h3>
+                  <p style={helpStyle}>
+                    The values this profile extracts or compares. Each name appears once.
+                  </p>
+                </div>
+                <ListEditor
+                  idPrefix="profile-field"
+                  addLabel="Add field"
+                  label="Fields"
+                  help="At least one field is required, and no two fields may share a name."
+                  values={draft.fields}
+                  error={fieldErrors.fields}
+                  disabled={saveState === "saving"}
+                  showLabel={false}
+                  onChange={(index, value) => updateList("fields", index, value)}
+                  onAdd={() => addToList("fields")}
+                  onRemove={(index) => removeFromList("fields", index)}
+                />
+              </div>
+
+              <div className="card-section" style={groupStackStyle}>
+                <div>
+                  <h3 style={groupTitleStyle}>Rules</h3>
+                  <p style={helpStyle}>
+                    Each rule is one check in the reviewer checklist. Required-field lists name the
+                    fields a document must contain.
+                  </p>
+                </div>
+                {draft.rules.length === 0 ? (
+                  <p className="caption">No rules yet. Add one if this profile needs a check.</p>
+                ) : null}
+                <div style={groupStackStyle}>
+                  {draft.rules.map((rule, ruleIndex) => {
+                    const required = requiredFieldsOf(rule);
+                    const settings = ruleSettings(rule);
+                    return (
+                      <div key={ruleIndex} style={ruleStyle}>
+                        <div style={rowStyle}>
+                          <div style={{ ...fieldStackStyle, ...growStyle }}>
+                            <label style={labelStyle} htmlFor={`profile-rule-${ruleIndex}-name`}>
+                              Rule {ruleIndex + 1} name
+                            </label>
+                            <input
+                              id={`profile-rule-${ruleIndex}-name`}
+                              type="text"
+                              value={rule.rule_name}
+                              onChange={(event) => updateRuleName(ruleIndex, event.target.value)}
+                              aria-invalid={fieldErrors[`rule.${ruleIndex}.rule_name`] ? true : undefined}
+                              aria-describedby={
+                                fieldErrors[`rule.${ruleIndex}.rule_name`]
+                                  ? `profile-rule-${ruleIndex}-name-error`
+                                  : undefined
+                              }
+                              disabled={saveState === "saving"}
+                              style={inputStyle(Boolean(fieldErrors[`rule.${ruleIndex}.rule_name`]))}
+                            />
+                            {fieldErrors[`rule.${ruleIndex}.rule_name`] ? (
+                              <p
+                                id={`profile-rule-${ruleIndex}-name-error`}
+                                style={errorTextStyle}
+                                role="alert"
+                              >
+                                <AlertIcon style={errorIconStyle} />
+                                {fieldErrors[`rule.${ruleIndex}.rule_name`]}
+                              </p>
+                            ) : null}
+                          </div>
+                          <button
+                            type="button"
+                            className="button-secondary button-small"
+                            onClick={() => removeRule(ruleIndex)}
+                            aria-label={`Remove rule ${ruleIndex + 1}`}
+                            disabled={saveState === "saving"}
+                          >
+                            Remove rule
+                          </button>
+                        </div>
+
+                        {required ? (
+                          <ListEditor
+                            idPrefix={`profile-rule-${ruleIndex}-required`}
+                            addLabel="Add required field"
+                            label="Required fields"
+                            help="A document missing any of these fields is checked as incomplete."
+                            values={required}
+                            error={fieldErrors[`rule.${ruleIndex}.required_fields`]}
+                            disabled={saveState === "saving"}
+                            onChange={(fieldIndex, value) =>
+                              updateRequiredField(ruleIndex, fieldIndex, value)
+                            }
+                            onAdd={() => addRequiredField(ruleIndex)}
+                            onRemove={(fieldIndex) => removeRequiredField(ruleIndex, fieldIndex)}
+                          />
+                        ) : null}
+
+                        {settings ? <p className="caption">Read-only rule settings: {settings}</p> : null}
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="action-row">
+                  <button
+                    type="button"
+                    className="button-secondary button-small"
+                    onClick={addRule}
+                    disabled={saveState === "saving"}
+                  >
+                    Add rule
+                  </button>
+                </div>
+              </div>
+
+              <div className="card-section" style={groupStackStyle}>
+                <div>
+                  <h3 style={groupTitleStyle}>Warning conditions</h3>
+                  <p style={helpStyle}>
+                    Situations the reviewer should see as a warning rather than a clean result.
+                  </p>
+                </div>
+                <ListEditor
+                  idPrefix="profile-warning"
+                  addLabel="Add warning condition"
+                  label="Warning conditions"
+                  help="Each condition is one warning name, such as signature_unclear."
+                  values={draft.warning_conditions}
+                  error={fieldErrors.warning_conditions}
+                  disabled={saveState === "saving"}
+                  showLabel={false}
+                  onChange={(index, value) => updateList("warning_conditions", index, value)}
+                  onAdd={() => addToList("warning_conditions")}
+                  onRemove={(index) => removeFromList("warning_conditions", index)}
+                />
+              </div>
+
+              <details style={detailsStyle}>
+                <summary style={summaryStyle}>Read-only schema preview</summary>
+                <pre style={preStyle}>{JSON.stringify(draft, null, 2)}</pre>
+              </details>
+
+              <div className="action-row">
+                <button type="submit" className="button-primary" disabled={saveState === "saving"}>
+                  {saveState === "saving" ? "Saving profile" : "Save profile"}
+                </button>
+                <button
+                  type="button"
+                  className="button-secondary"
+                  onClick={revert}
+                  disabled={saveState === "saving" || !dirty}
+                >
+                  Revert to saved
+                </button>
+                <p className="caption">
+                  {saveState === "saved"
+                    ? "The stored profile now matches this form."
+                    : dirty
+                      ? "Unsaved changes stay here until you save or revert."
+                      : "This form matches the stored profile."}
+                </p>
+              </div>
+            </form>
+          ) : null}
+        </div>
+      </section>
+    </div>
+  );
+}

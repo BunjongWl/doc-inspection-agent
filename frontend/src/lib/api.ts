@@ -99,6 +99,63 @@ export function fetchBackendHealth(signal?: AbortSignal) {
   return requestJson<BackendHealth>("/backend-health", signal);
 }
 
+async function requestProfile<T>(
+  path: string,
+  init: { method: string; body?: string },
+  signal?: AbortSignal,
+): Promise<T> {
+  const guard = guardRequest(signal);
+  try {
+    let response: Response;
+    try {
+      response = await fetch(path, {
+        method: init.method,
+        body: init.body,
+        signal: guard.signal,
+        cache: "no-store",
+        headers: {
+          Accept: "application/json",
+          ...(init.body ? { "Content-Type": "application/json" } : {}),
+        },
+      });
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") {
+        throw new ApiError("The profile request timed out. Check the mock backend and try again.", 0);
+      }
+      throw new ApiError(
+        "The mock backend could not be reached. Check that the FastAPI service runs on port 8000, then try again.",
+        0,
+      );
+    }
+    if (!response.ok) {
+      throw new ApiError(await describeFailure(response), response.status);
+    }
+    return (await response.json()) as T;
+  } finally {
+    guard.release();
+  }
+}
+
+export function getProfile(profileId: string, signal?: AbortSignal) {
+  return requestProfile<ProfileDefinition>(
+    `/api/profiles/${encodeURIComponent(profileId)}`,
+    { method: "GET" },
+    signal,
+  );
+}
+
+export function updateProfile(
+  profileId: string,
+  profile: ProfileDefinition,
+  signal?: AbortSignal,
+) {
+  return requestProfile<ProfileDefinition>(
+    `/api/profiles/${encodeURIComponent(profileId)}`,
+    { method: "PUT", body: JSON.stringify(profile) },
+    signal,
+  );
+}
+
 async function describeFailure(response: Response): Promise<string> {
   let body: { detail?: unknown } | null = null;
   try {

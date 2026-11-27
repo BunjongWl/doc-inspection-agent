@@ -3,12 +3,8 @@
 import { useEffect, useState } from "react";
 
 import { AppShell } from "@/components/AppShell";
-import {
-  describeValue,
-  fetchProfiles,
-  formatRuleName,
-  type ProfileDefinition,
-} from "@/lib/api";
+import { ProfileEditorForm } from "@/components/ProfileEditorForm";
+import { fetchProfiles, type ProfileDefinition } from "@/lib/api";
 
 type LoadState = "loading" | "ready" | "error";
 
@@ -70,102 +66,6 @@ function ProfileSkeletons() {
   );
 }
 
-function ProfileDetail({ profile }: { profile: ProfileDefinition }) {
-  return (
-    <article className="card">
-      <div className="card-body">
-        <div className="card-head">
-          <div className="min-w-0">
-            <h3 className="card-title">{profile.name}</h3>
-            <p className="card-subtitle">{profile.department}</p>
-          </div>
-          <span className="meta-chip">{profile.mode}</span>
-        </div>
-
-        <dl className="detail-grid">
-          <div>
-            <dt className="detail-label">Action</dt>
-            <dd className="detail-value">{profile.action_label}</dd>
-          </div>
-          <div>
-            <dt className="detail-label">Inputs</dt>
-            <dd className="chip-row">
-              {profile.input_types.map((inputType) => (
-                <span className="meta-chip meta-chip--plain identifier" key={inputType}>
-                  {inputType}
-                </span>
-              ))}
-            </dd>
-          </div>
-        </dl>
-
-        <div className="card-section">
-          <h4 className="detail-label">Fields</h4>
-          <div className="chip-row">
-            {profile.fields.map((field) => (
-              <span className="meta-chip meta-chip--plain" key={field}>
-                {field}
-              </span>
-            ))}
-          </div>
-        </div>
-
-        <div className="card-section">
-          <h4 className="detail-label">Rules</h4>
-          <ul className="list">
-            {profile.rules.map((rule) => {
-              const details = Object.entries(rule)
-                .filter(([key]) => key !== "rule_name")
-                .map(([key, value]) => `${formatRuleName(key)}: ${describeValue(value)}`)
-                .join(" · ");
-              return (
-                <li className="list-item" key={rule.rule_name}>
-                  <span className="list-marker" aria-hidden="true" />
-                  <div className="min-w-0">
-                    <p className="detail-value">{formatRuleName(rule.rule_name)}</p>
-                    {details ? <p className="caption">{details}</p> : null}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-
-        <div className="card-section">
-          <h4 className="detail-label">Reference lookup</h4>
-          {profile.lookup_api.length > 0 ? (
-            <ul className="list">
-              {profile.lookup_api.map((entry) => (
-                <li className="list-item" key={entry}>
-                  <span className="list-marker" aria-hidden="true" />
-                  <span className="identifier">{entry}</span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="detail-value">None — uses the uploaded document only.</p>
-          )}
-        </div>
-
-        <div className="card-section">
-          <h4 className="detail-label">Warnings watched</h4>
-          {profile.warning_conditions.length > 0 ? (
-            <div className="chip-row">
-              {profile.warning_conditions.map((condition) => (
-                <span className="meta-chip meta-chip--plain" key={condition}>
-                  {condition}
-                </span>
-              ))}
-            </div>
-          ) : (
-            <p className="detail-value">None.</p>
-          )}
-        </div>
-      </div>
-    </article>
-  );
-}
-
 export default function ProfilesPage() {
   const [profiles, setProfiles] = useState<ProfileDefinition[]>([]);
   const [state, setState] = useState<LoadState>("loading");
@@ -202,8 +102,9 @@ export default function ProfilesPage() {
           <p className="eyebrow">Profile Studio</p>
           <h1 className="page-title">Inspection profiles</h1>
           <p className="page-lead">
-            Each profile defines one inspection mode, the fields a document must fill, and the rules
-            a reviewer checks. Profiles are read-only in this build.
+            Edit the metadata, fields, rules, and warning conditions of the three sample profiles.
+            Every save is checked by the mock backend before it replaces the stored profile, and the
+            saved action label appears on the inspection page.
           </p>
         </header>
 
@@ -221,7 +122,9 @@ export default function ProfilesPage() {
                     : "Checking the mock backend"}
               </p>
             </div>
-            <span className="meta-chip">Read-only preview</span>
+            <span className="meta-chip">
+              {state === "ready" ? "Editable sample data" : "Read-only preview"}
+            </span>
           </div>
 
           {state === "loading" ? (
@@ -269,11 +172,7 @@ export default function ProfilesPage() {
           ) : null}
 
           {state === "ready" && profiles.length > 0 ? (
-            <div className="card-grid card-grid--detail">
-              {profiles.map((profile) => (
-                <ProfileDetail profile={profile} key={profile.profile_id} />
-              ))}
-            </div>
+            <ProfileEditorForm profiles={profiles} />
           ) : null}
         </section>
       </div>
