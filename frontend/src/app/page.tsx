@@ -4,9 +4,15 @@ import { useEffect, useState, type CSSProperties } from "react";
 
 import { AppShell } from "@/components/AppShell";
 import { DocumentIntake } from "@/components/DocumentIntake";
+import { InspectionReviewPanel } from "@/components/InspectionReviewPanel";
 import { ProfileSelector } from "@/components/ProfileSelector";
 import { StatusBadge, type StatusKind } from "@/components/StatusBadge";
-import { fetchProfiles, type InspectionResult, type ProfileDefinition } from "@/lib/api";
+import {
+  fetchProfiles,
+  type InspectionResult,
+  type ProfileDefinition,
+  type ReviewStatus,
+} from "@/lib/api";
 import { tokens } from "@/styles/tokens";
 
 type LoadState = "loading" | "ready" | "error";
@@ -120,7 +126,7 @@ function ProfileSummary({ profile }: { profile: ProfileDefinition }) {
   );
 }
 
-function ResultCard({ result }: { result: InspectionResult | null }) {
+function ResultCard({ result, reviewStatus }: { result: InspectionResult | null; reviewStatus: ReviewStatus | null }) {
   if (!result) {
     return (
       <section className="card" aria-labelledby="result-title">
@@ -141,7 +147,7 @@ function ResultCard({ result }: { result: InspectionResult | null }) {
             <h3 className="state-title">Nothing run yet</h3>
             <p className="state-text">
               Choose a profile above, add a PNG from a file or the camera, then run the inspection.
-              Every result stays staged until a person reviews it in task 015.
+              Every result stays staged until a person reviews it below.
             </p>
           </div>
         </div>
@@ -150,6 +156,8 @@ function ResultCard({ result }: { result: InspectionResult | null }) {
   }
 
   const passing = result.checklist.filter((item) => item.status === "PASS").length;
+  const shownStatus = reviewStatus ?? result.overall_status;
+  const confirmed = shownStatus === "CONFIRMED";
   return (
     <section className="card" aria-labelledby="result-title">
       <div className="card-body">
@@ -162,7 +170,7 @@ function ResultCard({ result }: { result: InspectionResult | null }) {
               {result.mode} · {result.checklist.length} checks from the mock services
             </p>
           </div>
-          <StatusBadge status={result.overall_status} />
+          <StatusBadge status={shownStatus} />
         </div>
         <dl style={resultGrid}>
           <div>
@@ -182,8 +190,8 @@ function ResultCard({ result }: { result: InspectionResult | null }) {
         </dl>
         <div className="card-section">
           <div className="chip-row">
-            <span className="meta-chip">Staged for review</span>
-            <span className="meta-chip">Not confirmed</span>
+            <span className="meta-chip">{confirmed ? "Confirmed by a person" : "Staged for review"}</span>
+            <span className="meta-chip">{confirmed ? "Confirmed" : "Not confirmed"}</span>
             <span className="meta-chip">Not exported</span>
           </div>
         </div>
@@ -198,6 +206,7 @@ export default function InspectionPage() {
   const [attempt, setAttempt] = useState(0);
   const [selectedProfileId, setSelectedProfileId] = useState("");
   const [result, setResult] = useState<InspectionResult | null>(null);
+  const [reviewStatus, setReviewStatus] = useState<ReviewStatus | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -227,6 +236,12 @@ export default function InspectionPage() {
   const selectProfile = (profileId: string) => {
     setSelectedProfileId(profileId);
     setResult(null);
+    setReviewStatus(null);
+  };
+
+  const handleInspection = (next: InspectionResult) => {
+    setResult(next);
+    setReviewStatus(null);
   };
 
   const selectedProfile = profiles.find((profile) => profile.profile_id === selectedProfileId) ?? null;
@@ -264,7 +279,7 @@ export default function InspectionPage() {
                   selectedId={selectedProfileId}
                   onChange={selectProfile}
                 />
-                <DocumentIntake profile={selectedProfile} onInspection={setResult} />
+                <DocumentIntake profile={selectedProfile} onInspection={handleInspection} />
               </>
             ) : null}
 
@@ -290,7 +305,15 @@ export default function InspectionPage() {
           </div>
         </section>
 
-        <ResultCard result={result} />
+        <ResultCard result={result} reviewStatus={reviewStatus} />
+
+        {result ? (
+          <InspectionReviewPanel
+            inspection={result}
+            profile={selectedProfile}
+            onStatusChange={setReviewStatus}
+          />
+        ) : null}
 
         <section className="section-block" aria-labelledby="profiles-title" aria-busy={state === "loading"}>
           <div className="section-heading">

@@ -1,0 +1,1067 @@
+"use client";
+
+import { useEffect, useState, type CSSProperties } from "react";
+
+import { AuditHistoryDrawer } from "@/components/AuditHistoryDrawer";
+import { StatusBadge } from "@/components/StatusBadge";
+import {
+  ApiError,
+  confirmInspection,
+  describeValue,
+  editInspectionField,
+  formatRuleName,
+  getReview,
+  recheckInspection,
+  type ChecklistItem,
+  type InspectionResult,
+  type ProfileDefinition,
+  type ReviewPayload,
+  type ReviewStatus,
+} from "@/lib/api";
+import { tokens } from "@/styles/tokens";
+
+type InspectionReviewPanelProps = {
+  inspection: InspectionResult;
+  profile: ProfileDefinition | null;
+  onStatusChange?: (status: ReviewStatus) => void;
+};
+
+type LoadState = "loading" | "ready" | "error";
+
+type BusyAction = "edit" | "recheck" | "confirm" | null;
+
+const styles = {
+  body: {
+    display: "flex",
+    flexDirection: "column" as const,
+    gap: tokens.space.x4,
+    minWidth: 0,
+  },
+  summaryGrid: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+    gap: tokens.space.x3,
+    margin: `${tokens.space.x3} 0 0`,
+  },
+  summaryLabel: {
+    margin: `0 0 ${tokens.space.x1}`,
+    fontSize: tokens.type.caption.size,
+    fontWeight: 600,
+    lineHeight: tokens.type.caption.lineHeight,
+    color: tokens.color.ink,
+  },
+  summaryValue: {
+    display: "flex",
+    flexWrap: "wrap" as const,
+    alignItems: "center",
+    gap: tokens.space.x1,
+    margin: 0,
+    overflowWrap: "anywhere" as const,
+    fontSize: tokens.type.body.size,
+    fontWeight: tokens.type.body.weight,
+    lineHeight: tokens.type.body.lineHeight,
+    color: tokens.color.inkSecondary,
+  },
+  section: {
+    marginTop: tokens.space.x2,
+    paddingTop: tokens.space.x4,
+    borderTop: `1px solid ${tokens.color.border}`,
+  },
+  subheading: {
+    margin: `0 0 ${tokens.space.x1}`,
+    fontSize: tokens.type.sectionTitle.size,
+    fontWeight: tokens.type.sectionTitle.weight,
+    lineHeight: tokens.type.sectionTitle.lineHeight,
+    color: tokens.color.ink,
+  },
+  note: {
+    margin: 0,
+    fontSize: tokens.type.caption.size,
+    fontWeight: tokens.type.caption.weight,
+    lineHeight: tokens.type.caption.lineHeight,
+    color: tokens.color.inkSecondary,
+  },
+  fieldList: {
+    display: "flex",
+    flexDirection: "column" as const,
+    gap: tokens.space.x2,
+    marginTop: tokens.space.x3,
+  },
+  fieldRow: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
+    gap: tokens.space.x3,
+    minWidth: 0,
+    padding: tokens.space.x3,
+    border: `1px solid ${tokens.color.border}`,
+    borderRadius: tokens.radius.control,
+  },
+  fieldCell: {
+    minWidth: 0,
+  },
+  fieldLabel: {
+    margin: `0 0 ${tokens.space.x1}`,
+    fontSize: tokens.type.caption.size,
+    fontWeight: 600,
+    lineHeight: tokens.type.caption.lineHeight,
+    color: tokens.color.ink,
+  },
+  fieldValue: {
+    margin: 0,
+    overflowWrap: "anywhere" as const,
+    fontSize: tokens.type.body.size,
+    fontWeight: tokens.type.body.weight,
+    lineHeight: tokens.type.body.lineHeight,
+    color: tokens.color.inkSecondary,
+  },
+  fieldValueStrong: {
+    margin: 0,
+    display: "flex",
+    flexWrap: "wrap" as const,
+    alignItems: "center",
+    gap: tokens.space.x1,
+    overflowWrap: "anywhere" as const,
+    fontSize: tokens.type.body.size,
+    fontWeight: 600,
+    lineHeight: tokens.type.body.lineHeight,
+    color: tokens.color.ink,
+  },
+  evidence: {
+    margin: `${tokens.space.x1} 0 0`,
+    overflowWrap: "anywhere" as const,
+    fontSize: tokens.type.caption.size,
+    fontWeight: tokens.type.caption.weight,
+    lineHeight: tokens.type.caption.lineHeight,
+    color: tokens.color.inkSecondary,
+  },
+  editForm: {
+    marginTop: tokens.space.x4,
+    padding: tokens.space.x3,
+    border: `1px solid ${tokens.color.border}`,
+    borderRadius: tokens.radius.control,
+    background: tokens.color.surface,
+  },
+  editGrid: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+    gap: tokens.space.x3,
+    marginTop: tokens.space.x2,
+    alignItems: "start",
+  },
+  field: {
+    display: "flex",
+    flexDirection: "column" as const,
+    gap: tokens.space.x1,
+    minWidth: 0,
+  },
+  label: {
+    fontSize: tokens.type.caption.size,
+    fontWeight: 600,
+    lineHeight: tokens.type.caption.lineHeight,
+    color: tokens.color.ink,
+  },
+  help: {
+    margin: 0,
+    fontSize: tokens.type.caption.size,
+    fontWeight: tokens.type.caption.weight,
+    lineHeight: tokens.type.caption.lineHeight,
+    color: tokens.color.inkSecondary,
+  },
+  input: {
+    width: "100%",
+    minHeight: tokens.control.height,
+    padding: `${tokens.space.x2} ${tokens.space.x3}`,
+    border: `1px solid ${tokens.color.border}`,
+    borderRadius: tokens.radius.control,
+    background: tokens.color.surface,
+    color: tokens.color.ink,
+    fontSize: tokens.type.body.size,
+    fontWeight: tokens.type.body.weight,
+    lineHeight: tokens.type.body.lineHeight,
+    fontFamily: "inherit",
+  },
+  actorRow: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+    gap: tokens.space.x3,
+    alignItems: "start",
+  },
+  error: {
+    display: "flex",
+    alignItems: "flex-start",
+    gap: tokens.space.x1,
+    margin: `${tokens.space.x1} 0 0`,
+    fontSize: tokens.type.caption.size,
+    fontWeight: tokens.type.caption.weight,
+    lineHeight: tokens.type.caption.lineHeight,
+    color: tokens.color.status.danger.foreground,
+  },
+  errorIcon: {
+    flex: "none",
+    display: "inline-flex",
+    width: tokens.size.iconSmall,
+    height: tokens.size.iconSmall,
+    marginTop: tokens.space.x1,
+  },
+  tableFrame: {
+    maxHeight: "420px",
+    marginTop: tokens.space.x3,
+    overflow: "auto" as const,
+    border: `1px solid ${tokens.color.border}`,
+    borderRadius: tokens.radius.control,
+    background: tokens.color.surface,
+  },
+  table: {
+    width: "100%",
+    minWidth: "700px",
+    borderCollapse: "collapse" as const,
+    fontSize: tokens.type.body.size,
+    lineHeight: tokens.type.body.lineHeight,
+  },
+  tableHead: {
+    position: "sticky" as const,
+    top: 0,
+    zIndex: 1,
+    padding: tokens.space.x2,
+    borderBottom: `1px solid ${tokens.color.border}`,
+    background: tokens.color.strip,
+    color: tokens.color.ink,
+    fontSize: tokens.type.caption.size,
+    fontWeight: 600,
+    lineHeight: tokens.type.caption.lineHeight,
+    textAlign: "left" as const,
+    verticalAlign: "top" as const,
+  },
+  tableCell: {
+    padding: tokens.space.x2,
+    borderBottom: `1px solid ${tokens.color.border}`,
+    color: tokens.color.inkSecondary,
+    verticalAlign: "top" as const,
+    overflowWrap: "anywhere" as const,
+  },
+  tableCellStrong: {
+    padding: tokens.space.x2,
+    borderBottom: `1px solid ${tokens.color.border}`,
+    color: tokens.color.ink,
+    fontWeight: 600,
+    verticalAlign: "top" as const,
+    overflowWrap: "anywhere" as const,
+  },
+  decision: {
+    marginTop: tokens.space.x2,
+    paddingTop: tokens.space.x4,
+    borderTop: `1px solid ${tokens.color.border}`,
+  },
+  decisionGrid: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+    gap: tokens.space.x3,
+    marginTop: tokens.space.x2,
+    alignItems: "start",
+  },
+  actionRow: {
+    display: "flex",
+    flexWrap: "wrap" as const,
+    alignItems: "center",
+    gap: tokens.space.x2,
+    marginTop: tokens.space.x3,
+  },
+  busyText: {
+    margin: 0,
+    fontSize: tokens.type.caption.size,
+    fontWeight: tokens.type.caption.weight,
+    lineHeight: tokens.type.caption.lineHeight,
+    color: tokens.color.inkSecondary,
+  },
+  notice: {
+    display: "flex",
+    alignItems: "flex-start",
+    gap: tokens.space.x2,
+    marginTop: tokens.space.x3,
+    padding: tokens.space.x3,
+    borderRadius: tokens.radius.control,
+    background: tokens.color.strip,
+    color: tokens.color.inkSecondary,
+    fontSize: tokens.type.caption.size,
+    fontWeight: tokens.type.caption.weight,
+    lineHeight: tokens.type.caption.lineHeight,
+  },
+  conflict: {
+    display: "flex",
+    alignItems: "flex-start",
+    gap: tokens.space.x2,
+    marginTop: tokens.space.x3,
+    padding: tokens.space.x3,
+    borderRadius: tokens.radius.control,
+    background: tokens.color.status.danger.background,
+    color: tokens.color.status.danger.foreground,
+  },
+  conflictIcon: {
+    flex: "none",
+    display: "inline-flex",
+    width: tokens.size.iconMedium,
+    height: tokens.size.iconMedium,
+    marginTop: tokens.space.x1,
+  },
+  conflictTitle: {
+    margin: 0,
+    fontSize: tokens.type.body.size,
+    fontWeight: 600,
+    lineHeight: tokens.type.sectionTitle.lineHeight,
+  },
+  conflictText: {
+    margin: `${tokens.space.x1} 0 0`,
+    overflowWrap: "anywhere" as const,
+    fontSize: tokens.type.caption.size,
+    fontWeight: tokens.type.caption.weight,
+    lineHeight: tokens.type.caption.lineHeight,
+  },
+  stateActions: {
+    marginTop: tokens.space.x1,
+  },
+} satisfies Record<string, CSSProperties>;
+
+function AlertIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 3 2.5 20h19L12 3Z" />
+      <path d="M12 9v5" />
+      <path d="M12 17h.01" />
+    </svg>
+  );
+}
+
+function PencilIcon() {
+  return (
+    <svg
+      className="badge-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 20h4L18 10l-4-4L4 16v4Z" />
+      <path d="m14 6 4 4" />
+    </svg>
+  );
+}
+
+function CheckIcon() {  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 12.5 9 17.5 20 6.5" />
+    </svg>
+  );
+}
+
+function FieldError({ id, message }: { id: string; message?: string | null }) {
+  if (!message) {
+    return null;
+  }
+  return (
+    <p id={id} role="alert" style={styles.error}>
+      <span style={styles.errorIcon} aria-hidden="true">
+        <AlertIcon />
+      </span>
+      <span>{message}</span>
+    </p>
+  );
+}
+
+function displayText(value: unknown) {
+  if (value === null || value === undefined) {
+    return "none";
+  }
+  if (typeof value === "string" && value.trim().length === 0) {
+    return "none";
+  }
+  if (Array.isArray(value) && value.length === 0) {
+    return "none";
+  }
+  return describeValue(value);
+}
+
+function valueForInput(value: unknown) {
+  if (value === null || value === undefined) {
+    return "";
+  }
+  if (typeof value === "string") {
+    return value;
+  }
+  if (typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  return JSON.stringify(value);
+}
+
+function parseValueInput(text: string): unknown {
+  const trimmed = text.trim();
+  if (trimmed.length === 0) {
+    return "";
+  }
+  if (trimmed === "true") {
+    return true;
+  }
+  if (trimmed === "false") {
+    return false;
+  }
+  if (trimmed === "null") {
+    return null;
+  }
+  if (/^-?\d+(\.\d+)?$/.test(trimmed)) {
+    return Number(trimmed);
+  }
+  if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+    try {
+      return JSON.parse(trimmed) as unknown;
+    } catch {
+      return text;
+    }
+  }
+  return text;
+}
+
+function sameValue(first: unknown, second: unknown) {
+  return JSON.stringify(first) === JSON.stringify(second);
+}
+
+function evidenceFor(result: InspectionResult, field: string) {
+  const evidence = result.field_evidence?.[field];
+  if (!evidence || typeof evidence !== "object") {
+    return null;
+  }
+  const record = evidence as Record<string, unknown>;
+  const confidence = typeof record.confidence === "number" ? record.confidence : undefined;
+  const source = typeof record.source === "string" ? record.source : undefined;
+  if (confidence === undefined && source === undefined) {
+    return null;
+  }
+  return { confidence, source };
+}
+
+function latencyText(result: InspectionResult) {
+  if (typeof result.latency_sec !== "number" || Number.isNaN(result.latency_sec)) {
+    return "none";
+  }
+  return `${result.latency_sec.toFixed(2)} s`;
+}
+
+function errorMessage(error: unknown) {
+  if (error instanceof Error && error.message.trim().length > 0) {
+    return error.message;
+  }
+  return "The review request did not complete. Check the mock backend and try again.";
+}
+
+export function InspectionReviewPanel({ inspection, profile, onStatusChange }: InspectionReviewPanelProps) {
+  const [review, setReview] = useState<ReviewPayload | null>(null);
+  const [checklist, setChecklist] = useState<ChecklistItem[]>([]);
+  const [loadState, setLoadState] = useState<LoadState>("loading");
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  const [actor, setActor] = useState("");
+  const [actorError, setActorError] = useState<string | null>(null);
+  const [editField, setEditField] = useState("");
+  const [editValue, setEditValue] = useState("");
+  const [editReason, setEditReason] = useState("");
+  const [editError, setEditError] = useState<string | null>(null);
+  const [editServerError, setEditServerError] = useState<string | null>(null);
+  const [checklistFresh, setChecklistFresh] = useState(true);
+  const [confirmReason, setConfirmReason] = useState("");
+  const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [conflict, setConflict] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState<BusyAction>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let mounted = true;
+    setLoadState("loading");
+    setLoadError(null);
+    setReview(null);
+    setChecklist([]);
+    setEditField("");
+    setEditValue("");
+    setEditReason("");
+    setEditError(null);
+    setEditServerError(null);
+    setChecklistFresh(true);
+    setConfirmReason("");
+    setConfirmError(null);
+    setConflict(null);
+    setNotice(null);
+    getReview(inspection.inspection_id, controller.signal)
+      .then((payload) => {
+        if (!mounted) {
+          return;
+        }
+        setReview(payload);
+        setChecklist(payload.checklist ?? payload.original_result.checklist);
+        setEditField(Object.keys(payload.original_result.extracted_data)[0] ?? "");
+        setLoadState("ready");
+        onStatusChange?.(payload.status);
+      })
+      .catch((error: unknown) => {
+        if (!mounted) {
+          return;
+        }
+        setLoadError(errorMessage(error));
+        setLoadState("error");
+      });
+    return () => {
+      mounted = false;
+      controller.abort();
+    };
+  }, [inspection.inspection_id, attempt]);
+
+  useEffect(() => {
+    if (!review) {
+      return;
+    }
+    setEditValue(valueForInput(review.human_values[editField]));
+    setEditReason("");
+    setEditError(null);
+    setEditServerError(null);
+  }, [editField, review]);
+
+  const applyReview = (payload: ReviewPayload, fresh = true) => {
+    setReview(payload);
+    setChecklist(payload.checklist ?? payload.original_result.checklist);
+    setChecklistFresh(fresh);
+    onStatusChange?.(payload.status);
+  };
+
+  const requireActor = () => {
+    if (actor.trim().length > 0) {
+      setActorError(null);
+      return true;
+    }
+    setActorError("Enter the reviewer name before saving an edit, rechecking or confirming.");
+    return false;
+  };
+
+  const saveEdit = async () => {
+    if (!review || busy !== null) {
+      return;
+    }
+    setEditError(null);
+    setEditServerError(null);
+    setConflict(null);
+    setNotice(null);
+    const actorOk = requireActor();
+    const reasonMissing = editReason.trim().length === 0;
+    if (reasonMissing) {
+      setEditError("Enter a reason for this field edit before saving.");
+    }
+    if (!actorOk || reasonMissing) {
+      if (!actorOk) {
+        document.getElementById("review-actor")?.focus();
+      } else {
+        document.getElementById("review-edit-reason")?.focus();
+      }
+      return;
+    }
+    setBusy("edit");
+    try {
+      const payload = await editInspectionField(inspection.inspection_id, {
+        field: editField,
+        value: parseValueInput(editValue),
+        actor: actor.trim(),
+        reason: editReason.trim(),
+      });
+      applyReview(payload, false);
+      setNotice(`Saved the edit to ${formatRuleName(editField)}. Run recheck to recalculate the checklist.`);
+    } catch (error: unknown) {
+      setEditServerError(errorMessage(error));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const recheck = async () => {
+    if (!review || busy !== null) {
+      return;
+    }
+    setConflict(null);
+    setNotice(null);
+    setEditServerError(null);
+    setConfirmError(null);
+    if (!requireActor()) {
+      document.getElementById("review-actor")?.focus();
+      return;
+    }
+    setBusy("recheck");
+    try {
+      const payload = await recheckInspection(inspection.inspection_id, actor.trim());
+      applyReview(payload);
+      setNotice("Checklist recalculated from the current human values.");
+    } catch (error: unknown) {
+      setEditServerError(errorMessage(error));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const confirm = async () => {
+    if (!review || busy !== null) {
+      return;
+    }
+    setConflict(null);
+    setNotice(null);
+    setConfirmError(null);
+    setEditServerError(null);
+    const actorOk = requireActor();
+    const reasonMissing = confirmReason.trim().length === 0;
+    if (reasonMissing) {
+      setConfirmError("Enter a reason for confirmation before pressing the action.");
+    }
+    if (!actorOk || reasonMissing) {
+      if (!actorOk) {
+        document.getElementById("review-actor")?.focus();
+      } else {
+        document.getElementById("review-confirm-reason")?.focus();
+      }
+      return;
+    }
+    setBusy("confirm");
+    try {
+      const payload = await confirmInspection(inspection.inspection_id, {
+        actor: actor.trim(),
+        reason: confirmReason.trim(),
+      });
+      applyReview(payload);
+      setConfirmReason("");
+      setNotice("The record is confirmed by a person and is ready for the confirmed-only export.");
+    } catch (error: unknown) {
+      if (error instanceof ApiError && error.status === 409) {
+        setConflict(error.message);
+      } else {
+        setConfirmError(errorMessage(error));
+      }
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const retry = () => setAttempt((value) => value + 1);
+
+  if (loadState === "loading") {
+    return (
+      <section className="card" aria-labelledby="review-title" aria-busy="true">
+        <div className="card-body">
+          <div className="section-heading">
+            <div>
+              <h2 className="section-title" id="review-title">
+                Inspection review
+              </h2>
+              <p className="section-note">Loading the staged record and its audit trail…</p>
+            </div>
+          </div>
+          <p className="section-note" role="status">
+            Reading the review state from the mock backend.
+          </p>
+        </div>
+      </section>
+    );
+  }
+
+  if (loadState === "error" || !review) {
+    return (
+      <section className="card" aria-labelledby="review-title">
+        <div className="card-body">
+          <div className="section-heading">
+            <div>
+              <h2 className="section-title" id="review-title">
+                Inspection review
+              </h2>
+              <p className="section-note">The staged record could not be opened.</p>
+            </div>
+          </div>
+          <div className="state-panel" role="alert">
+            <span className="state-icon state-icon--danger" aria-hidden="true">
+              <AlertIcon />
+            </span>
+            <h3 className="state-title">Review could not be loaded</h3>
+            <p className="state-text">{loadError ?? "The mock backend did not answer."}</p>
+            <div style={styles.stateActions}>
+              <button type="button" className="button-secondary" onClick={retry}>
+                Retry
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  const original = review.original_result;
+  const extractedFields = Object.keys(original.extracted_data);
+  const passing = checklist.filter((item) => item.status === "PASS").length;
+  const actionLabel = profile?.action_label?.trim() || "Confirm record";
+  const editedCount = extractedFields.filter(
+    (field) => !sameValue(original.extracted_data[field], review.human_values[field]),
+  ).length;
+
+  return (
+    <section className="card" aria-labelledby="review-title" aria-busy={busy !== null}>
+      <div className="card-body">
+        <div className="section-heading">
+          <div style={{ minWidth: 0 }}>
+            <h2 className="section-title" id="review-title">
+              Inspection review
+            </h2>
+            <p className="section-note">
+              A person decides here. The AI result stays visible, and nothing is confirmed until the profile action
+              is pressed.
+            </p>
+          </div>
+          <StatusBadge status={review.status} />
+        </div>
+
+        <dl style={styles.summaryGrid}>
+          <div>
+            <dt style={styles.summaryLabel}>Inspection ID</dt>
+            <dd style={styles.summaryValue}>
+              <span className="identifier">{review.inspection_id}</span>
+            </dd>
+          </div>
+          <div>
+            <dt style={styles.summaryLabel}>Profile</dt>
+            <dd style={styles.summaryValue}>
+              <span className="identifier">{review.profile_id}</span>
+            </dd>
+          </div>
+          <div>
+            <dt style={styles.summaryLabel}>Mode</dt>
+            <dd style={styles.summaryValue}>{original.mode}</dd>
+          </div>
+          <div>
+            <dt style={styles.summaryLabel}>AI result</dt>
+            <dd style={styles.summaryValue}>
+              <StatusBadge status={original.overall_status} />
+            </dd>
+          </div>
+          <div>
+            <dt style={styles.summaryLabel}>Processing node</dt>
+            <dd style={styles.summaryValue}>
+              <span className="badge badge--neutral">MOCK / DEMO</span>
+              <span className="identifier">{original.processing_node}</span>
+            </dd>
+          </div>
+          <div>
+            <dt style={styles.summaryLabel}>Latency</dt>
+            <dd style={styles.summaryValue}>{latencyText(original)}</dd>
+          </div>
+          <div>
+            <dt style={styles.summaryLabel}>Checks passing</dt>
+            <dd style={styles.summaryValue}>
+              {passing} of {checklist.length}
+            </dd>
+          </div>
+          <div>
+            <dt style={styles.summaryLabel}>Human edits</dt>
+            <dd style={styles.summaryValue}>
+              {editedCount} of {extractedFields.length} fields
+            </dd>
+          </div>
+        </dl>
+
+        <div style={styles.section}>
+          <h3 style={styles.subheading}>Reviewer</h3>
+          <p style={styles.note}>Every edit, recheck and confirmation is written to the audit trail with this name.</p>
+          <div style={styles.actorRow}>
+            <div style={styles.field}>
+              <label htmlFor="review-actor" style={styles.label}>
+                Reviewer name
+              </label>
+              <input
+                id="review-actor"
+                type="text"
+                value={actor}
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="Sample Reviewer"
+                disabled={busy !== null}
+                style={styles.input}
+                aria-invalid={actorError ? true : undefined}
+                aria-describedby={actorError ? "review-actor-error" : undefined}
+                onChange={(event) => {
+                  setActor(event.target.value);
+                  setActorError(null);
+                }}
+              />
+              <FieldError id="review-actor-error" message={actorError} />
+            </div>
+          </div>
+        </div>
+
+        <div style={styles.section}>
+          <h3 style={styles.subheading}>Extracted fields</h3>
+          <p style={styles.note}>
+            Original AI values stay visible after a human edit. Evidence appears when the mock OCR reported it.
+          </p>
+          <div style={styles.fieldList}>
+            {extractedFields.map((field) => {
+              const originalValue = original.extracted_data[field];
+              const humanValue = review.human_values[field];
+              const edited = !sameValue(originalValue, humanValue);
+              const evidence = evidenceFor(original, field);
+              return (
+                <div style={styles.fieldRow} key={field} data-field={field}>
+                  <div style={styles.fieldCell}>
+                    <p style={styles.fieldLabel}>Field</p>
+                    <p style={styles.fieldValueStrong}>{formatRuleName(field)}</p>
+                  </div>
+                  <div style={styles.fieldCell}>
+                    <p style={styles.fieldLabel}>Original AI value</p>
+                    <p style={styles.fieldValue}>{displayText(originalValue)}</p>
+                  </div>
+                  <div style={styles.fieldCell}>
+                    <p style={styles.fieldLabel}>Current value</p>
+                    <p style={styles.fieldValueStrong}>
+                      <span>{displayText(humanValue)}</span>
+                      {edited ? (
+                        <span className="badge badge--info">
+                          <PencilIcon />
+                          Edited
+                        </span>
+                      ) : null}
+                    </p>
+                    {evidence ? (
+                      <p style={styles.evidence}>
+                        {evidence.confidence !== undefined
+                          ? `Confidence ${Math.round(evidence.confidence * 100)}%`
+                          : "Confidence not reported"}
+                        {evidence.source ? ` · ${evidence.source}` : ""}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div style={styles.editForm}>
+            <h3 style={styles.subheading}>Edit one field</h3>
+            <p style={styles.note}>The API records the original value, the new value, the reviewer and the reason.</p>
+            <div style={styles.editGrid}>
+              <div style={styles.field}>
+                <label htmlFor="review-edit-field" style={styles.label}>
+                  Field
+                </label>
+                <select
+                  id="review-edit-field"
+                  value={editField}
+                  disabled={busy !== null}
+                  style={styles.input}
+                  onChange={(event) => setEditField(event.target.value)}
+                >
+                  {extractedFields.map((field) => (
+                    <option value={field} key={field}>
+                      {formatRuleName(field)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div style={styles.field}>
+                <label htmlFor="review-edit-value" style={styles.label}>
+                  New value
+                </label>
+                <input
+                  id="review-edit-value"
+                  type="text"
+                  value={editValue}
+                  autoComplete="off"
+                  spellCheck={false}
+                  disabled={busy !== null}
+                  style={styles.input}
+                  aria-describedby="review-edit-value-help"
+                  onChange={(event) => setEditValue(event.target.value)}
+                />
+                <p id="review-edit-value-help" style={styles.help}>
+                  Text, a number, true or false, or a JSON list. Empty means the value is missing.
+                </p>
+              </div>
+              <div style={styles.field}>
+                <label htmlFor="review-edit-reason" style={styles.label}>
+                  Reason for edit
+                </label>
+                <input
+                  id="review-edit-reason"
+                  type="text"
+                  value={editReason}
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="Read the quantity from page 1"
+                  disabled={busy !== null}
+                  style={styles.input}
+                  aria-invalid={editError ? true : undefined}
+                  aria-describedby={editError ? "review-edit-error" : undefined}
+                  onChange={(event) => {
+                    setEditReason(event.target.value);
+                    setEditError(null);
+                  }}
+                />
+                <FieldError id="review-edit-error" message={editError} />
+              </div>
+            </div>
+            <FieldError id="review-edit-server-error" message={editServerError} />
+            <div style={styles.actionRow}>
+              <button
+                type="button"
+                className="button-secondary"
+                disabled={busy !== null || extractedFields.length === 0}
+                onClick={() => void saveEdit()}
+              >
+                Save field edit
+              </button>
+              <p style={styles.busyText} role="status" aria-live="polite">
+                {busy === "edit" ? "Saving the field edit…" : "An edit is saved before the checklist is recalculated."}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div style={styles.section}>
+          <h3 style={styles.subheading}>Checklist</h3>
+          <p style={styles.note}>
+            {passing} of {checklist.length} checks pass.{" "}
+            {checklistFresh
+              ? "The table scrolls inside its own frame and keeps its header in view."
+              : "These statuses were not recalculated after the saved edit; run recheck to refresh them."}
+          </p>
+          {checklist.length > 0 ? (
+            <div
+              style={styles.tableFrame}
+              role="region"
+              aria-label="Checklist checks"
+              tabIndex={0}
+            >
+              <table style={styles.table}>
+                <thead>
+                  <tr>
+                    <th scope="col" style={{ ...styles.tableHead, width: "20%" }}>
+                      Rule
+                    </th>
+                    <th scope="col" style={{ ...styles.tableHead, width: "20%" }}>
+                      Document value
+                    </th>
+                    <th scope="col" style={{ ...styles.tableHead, width: "18%" }}>
+                      Reference value
+                    </th>
+                    <th scope="col" style={{ ...styles.tableHead, width: "14%" }}>
+                      Status
+                    </th>
+                    <th scope="col" style={{ ...styles.tableHead, width: "28%" }}>
+                      Reason
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {checklist.map((item, index) => (
+                    <tr key={`${item.rule_name}-${index}`}>
+                      <td style={styles.tableCellStrong}>{formatRuleName(item.rule_name)}</td>
+                      <td style={styles.tableCell}>{displayText(item.doc_1_value)}</td>
+                      <td style={styles.tableCell}>{displayText(item.reference_value)}</td>
+                      <td style={styles.tableCell}>
+                        <StatusBadge status={item.status} />
+                      </td>
+                      <td style={styles.tableCell}>{item.reason}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p style={styles.note}>No checklist items were returned for this record.</p>
+          )}
+        </div>
+
+        <div style={styles.decision} id="review-decision">
+          <h3 style={styles.subheading}>Decision</h3>
+          <p style={styles.note}>
+            Recheck recalculates every rule from the current values. Confirmation needs every required value and every
+            check to pass.
+          </p>
+          <div style={styles.decisionGrid}>
+            <div style={styles.field}>
+              <label htmlFor="review-confirm-reason" style={styles.label}>
+                Reason for confirmation
+              </label>
+              <input
+                id="review-confirm-reason"
+                type="text"
+                value={confirmReason}
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="Checked every value against the document"
+                disabled={busy !== null}
+                style={styles.input}
+                aria-invalid={confirmError ? true : undefined}
+                aria-describedby={confirmError ? "review-confirm-error" : undefined}
+                onChange={(event) => {
+                  setConfirmReason(event.target.value);
+                  setConfirmError(null);
+                }}
+              />
+              <FieldError id="review-confirm-error" message={confirmError} />
+            </div>
+          </div>
+          {conflict ? (
+            <div style={styles.conflict} role="alert">
+              <span style={styles.conflictIcon} aria-hidden="true">
+                <AlertIcon />
+              </span>
+              <div>
+                <p style={styles.conflictTitle}>Confirmation blocked</p>
+                <p style={styles.conflictText}>{conflict}</p>
+              </div>
+            </div>
+          ) : null}
+          {notice ? (
+            <div style={styles.notice} role="status">
+              <span style={{ flex: "none", display: "inline-flex", width: tokens.size.iconMedium, height: tokens.size.iconMedium, marginTop: tokens.space.x1 }} aria-hidden="true">
+                <CheckIcon />
+              </span>
+              <span>{notice}</span>
+            </div>
+          ) : null}
+          <div style={styles.actionRow}>
+            <button type="button" className="button-secondary" disabled={busy !== null} onClick={() => void recheck()}>
+              {busy === "recheck" ? "Rechecking…" : "Recheck checklist"}
+            </button>
+            <button type="button" className="button-primary" disabled={busy !== null} onClick={() => void confirm()}>
+              {busy === "confirm" ? "Confirming…" : actionLabel}
+            </button>
+            <p style={styles.busyText} role="status" aria-live="polite">
+              {busy === "confirm"
+                ? "Sending the explicit confirmation to the backend…"
+                : "Confirmation is never automatic."}
+            </p>
+          </div>
+        </div>
+
+        <AuditHistoryDrawer events={review.audit_events} />
+      </div>
+    </section>
+  );
+}

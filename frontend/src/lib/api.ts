@@ -198,6 +198,113 @@ export function inspectImageVsApi(
   );
 }
 
+export type ReviewStatus = "NEEDS_REVIEW" | "READY_TO_APPROVE" | "CONFIRMED";
+
+export type AuditEvent = {
+  event_id: number;
+  event_type: string;
+  actor: string;
+  occurred_at: string;
+  details: Record<string, unknown>;
+};
+
+export type ReviewPayload = {
+  inspection_id: string;
+  profile_id: string;
+  status: ReviewStatus;
+  original_result: InspectionResult;
+  human_values: Record<string, unknown>;
+  audit_events: AuditEvent[];
+  checklist?: ChecklistItem[];
+};
+
+export class ApiError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+async function requestReview<T>(
+  path: string,
+  init: { method: string; body?: string },
+  signal?: AbortSignal,
+): Promise<T> {
+  const guard = guardRequest(signal);
+  try {
+    let response: Response;
+    try {
+      response = await fetch(path, {
+        method: init.method,
+        body: init.body,
+        signal: guard.signal,
+        cache: "no-store",
+        headers: {
+          Accept: "application/json",
+          ...(init.body ? { "Content-Type": "application/json" } : {}),
+        },
+      });
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") {
+        throw new ApiError("The review request timed out. Check the mock backend and try again.", 0);
+      }
+      throw new ApiError(
+        "The mock backend could not be reached. Check that the FastAPI service runs on port 8000, then try again.",
+        0,
+      );
+    }
+    if (!response.ok) {
+      throw new ApiError(await describeFailure(response), response.status);
+    }
+    return (await response.json()) as T;
+  } finally {
+    guard.release();
+  }
+}
+
+export function getReview(inspectionId: string, signal?: AbortSignal) {
+  return requestReview<ReviewPayload>(
+    `/api/inspections/${encodeURIComponent(inspectionId)}`,
+    { method: "GET" },
+    signal,
+  );
+}
+
+export function editInspectionField(
+  inspectionId: string,
+  input: { field: string; value: unknown; actor: string; reason: string },
+  signal?: AbortSignal,
+) {
+  return requestReview<ReviewPayload>(
+    `/api/inspections/${encodeURIComponent(inspectionId)}/fields`,
+    { method: "PATCH", body: JSON.stringify(input) },
+    signal,
+  );
+}
+
+export function recheckInspection(inspectionId: string, actor: string, signal?: AbortSignal) {
+  return requestReview<ReviewPayload>(
+    `/api/inspections/${encodeURIComponent(inspectionId)}/recheck`,
+    { method: "POST", body: JSON.stringify({ actor }) },
+    signal,
+  );
+}
+
+export function confirmInspection(
+  inspectionId: string,
+  input: { actor: string; reason: string },
+  signal?: AbortSignal,
+) {
+  return requestReview<ReviewPayload>(
+    `/api/inspections/${encodeURIComponent(inspectionId)}/confirm`,
+    { method: "POST", body: JSON.stringify({ action: "confirm", actor: input.actor, reason: input.reason }) },
+    signal,
+  );
+}
+
 export function formatRuleName(value: string) {
   const words = value.replaceAll("_", " ");
   return words.charAt(0).toUpperCase() + words.slice(1);
