@@ -1,5 +1,7 @@
+import copy
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
+import json
 from pathlib import Path
 import re
 import time
@@ -31,10 +33,16 @@ class ImageVsImageService:
         ocr_provider: OCRProvider | None = None,
         provider_mode: str = "mock",
         reasoning_provider: Any | None = None,
+        po_etl_fixture_path: str | Path | None = None,
     ):
         self.repository = repository
         self.profile_registry = profile_registry
         self.fixture_path = Path(fixture_path) if fixture_path is not None else Path(__file__).resolve().parents[2] / "data" / "fixtures" / "image_vs_image.json"
+        self.po_etl_fixture_path = (
+            Path(po_etl_fixture_path)
+            if po_etl_fixture_path is not None
+            else Path(__file__).resolve().parents[2] / "data" / "fixtures" / "mock_po_etl.json"
+        )
         self.ocr_provider = ocr_provider or MockOCRProvider(self.fixture_path)
         self.provider_mode = provider_mode
         self.reasoning_provider = reasoning_provider
@@ -42,23 +50,36 @@ class ImageVsImageService:
     def inspect(
         self,
         invoice_image: bytes,
-        purchase_order_image: bytes,
+        purchase_order_image: bytes | None = None,
         fixture_id: str = "matching",
         billing_note_image: bytes | None = None,
+        purchase_order_number: str | None = None,
     ) -> dict[str, object]:
         started = time.perf_counter()
         invoice_image = normalize_document_bytes(invoice_image, "invoice image")
-        purchase_order_image = normalize_document_bytes(purchase_order_image, "purchase order image")
+        if purchase_order_image is not None:
+            purchase_order_image = normalize_document_bytes(purchase_order_image, "purchase order image")
         if billing_note_image is not None:
             billing_note_image = normalize_document_bytes(billing_note_image, "billing note image")
         profile = self.profile_registry.load("IMAGE_VS_IMAGE")
         invoice_result = self.ocr_provider.extract(invoice_image, profile, f"{fixture_id}_invoice")
-        purchase_order_result = self.ocr_provider.extract(purchase_order_image, profile, f"{fixture_id}_purchase_order")
+        reference: dict[str, str] | None = None
+        purchase_order_evidence: dict[str, object] = {}
+        if purchase_order_image is None:
+            if not self._mock_po_etl_configured(profile):
+                raise ValueError("purchase_order_image_base64 is required when Mock PO ETL lookup_api is not configured")
+            purchase_order_data, reference = self._lookup_purchase_order(
+                invoice_result.extracted_data, purchase_order_number
+            )
+        else:
+            purchase_order_result = self.ocr_provider.extract(purchase_order_image, profile, f"{fixture_id}_purchase_order")
+            purchase_order_data = purchase_order_result.extracted_data
+            purchase_order_evidence = purchase_order_result.field_evidence
         extracted_data: dict[str, object] = {
             "invoice": invoice_result.extracted_data,
-            "purchase_order": purchase_order_result.extracted_data,
+            "purchase_order": purchase_order_data,
         }
-        field_evidence = {**invoice_result.field_evidence, **purchase_order_result.field_evidence}
+        field_evidence = {**invoice_result.field_evidence, **purchase_order_evidence}
         if billing_note_image is not None:
             billing_note_result = self.ocr_provider.extract(billing_note_image, profile, f"{fixture_id}_billing_note")
             extracted_data = {"billing_note": billing_note_result.extracted_data, **extracted_data}
@@ -87,6 +108,8 @@ class ImageVsImageService:
         elapsed = round(time.perf_counter() - started, 4)
         live = self.provider_mode == "live"
         processing_node = "live-ocr+deterministic-checks" if live else "mock-ocr+deterministic-checks"
+        if reference is not None:
+            processing_node = f"{processing_node}+mock-po-etl"
         adjudicate = getattr(self.reasoning_provider, "adjudicate_billing", None)
         if (
             live
@@ -128,7 +151,48 @@ class ImageVsImageService:
                 "updated_at": now,
             }
         )
-        return {**result.model_dump(mode="json"), "inspection_id": inspection_id, "processing_source": "live-ocr" if live else "mock-ocr"}
+        return_payload: dict[str, object] = {
+            **result.model_dump(mode="json"),
+            "inspection_id": inspection_id,
+            "processing_source": "live-ocr" if live else "mock-ocr",
+        }
+        if reference is not None:
+            return_payload["reference_source"] = reference["source"]
+            return_payload["reference_status"] = reference["status"]
+        return return_payload
+
+    def resolve_po_from_etl(self, po_number: str) -> dict[str, Any] | None:
+        key = po_number.strip() if isinstance(po_number, str) else ""
+        if not key:
+            return None
+        records = json.loads(self.po_etl_fixture_path.read_text(encoding="utf-8"))["purchase_orders"]
+        record = next((candidate for candidate in records if candidate.get("purchase_order_number") == key), None)
+        return copy.deepcopy(record) if record is not None else None
+
+    def _mock_po_etl_configured(self, profile: ProfileDefinition) -> bool:
+        return any("/api/mock-etl/purchase-orders" in entry for entry in profile.lookup_api)
+
+    def _lookup_purchase_order(
+        self, invoice_data: dict[str, object], purchase_order_number: str | None
+    ) -> tuple[dict[str, Any], dict[str, str]]:
+        raw_key = purchase_order_number if purchase_order_number is not None else invoice_data.get("purchase_order_number")
+        po_key = raw_key.strip() if isinstance(raw_key, str) else ""
+        resolved = self.resolve_po_from_etl(po_key) if po_key else None
+        if resolved is not None:
+            resolved["reference_source"] = "mock_po_etl"
+            resolved["reference_status"] = "available"
+            return resolved, {"source": "mock_po_etl", "status": "available"}
+        status = "missing_po_number" if not po_key else "not_found"
+        return (
+            {
+                "purchase_order_number": po_key,
+                "items": [],
+                "total": None,
+                "approver_signed": None,
+                "_po_lookup_status": status,
+            },
+            {"source": "mock_po_etl", "status": status},
+        )
 
     def evaluate_extracted(self, extracted_data: dict[str, object], profile: ProfileDefinition | None = None) -> list[ChecklistItem]:
         active_profile = profile or self.profile_registry.load("IMAGE_VS_IMAGE")
@@ -179,6 +243,23 @@ class ImageVsImageService:
                 self._compare_quantities(invoice.get("items"), purchase_order.get("items")),
                 self._compare_totals(invoice.get("total"), purchase_order.get("total")),
             ]
+        if purchase_order.get("_po_lookup_status") in {"missing_po_number", "not_found"}:
+            po_blocked = purchase_order.get("_po_lookup_status") == "not_found"
+            lookup_reason = (
+                f"Purchase order {purchase_order.get('purchase_order_number') or ''} was not found by the Mock PO ETL lookup; human review is required"
+                if po_blocked
+                else "Purchase order number is missing from the invoice and the request; the Mock PO ETL lookup was not attempted and human review is required"
+            )
+            checklist.insert(
+                0,
+                ChecklistItem(
+                    rule_name="purchase_order_lookup",
+                    doc_1_value=purchase_order.get("purchase_order_number") or None,
+                    reference_value="mock_po_etl",
+                    status=CheckStatus.WARNING,
+                    reason=lookup_reason,
+                ),
+            )
         return [item for item in checklist if is_rule_enabled(active_profile, item.rule_name)]
 
     def _document(self, value: object) -> dict | None:

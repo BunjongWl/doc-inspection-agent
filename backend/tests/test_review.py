@@ -416,3 +416,90 @@ def test_recheck_and_confirm_skip_focus_rules_disabled_after_staging(tmp_path):
     )
     assert confirmed.status_code == 200
     assert confirmed.json()["status"] == "CONFIRMED"
+
+
+def test_mock_etl_unknown_purchase_order_is_fixed_by_human_edit(tmp_path):
+    client = TestClient(create_app(settings=Settings(database_path=str(tmp_path / "inspection.sqlite3"))))
+    encoded = base64.b64encode(PNG_BYTES).decode("ascii")
+
+    staged = client.post(
+        "/api/inspections/image-vs-image",
+        json={
+            "fixture_id": "synthetic_set_1",
+            "billing_note_image_base64": encoded,
+            "invoice_image_base64": encoded,
+            "purchase_order_number": "SYN-PO-UNKNOWN",
+        },
+    )
+    assert staged.status_code == 200
+    inspection_id = staged.json()["inspection_id"]
+    assert staged.json()["overall_status"] == "NEEDS_REVIEW"
+    assert staged.json()["reference_status"] == "not_found"
+
+    refused = client.post(
+        f"/api/inspections/{inspection_id}/confirm",
+        json={"action": "confirm", "actor": "sample-reviewer", "reason": "Premature confirmation"},
+    )
+    assert refused.status_code == 409
+    assert "purchase_order_lookup" in refused.json()["detail"]
+
+    edited = client.patch(
+        f"/api/inspections/{inspection_id}/fields",
+        json={
+            "field": "invoice.purchase_order_number",
+            "value": "SYN-PO-4500101",
+            "actor": "sample-reviewer",
+            "reason": "Read the purchase order number from the invoice",
+        },
+    )
+    assert edited.status_code == 200
+
+    rechecked = client.post(f"/api/inspections/{inspection_id}/recheck", json={"actor": "sample-reviewer"})
+    assert rechecked.status_code == 200
+    checks = {item["rule_name"]: item for item in rechecked.json()["checklist"]}
+    assert rechecked.json()["status"] == "READY_TO_APPROVE"
+    assert len(checks) == 10
+    assert checks["purchase_order_number_match"]["status"] == "PASS"
+    assert all(item["status"] == "PASS" for item in rechecked.json()["checklist"])
+
+    confirmed = client.post(
+        f"/api/inspections/{inspection_id}/confirm",
+        json={"action": "confirm", "actor": "sample-reviewer", "reason": "All ten checks verified"},
+    )
+    assert confirmed.status_code == 200
+    assert confirmed.json()["status"] == "CONFIRMED"
+
+
+def test_mock_etl_refresh_preserves_explicit_purchase_order_edits(tmp_path):
+    client = TestClient(create_app(settings=Settings(database_path=str(tmp_path / "inspection.sqlite3"))))
+    encoded = base64.b64encode(PNG_BYTES).decode("ascii")
+
+    staged = client.post(
+        "/api/inspections/image-vs-image",
+        json={
+            "fixture_id": "synthetic_set_3",
+            "billing_note_image_base64": encoded,
+            "invoice_image_base64": encoded,
+            "purchase_order_number": "SYN-PO-UNKNOWN",
+        },
+    )
+    assert staged.status_code == 200
+    inspection_id = staged.json()["inspection_id"]
+
+    for field, value in (
+        ("invoice.purchase_order_number", "SYN-PO-4500303"),
+        ("purchase_order.approver_signed", True),
+    ):
+        edited = client.patch(
+            f"/api/inspections/{inspection_id}/fields",
+            json={"field": field, "value": value, "actor": "sample-reviewer", "reason": "Verified on the source purchase order"},
+        )
+        assert edited.status_code == 200
+
+    rechecked = client.post(f"/api/inspections/{inspection_id}/recheck", json={"actor": "sample-reviewer"})
+    assert rechecked.status_code == 200
+    checks = {item["rule_name"]: item for item in rechecked.json()["checklist"]}
+    assert checks["purchase_order_number_match"]["status"] == "PASS"
+    assert checks["item_identity_match"]["status"] == "PASS"
+    assert checks["total_match"]["status"] == "PASS"
+    assert checks["po_approver_signature_check"]["status"] == "PASS"

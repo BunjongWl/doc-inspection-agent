@@ -102,10 +102,11 @@ class ReviewService:
         record = self._record_or_404(inspection_id)
         self._require_label(actor, "actor")
         original_values = record["result"].get("extracted_data", {})
-        effective_values = self._human_values(original_values, self.repository.list_audit_events(inspection_id))
+        events = self.repository.list_audit_events(inspection_id)
+        effective_values = self._human_values(original_values, events)
         profile = self.profile_registry.load(record["profile_id"])
         unresolved_fields = [field for field in self._required_fields(profile, record["mode"]) if self._missing(effective_values.get(field))]
-        checklist = self._recalculated_checklist(record, profile, effective_values)
+        checklist = self._recalculated_checklist(record, profile, effective_values, events)
         unresolved_checks = [item["rule_name"] for item in checklist if item["status"] != "PASS"]
         status = "NEEDS_REVIEW" if unresolved_fields or unresolved_checks else "READY_TO_APPROVE"
         self.repository.set_inspection_status(inspection_id, status, self._now())
@@ -137,7 +138,7 @@ class ReviewService:
         unresolved = [field for field in self._required_fields(profile, record["mode"]) if self._missing(effective_values.get(field))]
         if unresolved:
             raise ReviewError(f"required values are unresolved: {', '.join(unresolved)}", 409)
-        checklist = self._recalculated_checklist(record, profile, effective_values)
+        checklist = self._recalculated_checklist(record, profile, effective_values, events)
         unresolved_checks = [item["rule_name"] for item in checklist if item["status"] != "PASS"]
         if unresolved_checks:
             raise ReviewError(f"checks are unresolved: {', '.join(unresolved_checks)}", 409)
@@ -153,10 +154,15 @@ class ReviewService:
         return record
 
     def _recalculated_checklist(
-        self, record: dict[str, Any], profile: ProfileDefinition, effective_values: dict[str, Any]
+        self,
+        record: dict[str, Any],
+        profile: ProfileDefinition,
+        effective_values: dict[str, Any],
+        events: list[dict[str, Any]] | None = None,
     ) -> list[dict[str, Any]]:
         mode = record["mode"]
         if mode == "IMAGE_VS_IMAGE":
+            effective_values = self._etl_refreshed_values(effective_values, events or [], profile)
             checklist = self.image_vs_image_service.evaluate_extracted(effective_values, profile)
             failed_documents = [
                 name
@@ -190,6 +196,45 @@ class ReviewService:
         )
         evaluated = self.reasoning_provider.evaluate(profile, ocr_result)
         return [item.model_dump(mode="json") for item in evaluated.checklist]
+
+    def _etl_refreshed_values(
+        self, effective_values: dict[str, Any], events: list[dict[str, Any]], profile: ProfileDefinition
+    ) -> dict[str, Any]:
+        purchase_order = effective_values.get("purchase_order")
+        invoice = effective_values.get("invoice")
+        if not isinstance(purchase_order, dict) or not isinstance(invoice, dict):
+            return effective_values
+        if purchase_order.get("source") != "mock_po_etl" and "_po_lookup_status" not in purchase_order:
+            return effective_values
+        if not any("/api/mock-etl/purchase-orders" in entry for entry in profile.lookup_api):
+            return effective_values
+        edited_fields = {
+            event["details"].get("field")
+            for event in events
+            if event.get("event_type") == "field_edited" and isinstance(event.get("details"), dict)
+        }
+        candidates: list[Any] = []
+        if "invoice.purchase_order_number" in edited_fields:
+            candidates.append(invoice.get("purchase_order_number"))
+        if "purchase_order.purchase_order_number" in edited_fields:
+            candidates.append(purchase_order.get("purchase_order_number"))
+        resolved = None
+        for candidate in candidates:
+            if isinstance(candidate, str) and candidate.strip():
+                resolved = self.image_vs_image_service.resolve_po_from_etl(candidate)
+                if resolved is not None:
+                    break
+        if resolved is None:
+            return effective_values
+        for event in events:
+            if event.get("event_type") != "field_edited" or not isinstance(event.get("details"), dict):
+                continue
+            field = event["details"].get("field") or ""
+            if field.startswith("purchase_order."):
+                resolved[field.split(".", 1)[1]] = copy.deepcopy(event["details"].get("edited_value"))
+        values = copy.deepcopy(effective_values)
+        values["purchase_order"] = resolved
+        return values
 
     def _image_vs_api_checklist(self, effective_values: dict[str, Any], profile: ProfileDefinition) -> list[ChecklistItem]:
         service = self.image_vs_api_service

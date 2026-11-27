@@ -62,6 +62,17 @@ def post_three_document_inspection(client, fixture_id, files):
     )
 
 
+def post_etl_inspection(client, fixture_id, files, purchase_order_number=None):
+    payload = {
+        "fixture_id": fixture_id,
+        "billing_note_image_base64": base64.b64encode(files["billing_note"]).decode("ascii"),
+        "invoice_image_base64": base64.b64encode(files["invoice"]).decode("ascii"),
+    }
+    if purchase_order_number is not None:
+        payload["purchase_order_number"] = purchase_order_number
+    return client.post("/api/inspections/image-vs-image", json=payload)
+
+
 def test_matching_fixture_returns_all_passing_staged_result(tmp_path):
     service = ImageVsImageService(SQLiteRepository(str(tmp_path / "inspection.sqlite3")), ProfileRegistry())
     result = service.inspect(PNG_BYTES, PNG_BYTES, "matching")
@@ -469,3 +480,68 @@ def test_disabling_the_composite_rule_suppresses_identity_and_quantity_checks(tm
     checks = {item.rule_name for item in service.evaluate_extracted(two_documents, profile)}
 
     assert checks == {"purchase_order_number_match", "total_match"}
+
+
+@pytest.mark.parametrize("purchase_order_number", [None, "  SYN-PO-4500101  "])
+def test_synthetic_set_1_resolves_purchase_order_from_mock_etl(tmp_path, purchase_order_number):
+    settings = Settings(database_path=str(tmp_path / "inspection.sqlite3"))
+    client = TestClient(create_app(settings=settings))
+    files = generate_synthetic_billing_set("synthetic_set_1", "png")
+
+    response = post_etl_inspection(client, "synthetic_set_1", files, purchase_order_number)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["overall_status"] == "READY_TO_APPROVE"
+    assert body["reference_source"] == "mock_po_etl"
+    assert body["reference_status"] == "available"
+    assert "+mock-po-etl" in body["processing_node"]
+    assert len(body["checklist"]) == 10
+    assert all(item["status"] == "PASS" for item in body["checklist"])
+    purchase_order = body["extracted_data"]["purchase_order"]
+    assert purchase_order["purchase_order_number"] == "SYN-PO-4500101"
+    assert purchase_order["items"][0]["item_code"] == "BUY-MAT-901"
+    assert purchase_order["approver_signed"] is True
+
+
+def test_unknown_purchase_order_number_stages_purchase_order_lookup_warning(tmp_path):
+    settings = Settings(database_path=str(tmp_path / "inspection.sqlite3"))
+    client = TestClient(create_app(settings=settings))
+    files = generate_synthetic_billing_set("synthetic_set_1", "png")
+
+    response = post_etl_inspection(client, "synthetic_set_1", files, "SYN-PO-UNKNOWN")
+
+    assert response.status_code == 200
+    body = response.json()
+    checks = {item["rule_name"]: item for item in body["checklist"]}
+    assert body["overall_status"] == "NEEDS_REVIEW"
+    assert body["reference_source"] == "mock_po_etl"
+    assert body["reference_status"] == "not_found"
+    assert checks["purchase_order_lookup"]["status"] == "WARNING"
+    assert "SYN-PO-UNKNOWN" in checks["purchase_order_lookup"]["reason"]
+    assert body["extracted_data"]["purchase_order"]["_po_lookup_status"] == "not_found"
+
+
+def test_missing_purchase_order_image_requires_configured_lookup(tmp_path):
+    client, profile_directory = profile_client(tmp_path)
+    body = json.loads((profile_directory / "image_vs_image.json").read_text(encoding="utf-8"))
+    body["lookup_api"] = []
+    updated = client.put("/api/profiles/IMAGE_VS_IMAGE", json=body)
+    files = generate_synthetic_billing_set("synthetic_set_1", "png")
+
+    response = post_etl_inspection(client, "synthetic_set_1", files)
+
+    assert updated.status_code == 200
+    assert response.status_code == 400
+    assert "Mock PO ETL" in response.json()["detail"]
+
+
+def test_resolve_po_from_etl_returns_a_copy_and_handles_missing_values(tmp_path):
+    service = ImageVsImageService(SQLiteRepository(str(tmp_path / "inspection.sqlite3")), ProfileRegistry())
+
+    resolved = service.resolve_po_from_etl("  SYN-PO-4500101 ")
+    assert resolved["purchase_order_number"] == "SYN-PO-4500101"
+    resolved["items"].clear()
+    assert service.resolve_po_from_etl("SYN-PO-4500101")["items"]
+    assert service.resolve_po_from_etl("SYN-PO-UNKNOWN") is None
+    assert service.resolve_po_from_etl("   ") is None
