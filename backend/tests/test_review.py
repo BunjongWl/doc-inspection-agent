@@ -1,5 +1,7 @@
 import pytest
+from fastapi.testclient import TestClient
 
+from backend.app.config import Settings
 from backend.app.contracts import CheckStatus, ChecklistItem, InspectionResult, OverallStatus
 from backend.app.main import create_app
 from backend.app.profiles.registry import ProfileRegistry
@@ -54,6 +56,11 @@ def setup_review(tmp_path, extracted_data=None, status="NEEDS_REVIEW", reasoning
         }
     )
     return repository, ReviewService(repository, ProfileRegistry(), reasoning_provider)
+
+
+def review_client(repository, service):
+    app = create_app(settings=Settings(database_path=repository.database_path), review_service=service)
+    return TestClient(app)
 
 
 def test_edit_preserves_original_and_appends_audit_event(tmp_path):
@@ -176,11 +183,55 @@ def test_unknown_inspection_returns_not_found_without_audit_event(tmp_path):
     assert repository.list_audit_events("sample-inspection-001") == []
 
 
-def test_review_routes_are_registered_on_the_application(tmp_path):
-    app = create_app()
-    route_paths = {(route.path, tuple(sorted(route.methods or []))) for route in app.routes}
+def test_review_http_round_trip_edits_rechecks_and_confirms(tmp_path):
+    repository, service = setup_review(tmp_path)
+    client = review_client(repository, service)
 
-    assert ("/api/inspections/{inspection_id}", ("GET",)) in route_paths
-    assert ("/api/inspections/{inspection_id}/fields", ("PATCH",)) in route_paths
-    assert ("/api/inspections/{inspection_id}/recheck", ("POST",)) in route_paths
-    assert ("/api/inspections/{inspection_id}/confirm", ("POST",)) in route_paths
+    fetched = client.get("/api/inspections/sample-inspection-001")
+    assert fetched.status_code == 200
+    assert fetched.json()["human_values"]["quantity"] == []
+
+    edited = client.patch(
+        "/api/inspections/sample-inspection-001/fields",
+        json={"field": "quantity", "value": [2], "actor": "sample-reviewer", "reason": "Read quantity from page"},
+    )
+    assert edited.status_code == 200
+    assert edited.json()["human_values"]["quantity"] == [2]
+    assert edited.json()["original_result"]["extracted_data"]["quantity"] == []
+
+    rechecked = client.post("/api/inspections/sample-inspection-001/recheck", json={"actor": "sample-reviewer"})
+    assert rechecked.status_code == 200
+    assert rechecked.json()["status"] == "READY_TO_APPROVE"
+    assert all(item["status"] == "PASS" for item in rechecked.json()["checklist"])
+
+    confirmed = client.post(
+        "/api/inspections/sample-inspection-001/confirm",
+        json={"action": "confirm", "actor": "sample-reviewer", "reason": "All values checked"},
+    )
+    assert confirmed.status_code == 200
+    assert confirmed.json()["status"] == "CONFIRMED"
+
+    final = client.get("/api/inspections/sample-inspection-001")
+    assert final.status_code == 200
+    assert final.json()["status"] == "CONFIRMED"
+    events = final.json()["audit_events"]
+    assert [event["event_type"] for event in events] == ["field_edited", "rechecked", "decision"]
+    assert events[-1]["details"] == {"decision": "confirmed", "reason": "All values checked"}
+
+
+def test_http_confirmation_with_unresolved_check_returns_conflict_and_changes_nothing(tmp_path):
+    complete_values = {"date": "2026-11-26", "requester": "Sample Requester", "items": ["Sample Cable"], "quantity": [2], "unit": ["pieces"]}
+    repository, service = setup_review(tmp_path, complete_values, "READY_TO_APPROVE", UnresolvedCheckReasoningProvider())
+    client = review_client(repository, service)
+
+    refused = client.post(
+        "/api/inspections/sample-inspection-001/confirm",
+        json={"action": "confirm", "actor": "sample-reviewer", "reason": "Attempted confirmation"},
+    )
+
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == "checks are unresolved: signature_review"
+    fetched = client.get("/api/inspections/sample-inspection-001")
+    assert fetched.status_code == 200
+    assert fetched.json()["status"] == "READY_TO_APPROVE"
+    assert repository.list_audit_events("sample-inspection-001") == []
