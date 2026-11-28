@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type CSSProperties } from "react";
 
+import { AgentInsightsPanel } from "@/components/AgentInsightsPanel";
 import { AuditHistoryDrawer } from "@/components/AuditHistoryDrawer";
 import { StatusBadge, type StatusKind } from "@/components/StatusBadge";
 import {
@@ -12,6 +13,7 @@ import {
   formatRuleName,
   getReview,
   recheckInspection,
+  type AuditEvent,
   type ChecklistItem,
   type InspectionResult,
   type ProfileDefinition,
@@ -904,6 +906,16 @@ export function InspectionReviewPanel({
             </div>
           </div>
         </div>
+
+        <AgentInsightsPanel
+          inspectionId={review.inspection_id}
+          inspection={original}
+          actor={actor.trim() || "Sample Reviewer"}
+          auditEvents={review.audit_events}
+          onAuditEvents={(events: AuditEvent[]) =>
+            setReview((current) => (current ? { ...current, audit_events: events } : current))
+          }
+        />
 
         <div style={styles.section}>
           <h3 style={styles.subheading}>{t("Extracted fields")}</h3>
