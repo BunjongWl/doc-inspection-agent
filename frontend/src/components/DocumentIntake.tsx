@@ -37,8 +37,6 @@ type FixtureOption = {
   label: string;
 };
 
-const twoDocumentFixtures = new Set(["backdated_invoice"]);
-
 const fixtureOptions: Record<InspectionMode, FixtureOption[]> = {
   IMAGE_TO_RECORD: [],
   IMAGE_VS_IMAGE: [
@@ -472,7 +470,7 @@ function ImageField({ id, label, help, payload, error, busy, onFile, onDemo }: I
 }
 
 export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
-  const { t } = useLanguage();
+  const { locale, t } = useLanguage();
   const mode = (profile?.mode ?? "IMAGE_TO_RECORD") as InspectionMode;
   const [single, setSingle] = useState<DocumentPayload | null>(null);
   const [billingNote, setBillingNote] = useState<DocumentPayload | null>(null);
@@ -745,15 +743,16 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
             invoice,
             purchaseOrder: usesPoLookup ? null : purchaseOrder,
             purchaseOrderNumber: usesPoLookup ? purchaseOrderNumber : undefined,
-            billingNote: twoDocumentFixtures.has(fixtureId) ? null : billingNote,
+            billingNote,
             fixtureId,
           },
+          locale,
           controller.signal,
         );
       } else if (mode === "IMAGE_VS_API" && single) {
-        result = await inspectImageVsApi({ image: single, contractNo, fixtureId }, controller.signal);
+        result = await inspectImageVsApi({ image: single, contractNo, fixtureId }, locale, controller.signal);
       } else if (single) {
-        result = await inspectImageToRecord(single, controller.signal);
+        result = await inspectImageToRecord(single, locale, controller.signal);
       } else {
         throw new Error(t("Add a PDF or PNG document before running the inspection."));
       }

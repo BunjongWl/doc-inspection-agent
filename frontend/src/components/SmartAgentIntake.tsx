@@ -277,7 +277,7 @@ function DocumentIcon() {
 }
 
 export function SmartAgentIntake({ onInspection }: SmartAgentIntakeProps) {
-  const { t } = useLanguage();
+  const { locale, t } = useLanguage();
   const [staged, setStaged] = useState<StagedDocument[]>([]);
   const [fixtureId, setFixtureId] = useState(bundleOptions[0]?.value ?? "");
   const [hint, setHint] = useState("");
@@ -408,6 +408,7 @@ export function SmartAgentIntake({ onInspection }: SmartAgentIntakeProps) {
           hintText: hint,
           fixtureId,
         },
+        locale,
         controller.signal,
       );
       setStaged([]);

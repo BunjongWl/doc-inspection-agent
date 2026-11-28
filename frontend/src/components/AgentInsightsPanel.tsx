@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 
 import { SubMenuBar, type SubMenuTab } from "@/components/SubMenuBar";
-import { StatusBadge, type StatusKind } from "@/components/StatusBadge";
+import type { StatusKind } from "@/components/StatusBadge";
 import {
   askInspectionCopilot,
   draftInspectionMemo,
@@ -12,7 +12,7 @@ import {
   type ContextualAnomaly,
   type InspectionResult,
 } from "@/lib/api";
-import { useLanguage, type Translate } from "@/lib/i18n";
+import { localizeBackendText, localizeRiskLabel, localizeToolName, useLanguage, type Translate } from "@/lib/i18n";
 import { tokens } from "@/styles/tokens";
 
 type AgentInsightsPanelProps = {
@@ -51,6 +51,41 @@ const riskStatus: Record<"LOW" | "MEDIUM" | "HIGH", StatusKind> = {
 function stepTypeLabel(step: AgentStep, t: Translate) {
   const known = stepTypeLabels[step.step_type];
   return known ? t(known) : step.step_type;
+}
+
+function RiskIcon({ level }: { level: "LOW" | "MEDIUM" | "HIGH" }) {
+  const common = {
+    className: "badge-icon",
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 2,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    "aria-hidden": true,
+  };
+  if (level === "HIGH") {
+    return (
+      <svg {...common}>
+        <path d="m6 6 12 12" />
+        <path d="m18 6-12 12" />
+      </svg>
+    );
+  }
+  if (level === "MEDIUM") {
+    return (
+      <svg {...common}>
+        <path d="M12 3 2.5 20h19L12 3Z" />
+        <path d="M12 9v5" />
+        <path d="M12 17h.01" />
+      </svg>
+    );
+  }
+  return (
+    <svg {...common}>
+      <path d="M4 12.5 9 17.5 20 6.5" />
+    </svg>
+  );
 }
 
 function summarizeText(value: unknown) {
@@ -488,7 +523,9 @@ export function AgentInsightsPanel({
     setMemoError(null);
     try {
       const subject = memoSubject.trim();
-      await navigator.clipboard.writeText(subject ? `Subject: ${subject}\n\n${memo}` : memo);
+      await navigator.clipboard.writeText(
+        subject ? `${t("Subject: {value}", { value: subject })}\n\n${memo}` : memo,
+      );
       setMemoNotice(t("Email copied."));
     } catch {
       setMemoError(t("The email could not be copied. Select the subject and body and copy them."));
@@ -561,10 +598,13 @@ export function AgentInsightsPanel({
             <div style={styles.riskBlock} data-agent-risk>
               <div style={styles.blockHead}>
                 <h4 style={styles.blockTitle}>{t("Risk level")}</h4>
-                {riskLevel ? <StatusBadge status={riskStatus[riskLevel]} /> : null}
                 {riskLevel ? (
-                  <span className="meta-chip" data-agent-risk-level>
-                    {riskLevel}
+                  <span
+                    className={`badge badge--${riskStatus[riskLevel] === "FAIL" ? "danger" : riskStatus[riskLevel] === "WARNING" ? "warning" : "success"}`}
+                    data-agent-risk-level
+                  >
+                    <RiskIcon level={riskLevel} />
+                    {localizeRiskLabel(riskLevel, locale)}
                   </span>
                 ) : null}
               </div>
@@ -572,12 +612,12 @@ export function AgentInsightsPanel({
                 <ol style={styles.briefList} data-agent-brief>
                   {briefLines.map((line, index) => (
                     <li style={styles.briefItem} key={`${index}-${line}`}>
-                      {line}
+                      {localizeBackendText(line, locale)}
                     </li>
                   ))}
                 </ol>
               ) : inspection.executive_summary ? (
-                <p style={styles.text}>{inspection.executive_summary}</p>
+                <p style={styles.text}>{localizeBackendText(inspection.executive_summary, locale)}</p>
               ) : null}
             </div>
           ) : null}
@@ -587,7 +627,7 @@ export function AgentInsightsPanel({
               <h4 style={styles.blockTitle}>{t("Executive summary")}</h4>
               <p style={styles.text}>
                 {inspection.executive_summary && inspection.executive_summary.trim().length > 0
-                  ? inspection.executive_summary
+                  ? localizeBackendText(inspection.executive_summary, locale)
                   : t("No executive summary was recorded for this run.")}
               </p>
             </div>
@@ -596,7 +636,7 @@ export function AgentInsightsPanel({
               <h4 style={styles.blockTitle}>{t("Recommended action")}</h4>
               <p style={styles.strongText}>
                 {inspection.recommended_action && inspection.recommended_action.trim().length > 0
-                  ? inspection.recommended_action
+                  ? localizeBackendText(inspection.recommended_action, locale)
                   : t("No recommended action was recorded for this run.")}
               </p>
             </div>
@@ -628,15 +668,17 @@ export function AgentInsightsPanel({
                         >
                           {t(anomaly.severity === "WARNING" ? "WARNING" : "INFO")}
                         </span>
-                        <p style={styles.anomalyTitle}>{anomaly.title}</p>
+                        <p style={styles.anomalyTitle}>{localizeBackendText(anomaly.title, locale)}</p>
                       </div>
-                      <p style={styles.text}>{anomaly.detail}</p>
+                      <p style={styles.text}>{localizeBackendText(anomaly.detail, locale)}</p>
                       {anomaly.evidence ? (
-                        <p style={styles.muted}>{anomaly.evidence}</p>
+                        <p style={styles.muted}>{localizeBackendText(anomaly.evidence, locale)}</p>
                       ) : null}
                       {anomaly.remediation ? (
                         <p style={styles.remediation} data-agent-remediation>
-                          {t("Remediation: {value}", { value: anomaly.remediation })}
+                          {t("Remediation: {value}", {
+                            value: localizeBackendText(anomaly.remediation, locale),
+                          })}
                         </p>
                       ) : null}
                     </li>
@@ -666,18 +708,20 @@ export function AgentInsightsPanel({
                         </span>
                         <span className="badge badge--neutral">{stepTypeLabel(step, t)}</span>
                         {step.tool_name ? (
-                          <span className="badge badge--neutral">{step.tool_name}</span>
+                          <span className="badge badge--neutral">
+                            {localizeToolName(step.tool_name, locale)}
+                          </span>
                         ) : null}
                       </div>
-                      <p style={styles.text}>{step.summary}</p>
+                      <p style={styles.text}>{localizeBackendText(step.summary, locale)}</p>
                       {step.input_summary ? (
                         <p style={styles.muted}>
-                          {t("Input: {value}", { value: step.input_summary })}
+                          {t("Input: {value}", { value: localizeBackendText(step.input_summary, locale) })}
                         </p>
                       ) : null}
                       {step.output_summary ? (
                         <p style={styles.muted}>
-                          {t("Output: {value}", { value: step.output_summary })}
+                          {t("Output: {value}", { value: localizeBackendText(step.output_summary, locale) })}
                         </p>
                       ) : null}
                     </li>
@@ -764,13 +808,17 @@ export function AgentInsightsPanel({
           <textarea
             id="agent-memo-body"
             readOnly
-            value={memo}
+            value={localizeBackendText(memo, locale)}
             placeholder={t("Draft a vendor memo to see it here.")}
             style={styles.memoBox}
             data-agent-memo-body
           />
           {memoAction ? (
-            <p style={styles.muted}>{t("Recommended action: {value}", { value: memoAction })}</p>
+            <p style={styles.muted}>
+              {t("Recommended action: {value}", {
+                value: localizeBackendText(memoAction, locale),
+              })}
+            </p>
           ) : null}
           {memoNotice ? (
             <p style={styles.statusLine} role="status" aria-live="polite">
@@ -819,14 +867,14 @@ export function AgentInsightsPanel({
               <ul style={styles.chatList} data-agent-copilot-history>
                 {copilotTurns.map((turn) => (
                   <li style={styles.chatItem} key={turn.id}>
-                    <p style={styles.strongText}>{turn.question}</p>
-                    <p style={styles.text}>{turn.answer}</p>
+                    <p style={styles.strongText}>{localizeBackendText(turn.question, locale)}</p>
+                    <p style={styles.text}>{localizeBackendText(turn.answer, locale)}</p>
                     {turn.tools.length > 0 ? (
                       <div style={styles.chipRow}>
                         <span style={styles.muted}>{t("Tools used:")}</span>
                         {turn.tools.map((tool) => (
                           <span className="badge badge--neutral" key={tool}>
-                            {tool}
+                            {localizeToolName(tool, locale)}
                           </span>
                         ))}
                       </div>

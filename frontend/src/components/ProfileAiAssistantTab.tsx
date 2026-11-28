@@ -5,21 +5,50 @@ import { useRef, useState, type CSSProperties } from "react";
 import {
   describeValue,
   fetchProfileCorrections,
-  formatRuleName,
   synthesizeProfileDraft,
   type ProfileCorrections,
   type ProfileDefinition,
   type ProfileSuggestion,
   type ProfileSuggestionKind,
 } from "@/lib/api";
-import { useLanguage } from "@/lib/i18n";
+import {
+  localizeBackendText,
+  localizeFieldPath,
+  localizeRuleName,
+  useLanguage,
+  type Locale,
+} from "@/lib/i18n";
 import { tokens } from "@/styles/tokens";
 
 type ProfileAiAssistantTabProps = {
   profile: ProfileDefinition;
   disabled: boolean;
   onApply: (patch: Partial<ProfileDefinition>) => void;
+  session: ProfileAiAssistantSession;
+  onSessionChange: (
+    update: Partial<ProfileAiAssistantSession> | ((current: ProfileAiAssistantSession) => ProfileAiAssistantSession),
+  ) => void;
 };
+
+export type ProfileAiAssistantSession = {
+  prompt: string;
+  promptError: string | null;
+  synthesisSummary: string | null;
+  changes: Array<{ field: string; before: unknown; after: unknown }>;
+  corrections: ProfileCorrections | null;
+  appliedIds: string[];
+};
+
+export function createProfileAiAssistantSession(): ProfileAiAssistantSession {
+  return {
+    prompt: "",
+    promptError: null,
+    synthesisSummary: null,
+    changes: [],
+    corrections: null,
+    appliedIds: [],
+  };
+}
 
 const samplePrompts = [
   "Travel toll and fuel receipts must be rejected when they are dated on a weekend, and no claim may exceed a 2,000 THB cap.",
@@ -46,9 +75,16 @@ const changeFieldLabels: Record<string, string> = {
   item_aliases: "Item aliases",
 };
 
-function changeFieldLabel(field: string, t: (text: string) => string) {
+function changeFieldLabel(field: string, t: (text: string) => string, locale: Locale) {
   const label = changeFieldLabels[field];
-  return label ? t(label) : formatRuleName(field);
+  return label ? t(label) : localizeRuleName(field, locale);
+}
+
+function displayChangeValue(value: unknown, locale: Locale) {
+  return describeValue(value)
+    .split(", ")
+    .map((part) => localizeBackendText(part, locale))
+    .join(", ");
 }
 
 const styles = {
@@ -255,42 +291,40 @@ function suggestionPatch(
   return {};
 }
 
-export function ProfileAiAssistantTab({ profile, disabled, onApply }: ProfileAiAssistantTabProps) {
+export function ProfileAiAssistantTab({
+  profile,
+  disabled,
+  onApply,
+  session,
+  onSessionChange,
+}: ProfileAiAssistantTabProps) {
   const { locale, t } = useLanguage();
   const promptRef = useRef<HTMLTextAreaElement | null>(null);
-  const [prompt, setPrompt] = useState("");
-  const [promptError, setPromptError] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const [generateError, setGenerateError] = useState<string | null>(null);
-  const [synthesisSummary, setSynthesisSummary] = useState<string | null>(null);
-  const [changes, setChanges] = useState<Array<{ field: string; before: unknown; after: unknown }>>(
-    [],
-  );
-  const [corrections, setCorrections] = useState<ProfileCorrections | null>(null);
   const [learning, setLearning] = useState(false);
   const [learnError, setLearnError] = useState<string | null>(null);
-  const [appliedIds, setAppliedIds] = useState<string[]>([]);
+
+  const { prompt, promptError, synthesisSummary, changes, corrections, appliedIds } = session;
+  const patch = (update: Partial<ProfileAiAssistantSession>) => onSessionChange(update);
 
   const busy = disabled || generating || learning;
 
   const generateDraft = async () => {
     const text = prompt.trim();
     if (text.length === 0) {
-      setPromptError(t("Enter a profile instruction before generating a draft."));
+      patch({ promptError: t("Enter a profile instruction before generating a draft.") });
       setGenerateError(null);
       promptRef.current?.focus();
       return;
     }
-    setPromptError(null);
+    patch({ promptError: null, synthesisSummary: null, changes: [] });
     setGenerateError(null);
-    setSynthesisSummary(null);
-    setChanges([]);
     setGenerating(true);
     try {
       const result = await synthesizeProfileDraft(profile.profile_id, text, locale);
       onApply(result.draft_profile);
-      setChanges(result.applied_changes);
-      setSynthesisSummary(result.synthesis_summary);
+      patch({ changes: result.applied_changes, synthesisSummary: result.synthesis_summary });
     } catch (error: unknown) {
       setGenerateError(
         error instanceof Error && error.message.trim().length > 0
@@ -307,8 +341,7 @@ export function ProfileAiAssistantTab({ profile, disabled, onApply }: ProfileAiA
     setLearning(true);
     try {
       const result = await fetchProfileCorrections(profile.profile_id, locale);
-      setCorrections(result);
-      setAppliedIds([]);
+      patch({ corrections: result, appliedIds: [] });
     } catch (error: unknown) {
       setLearnError(
         error instanceof Error && error.message.trim().length > 0
@@ -322,11 +355,12 @@ export function ProfileAiAssistantTab({ profile, disabled, onApply }: ProfileAiA
 
   const applySuggestion = (suggestion: ProfileSuggestion) => {
     onApply(suggestionPatch(suggestion, profile));
-    setAppliedIds((current) =>
-      current.includes(suggestion.suggestion_id)
-        ? current
-        : [...current, suggestion.suggestion_id],
-    );
+    onSessionChange((current) => ({
+      ...current,
+      appliedIds: current.appliedIds.includes(suggestion.suggestion_id)
+        ? current.appliedIds
+        : [...current.appliedIds, suggestion.suggestion_id],
+    }));
   };
 
   const patterns = corrections?.edit_patterns ?? [];
@@ -366,8 +400,7 @@ export function ProfileAiAssistantTab({ profile, disabled, onApply }: ProfileAiA
             aria-invalid={promptError ? true : undefined}
             aria-describedby={promptError ? "profile-ai-prompt-error" : undefined}
             onChange={(event) => {
-              setPrompt(event.target.value);
-              setPromptError(null);
+              patch({ prompt: event.target.value, promptError: null });
             }}
           />
           {promptError ? (
@@ -384,8 +417,7 @@ export function ProfileAiAssistantTab({ profile, disabled, onApply }: ProfileAiA
               className="button-secondary button-small"
               disabled={busy}
               onClick={() => {
-                setPrompt(t(sample));
-                setPromptError(null);
+                patch({ prompt: t(sample), promptError: null });
               }}
             >
               {t(sample)}
@@ -424,19 +456,19 @@ export function ProfileAiAssistantTab({ profile, disabled, onApply }: ProfileAiA
         {synthesisSummary ? (
           <div style={styles.result} data-profile-ai-changes>
             <p style={styles.status} role="status" aria-live="polite">
-              {synthesisSummary}
+              {localizeBackendText(synthesisSummary, locale)}
             </p>
             <p style={styles.label}>{t("Applied changes")}</p>
             {changes.length > 0 ? (
               <ul style={styles.changeList}>
                 {changes.map((change) => (
                   <li style={styles.changeItem} key={change.field}>
-                    <p style={styles.suggestionTitle}>{changeFieldLabel(change.field, t)}</p>
+                    <p style={styles.suggestionTitle}>{changeFieldLabel(change.field, t, locale)}</p>
                     <p style={styles.changeValue}>
-                      {t("Before: {value}", { value: describeValue(change.before) })}
+                      {t("Before: {value}", { value: displayChangeValue(change.before, locale) })}
                     </p>
                     <p style={styles.changeValue}>
-                      {t("After: {value}", { value: describeValue(change.after) })}
+                      {t("After: {value}", { value: displayChangeValue(change.after, locale) })}
                     </p>
                   </li>
                 ))}
@@ -493,7 +525,7 @@ export function ProfileAiAssistantTab({ profile, disabled, onApply }: ProfileAiA
         {corrections ? (
           <div style={styles.result} data-profile-ai-learning>
             <p style={styles.status} role="status" aria-live="polite">
-              {corrections.summary}
+              {localizeBackendText(corrections.summary, locale)}
             </p>
             <div style={styles.head}>
               <p style={styles.label}>{t("Field edit patterns")}</p>
@@ -509,7 +541,7 @@ export function ProfileAiAssistantTab({ profile, disabled, onApply }: ProfileAiA
                 {patterns.map((pattern, index) => (
                   <li style={styles.suggestion} key={`${pattern.field}-${index}`}>
                     <div style={styles.suggestionHead}>
-                      <p style={styles.suggestionTitle}>{formatRuleName(pattern.field)}</p>
+                      <p style={styles.suggestionTitle}>{localizeFieldPath(pattern.field, locale)}</p>
                       <span className="badge badge--neutral">
                         {t("{count} edits", { count: pattern.count })}
                       </span>
@@ -534,12 +566,12 @@ export function ProfileAiAssistantTab({ profile, disabled, onApply }: ProfileAiA
                 {suggestions.map((suggestion) => (
                   <li style={styles.suggestion} key={suggestion.suggestion_id}>
                     <div style={styles.suggestionHead}>
-                      <p style={styles.suggestionTitle}>{suggestion.title}</p>
+                      <p style={styles.suggestionTitle}>{localizeBackendText(suggestion.title, locale)}</p>
                       <span className="badge badge--neutral">
                         {t(suggestionKindLabels[suggestion.kind])}
                       </span>
                     </div>
-                    <p style={styles.changeValue}>{suggestion.reason}</p>
+                    <p style={styles.changeValue}>{localizeBackendText(suggestion.reason, locale)}</p>
                     <div style={styles.actionRow}>
                       {appliedIds.includes(suggestion.suggestion_id) ? (
                         <span className="badge badge--success">{t("Applied")}</span>

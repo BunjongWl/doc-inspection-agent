@@ -10,7 +10,6 @@ import {
   confirmInspection,
   describeValue,
   editInspectionField,
-  formatRuleName,
   getReview,
   recheckInspection,
   type AuditEvent,
@@ -20,7 +19,16 @@ import {
   type ReviewPayload,
   type ReviewStatus,
 } from "@/lib/api";
-import { localizeDefaultText, useLanguage, type Translate } from "@/lib/i18n";
+import {
+  localizeBackendText,
+  localizeDefaultText,
+  localizeFieldPath,
+  localizeMode,
+  localizeRiskLabel,
+  localizeRuleName,
+  useLanguage,
+  type Translate,
+} from "@/lib/i18n";
 import { tokens } from "@/styles/tokens";
 
 type InspectionReviewPanelProps = {
@@ -508,11 +516,33 @@ function runtimeStatusFor(processingNode: string): StatusKind {
   return processingNode.toLowerCase().includes("mock") ? "MOCK" : "LIVE";
 }
 
-function riskStatusFor(level: "LOW" | "MEDIUM" | "HIGH"): StatusKind {
-  if (level === "HIGH") {
-    return "FAIL";
-  }
-  return level === "MEDIUM" ? "WARNING" : "PASS";
+function RiskCrossIcon() {
+  return (
+    <svg
+      className="badge-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="m6 6 12 12" />
+      <path d="m18 6-12 12" />
+    </svg>
+  );
+}
+
+function RiskBadge({ level }: { level: "LOW" | "MEDIUM" | "HIGH" }) {
+  const { locale } = useLanguage();
+  const tone = level === "HIGH" ? "danger" : level === "MEDIUM" ? "warning" : "success";
+  return (
+    <span className={`badge badge--${tone}`} data-risk-badge>
+      {level === "HIGH" ? <RiskCrossIcon /> : level === "MEDIUM" ? <AlertIcon /> : <CheckIcon />}
+      {localizeRiskLabel(level, locale)}
+    </span>
+  );
 }
 
 function evidenceFor(result: InspectionResult, field: string) {
@@ -674,7 +704,7 @@ export function InspectionReviewPanel({
       applyReview(payload, false);
       setNotice(
         t("Saved the edit to {field}. Run recheck to recalculate the checklist.", {
-          field: editField,
+          field: localizeFieldPath(editField, locale),
         }),
       );
     } catch (error: unknown) {
@@ -698,7 +728,7 @@ export function InspectionReviewPanel({
     }
     setBusy("recheck");
     try {
-      const payload = await recheckInspection(inspection.inspection_id, actor.trim());
+      const payload = await recheckInspection(inspection.inspection_id, actor.trim(), locale);
       applyReview(payload);
       setNotice(t("Checklist recalculated from the current human values."));
     } catch (error: unknown) {
@@ -842,12 +872,14 @@ export function InspectionReviewPanel({
           <div>
             <dt style={styles.summaryLabel}>{t("Profile")}</dt>
             <dd style={styles.summaryValue}>
-              <span className="identifier">{review.profile_id}</span>
+              <span className="identifier">
+                {localizeDefaultText(profile?.name?.trim() ?? "", locale) || review.profile_id}
+              </span>
             </dd>
           </div>
           <div>
             <dt style={styles.summaryLabel}>{t("Mode")}</dt>
-            <dd style={styles.summaryValue}>{original.mode}</dd>
+            <dd style={styles.summaryValue}>{localizeMode(original.mode, locale)}</dd>
           </div>
           <div>
             <dt style={styles.summaryLabel}>{t("AI result")}</dt>
@@ -859,10 +891,7 @@ export function InspectionReviewPanel({
             <dt style={styles.summaryLabel}>{t("Risk level")}</dt>
             <dd style={styles.summaryValue}>
               {original.risk_level ? (
-                <>
-                  <StatusBadge status={riskStatusFor(original.risk_level)} />
-                  <span className="meta-chip">{original.risk_level}</span>
-                </>
+                <RiskBadge level={original.risk_level} />
               ) : (
                 t("not set")
               )}
@@ -872,7 +901,7 @@ export function InspectionReviewPanel({
             <dt style={styles.summaryLabel}>{t("Processing node")}</dt>
             <dd style={styles.summaryValue}>
               <StatusBadge status={runtimeStatusFor(original.processing_node)} />
-              <span className="identifier">{original.processing_node}</span>
+              <span className="identifier">{localizeBackendText(original.processing_node, locale)}</span>
             </dd>
           </div>
           <div>
@@ -912,7 +941,7 @@ export function InspectionReviewPanel({
                 value={actor}
                 autoComplete="off"
                 spellCheck={false}
-                placeholder="Sample Reviewer"
+                placeholder={t("Sample Reviewer")}
                 disabled={busy !== null}
                 style={styles.input}
                 aria-invalid={actorError ? true : undefined}
@@ -930,7 +959,7 @@ export function InspectionReviewPanel({
         <AgentInsightsPanel
           inspectionId={review.inspection_id}
           inspection={original}
-          actor={actor.trim() || "Sample Reviewer"}
+          actor={actor.trim() || t("Sample Reviewer")}
           auditEvents={review.audit_events}
           onAuditEvents={(events: AuditEvent[]) =>
             setReview((current) => (current ? { ...current, audit_events: events } : current))
@@ -954,7 +983,7 @@ export function InspectionReviewPanel({
                 <div style={styles.fieldRow} key={field} data-field={field}>
                   <div style={styles.fieldCell}>
                     <p style={styles.fieldLabel}>{t("Field")}</p>
-                    <p style={styles.fieldValueStrong}>{field}</p>
+                    <p style={styles.fieldValueStrong}>{localizeFieldPath(field, locale)}</p>
                   </div>
                   <div style={styles.fieldCell}>
                     <p style={styles.fieldLabel}>{t("Original AI value")}</p>
@@ -986,7 +1015,7 @@ export function InspectionReviewPanel({
                     <button
                       type="button"
                       className="button-secondary button-small"
-                      aria-label={t("Select field {field}", { field })}
+                      aria-label={t("Select field {field}", { field: localizeFieldPath(field, locale) })}
                       aria-pressed={editField === field}
                       disabled={busy !== null}
                       onClick={() => setEditField(field)}
@@ -1018,7 +1047,7 @@ export function InspectionReviewPanel({
                 >
                   {extractedFields.map((field) => (
                     <option value={field} key={field}>
-                      {field}
+                      {localizeFieldPath(field, locale)}
                     </option>
                   ))}
                 </select>
@@ -1152,13 +1181,13 @@ export function InspectionReviewPanel({
                 <tbody>
                   {checklist.map((item, index) => (
                     <tr key={`${item.rule_name}-${index}`}>
-                      <td style={styles.tableCellStrong}>{formatRuleName(item.rule_name)}</td>
+                      <td style={styles.tableCellStrong}>{localizeRuleName(item.rule_name, locale)}</td>
                       <td style={styles.tableCell}>{displayText(item.doc_1_value, t)}</td>
                       <td style={styles.tableCell}>{displayText(item.reference_value, t)}</td>
                       <td style={styles.tableCell}>
                         <StatusBadge status={item.status} />
                       </td>
-                      <td style={styles.tableCell}>{item.reason}</td>
+                      <td style={styles.tableCell}>{localizeBackendText(item.reason, locale)}</td>
                     </tr>
                   ))}
                 </tbody>

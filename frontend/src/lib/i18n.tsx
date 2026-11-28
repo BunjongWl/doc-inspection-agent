@@ -775,6 +775,7 @@ const thaiMessages: Record<string, string> = {
     "ไม่สามารถคัดลอกอีเมลได้ เลือกหัวเรื่องและเนื้อหาแล้วคัดลอกเอง",
   "3-doc billing: +450 freight charge in note vs PO": "ชุดวางบิล 3 เอกสาร: ค่าขนส่ง +450 ในใบวางบิลแต่ไม่ตรงกับใบสั่งซื้อ",
   "3-doc billing: invoice dated before PO approval": "ชุดวางบิล 3 เอกสาร: ใบแจ้งหนี้ลงวันที่ก่อนอนุมัติใบสั่งซื้อ",
+  "Sample Reviewer": "ผู้ตรวจทานตัวอย่าง",
   "not set": "ยังไม่ระบุ",
 };
 
@@ -789,6 +790,249 @@ const defaultProfileText: Record<string, string> = {
   "Sample Materials Desk": "ตัวอย่างฝ่ายวัสดุ",
   "Review material request": "ตรวจทานใบขอเบิกวัสดุ",
 };
+
+const modeText: Record<string, string> = {
+  IMAGE_VS_IMAGE: "เทียบเอกสารหลายฉบับ",
+  IMAGE_VS_API: "เทียบเอกสารกับฐานข้อมูล API",
+  IMAGE_TO_RECORD: "แปลงฟอร์มเป็นบันทึกข้อมูล",
+};
+
+const riskText: Record<string, string> = {
+  HIGH: "ความเสี่ยงสูง",
+  MEDIUM: "ความเสี่ยงปานกลาง",
+  LOW: "ความเสี่ยงต่ำ",
+};
+
+const roleText: Record<string, string> = {
+  billing_note: "ใบวางบิล",
+  invoice: "ใบแจ้งหนี้",
+  purchase_order: "ใบสั่งซื้อ",
+  equipment_return: "ใบคืนอุปกรณ์",
+  material_request: "ใบขอเบิกวัสดุ",
+  return_form: "แบบฟอร์มคืนอุปกรณ์",
+};
+
+const documentText: Record<string, string> = {
+  billing_note: "ใบวางบิล",
+  invoice: "ใบแจ้งหนี้",
+  purchase_order: "ใบสั่งซื้อ",
+  return_form: "แบบฟอร์มคืนอุปกรณ์",
+  material_request: "ใบขอเบิกวัสดุ",
+  document: "เอกสาร",
+};
+
+const fieldText: Record<string, string> = {
+  billing_note_number: "เลขที่ใบวางบิล",
+  invoice_number: "เลขที่ใบแจ้งหนี้",
+  purchase_order_number: "เลขที่ใบสั่งซื้อ",
+  contract_no: "เลขที่สัญญา",
+  asset_id: "รหัสทรัพย์สิน",
+  returned_quantity: "จำนวนที่คืน",
+  items: "รายการสินค้า",
+  quantities: "จำนวน",
+  quantity: "จำนวน",
+  unit: "หน่วย",
+  totals: "ยอดรวม",
+  total: "ยอดรวม",
+  subtotal: "ยอดก่อนภาษี",
+  vat: "ภาษีมูลค่าเพิ่ม",
+  is_tax_invoice: "เป็นใบกำกับภาษี",
+  approver_signed: "ลายเซ็นผู้อนุมัติ",
+  billing_note_signed: "ลายเซ็นใบวางบิล",
+  invoice_signed: "ลายเซ็นใบแจ้งหนี้",
+  signed: "ลายเซ็น",
+  signature_present: "มีลายเซ็น",
+  date: "วันที่",
+  due_date: "วันครบกำหนด",
+  requester: "ผู้ขอ",
+  vendor_name: "ชื่อผู้ขาย",
+  vendor: "ผู้ขาย",
+  document_date: "วันที่เอกสาร",
+  delivery_date: "วันที่ส่งมอบ",
+  po_date: "วันที่ใบสั่งซื้อ",
+  billing_date: "วันที่ใบวางบิล",
+  invoice_date: "วันที่ใบแจ้งหนี้",
+  line_total: "ยอดรวมรายการ",
+  unit_price: "ราคาต่อหน่วย",
+  freight_charge: "ค่าขนส่ง",
+  shipping_charge: "ค่าจัดส่ง",
+  remarks: "หมายเหตุ",
+  footnote: "เชิงอรรถ",
+  tax_id: "เลขประจำตัวผู้เสียภาษี",
+  item_code: "รหัสสินค้า",
+  name: "ชื่อ",
+  price: "ราคา",
+  net_unit_price: "ราคาต่อหน่วยสุทธิ",
+  amount: "จำนวนเงิน",
+  freight: "ค่าขนส่ง",
+  discount: "ส่วนลด",
+  notes: "หมายเหตุ",
+  reason: "เหตุผล",
+  status: "สถานะ",
+  address: "ที่อยู่",
+};
+
+const ruleNameText: Record<string, string> = {
+  billing_invoice_number_match: "เลขที่ใบแจ้งหนี้ตรงกับใบวางบิล",
+  billing_total_match: "ยอดรวมใบวางบิลตรงกับใบแจ้งหนี้",
+  purchase_order_number_match: "เลขที่ใบสั่งซื้อตรงกัน",
+  item_and_quantity_match: "รายการและจำนวนตรงกัน",
+  item_identity_match: "รายการสินค้าตรงกัน",
+  quantity_match: "จำนวนสินค้าตรงกัน",
+  total_match: "ยอดรวมตรงกัน",
+  tax_invoice_header_check: "ตรวจหัวใบกำกับภาษี",
+  po_approver_signature_check: "ตรวจลายเซ็นผู้อนุมัติใบสั่งซื้อ",
+  billing_note_signature_check: "ตรวจลายเซ็นใบวางบิล",
+  invoice_signature_check: "ตรวจลายเซ็นใบแจ้งหนี้",
+  required_fields_present: "มีข้อมูลครบทุกช่องที่จำเป็น",
+  signature_review: "ตรวจลายเซ็น",
+  asset_id_match: "รหัสทรัพย์สินตรงกัน",
+  returned_quantity_match: "จำนวนที่คืนตรงกัน",
+  purchase_order_lookup: "ค้นหาใบสั่งซื้ออ้างอิง",
+  document_fields: "ฟิลด์เอกสาร",
+  required_fields: "ฟิลด์ที่จำเป็น",
+  missing_status: "สถานะเมื่อข้อมูลขาด",
+  document_field: "ฟิลด์ในเอกสาร",
+  reference_field: "ฟิลด์ในข้อมูลอ้างอิง",
+  field: "ฟิลด์",
+  name_label: "ชื่อที่แสดง",
+  department: "หน่วยงาน",
+  action_label: "ข้อความปุ่มยืนยัน",
+  input_types: "ประเภทไฟล์นำเข้า",
+  fields: "ฟิลด์ข้อมูล",
+  lookup_api: "ปลายทาง API ค้นหาอ้างอิง",
+  export_endpoint: "ปลายทางส่งออกที่ยืนยันแล้ว",
+  rules: "กฎการตรวจ",
+  warning_conditions: "เงื่อนไขคำเตือน",
+  ai_policies: "นโยบาย AI ภาษาธรรมชาติ",
+  item_aliases: "ชื่อเรียกแทนรายการ",
+  table: "ตาราง",
+  operator: "ตัวดำเนินการ",
+  compare: "การเปรียบเทียบ",
+};
+
+const toolNameText: Record<string, string> = {
+  lookup_purchase_order_tool: "ค้นหาใบสั่งซื้ออ้างอิง",
+  lookup_contract_tool: "ค้นหาสัญญาอ้างอิง",
+  check_duplicate_history_tool: "ตรวจประวัติเลขเอกสารซ้ำ",
+  verify_line_math_tool: "ตรวจคำนวณยอดรายบรรทัดและภาษี",
+  investigate_root_causes_tool: "วิเคราะห์สาเหตุยอดเงินไม่ตรง",
+};
+
+const backendText: Record<string, string> = {
+  "mock-ocr+deterministic-checks": "OCR จำลอง + ตรวจตามกฎ",
+  "live-ocr+deterministic-checks": "OCR เชื่อมต่อ + ตรวจตามกฎ",
+  "live-ocr+live-reasoning": "OCR เชื่อมต่อ + วิเคราะห์ด้วย LLM",
+  "stored-result": "ผลลัพธ์ที่บันทึกไว้",
+  "Sample Reviewer": "ผู้ตรวจทานตัวอย่าง",
+  none: "ไม่มี",
+  "not set": "ยังไม่ระบุ",
+  "record found": "พบข้อมูล",
+  "no ETL record found": "ไม่พบข้อมูล ETL",
+  "reference found": "พบข้อมูลอ้างอิง",
+  "no reference record found": "ไม่พบข้อมูลอ้างอิง",
+  "missing purchase order number": "ไม่พบเลขที่ใบสั่งซื้อ",
+  "missing contract number": "ไม่พบเลขที่สัญญา",
+  "no document numbers": "ไม่พบเลขที่เอกสาร",
+  "memo written": "เขียนหนังสือแล้ว",
+  "memo not needed": "ไม่ต้องเขียนหนังสือ",
+  "record found.": "พบข้อมูล",
+  PASS: "ผ่าน",
+  FAIL: "ไม่ผ่าน",
+  WARNING: "คำเตือน",
+  NEEDS_REVIEW: "ต้องตรวจทาน",
+  READY_TO_APPROVE: "พร้อมอนุมัติ",
+  CONFIRMED: "ยืนยันแล้ว",
+  HIGH: "ความเสี่ยงสูง",
+  MEDIUM: "ความเสี่ยงปานกลาง",
+  LOW: "ความเสี่ยงต่ำ",
+  unreadable_identifier: "อ่านข้อมูลระบุเอกสารไม่ได้",
+  ambiguous_item_name: "ชื่อสินค้ากำกวม",
+  unclear_amount: "ยอดเงินไม่ชัดเจน",
+  uncertain_handwriting: "ลายมืออ่านยาก",
+  missing_required_field: "ขาดช่องข้อมูลที่จำเป็น",
+  signature_unclear: "ลายเซ็นไม่ชัดเจน",
+  missing_contract_reference: "ไม่พบเลขที่สัญญาอ้างอิง",
+  contract_not_found: "ไม่พบสัญญาอ้างอิง",
+  reference_service_unavailable: "บริการข้อมูลอ้างอิงไม่พร้อมใช้งาน",
+  "Document is not a tax invoice": "เอกสารไม่ใช่ใบกำกับภาษี",
+  "Required signature is missing": "ไม่พบลายเซ็นที่จำเป็น",
+  "Invoice is dated before its purchase order": "ใบแจ้งหนี้ลงวันที่ก่อนใบสั่งซื้อ",
+  "Delivery is dated before its purchase order": "การส่งมอบลงวันที่ก่อนใบสั่งซื้อ",
+  "Billing note is dated before its invoice": "ใบวางบิลลงวันที่ก่อนใบแจ้งหนี้",
+  "One or more checklist items failed": "มีรายการตรวจที่ไม่ผ่าน",
+  "Document total does not match the line arithmetic": "ยอดรวมเอกสารไม่ตรงกับการคำนวณรายการ",
+  "Looked up the purchase order in the Mock PO ETL data": "ค้นหาใบสั่งซื้อในข้อมูล Mock PO ETL",
+  "Looked up the contract in the mock reference data": "ค้นหาเลขที่สัญญาในข้อมูลอ้างอิงจำลอง",
+  "Scanned stored inspections for duplicate document numbers": "ตรวจสอบประวัติการตรวจที่บันทึกไว้เพื่อหาเลขที่เอกสารซ้ำ",
+  "Recomputed every priced line and the 7% VAT total": "คำนวณราคาทุกรายการและยอดรวมภาษีมูลค่าเพิ่ม 7% ใหม่",
+  "Traced a failing document total to its documented root cause": "สืบหาสาเหตุของยอดรวมเอกสารที่ไม่ผ่านไปยังค่าใช้จ่ายที่ระบุไว้",
+  "Scanned for contextual anomalies beyond the fixed checklist": "ตรวจหาความผิดปกติเชิงบริบทนอกเหนือรายการตรวจคงที่",
+  "Evaluated the profile's natural-language AI policies": "ตรวจสอบนโยบาย AI ที่เป็นภาษาธรรมชาติของโปรไฟล์",
+  "Synthesized the executive summary and vendor memo": "สรุปผู้บริหารและร่างหนังสือถึงผู้ขาย",
+  "0 document role(s)": "ไม่มีบทบาทเอกสาร",
+};
+
+const backendPatternText: Array<[RegExp, (match: RegExpMatchArray) => string]> = [
+  [/^(.+) is missing from one or both documents$/, (match) => `ไม่พบ${match[1]}ในเอกสารอย่างน้อยหนึ่งฉบับ`],
+  [/^(.+) matches$/, (match) => `${match[1]}ตรงกัน`],
+  [/^(.+) does not match$/, (match) => `${match[1]}ไม่ตรงกัน`],
+  [/^All (\d+) item rows match$/, (match) => `รายการสินค้าทั้งหมด ${match[1]} รายการตรงกัน`],
+  [/^Quantity does not match for item (.+)$/, (match) => `จำนวนไม่ตรงกันสำหรับรายการ ${match[1]}`],
+  [/^Quantity is missing for item (.+); human review is required$/, (match) => `ไม่พบจำนวนสำหรับรายการ ${match[1]} ต้องให้เจ้าหน้าที่ตรวจสอบ`],
+  [/^Quantities match for (\d+) matched item rows$/, (match) => `จำนวนตรงกันสำหรับรายการที่จับคู่ได้ ${match[1]} รายการ`],
+  [/^(.+) is missing from the document or mock reference$/, (match) => `ไม่พบ${match[1]}ในเอกสารหรือข้อมูลอ้างอิงจำลอง`],
+  [/^(.+) matches mock reference data$/, (match) => `${match[1]}ตรงกับข้อมูลอ้างอิงจำลอง`],
+  [/^(.+) does not match mock reference data$/, (match) => `${match[1]}ไม่ตรงกับข้อมูลอ้างอิงจำลอง`],
+  [/^Classified a (.+) inspection and planned document, history, and arithmetic checks$/, (match) => `จัดประเภทการตรวจแบบ ${match[1]} และวางแผนการตรวจเอกสาร ประวัติการตรวจ และการคำนวณ`],
+  [/^(\d+) document role\(s\), (\d+) baseline checks$/, (match) => `เอกสาร ${match[1]} บทบาท และรายการตรวจพื้นฐาน ${match[2]} รายการ`],
+  [/^(\d+) duplicate finding\(s\)$/, (match) => `พบเลขที่เอกสารซ้ำ ${match[1]} รายการ`],
+  [/^(\d+) arithmetic finding\(s\)$/, (match) => `พบข้อคลาดเคลื่อนทางคณิตศาสตร์ ${match[1]} รายการ`],
+  [/^(\d+) root-cause finding\(s\)$/, (match) => `พบสาเหตุที่แท้จริง ${match[1]} รายการ`],
+  [/^(\d+) anomaly finding\(s\)(.*)$/, (match) => `พบความผิดปกติ ${match[1]} รายการ${match[2]}`],
+  [/^(\d+) policy statement\(s\)$/, (match) => `นโยบาย ${match[1]} ข้อ`],
+  [/^(\d+) policy check\(s\)(.*)$/, (match) => `ผลการตรวจตามนโยบาย ${match[1]} รายการ${match[2]}`],
+  [/^(\d+) priced line\(s\)$/, (match) => `รายการที่มีราคา ${match[1]} รายการ`],
+  [/^(\d+) failing total check\(s\)$/, (match) => `รายการตรวจยอดรวมที่ไม่ผ่าน ${match[1]} รายการ`],
+  [/^memo (written|not needed)(.*)$/, (match) => `${match[1] === "written" ? "เขียนหนังสือแล้ว" : "ไม่ต้องเขียนหนังสือ"}${match[2]}`],
+];
+
+function hasThaiCharacters(value: string) {
+  return /[\u0e00-\u0e7f]/.test(value);
+}
+
+function humanizeKey(value: string) {
+  const words = value.replaceAll("_", " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+function replaceEmbeddedTokens(text: string) {
+  let output = text;
+  output = output.replace(
+    /(Freight charge [0-9.,]+\s*THB) included in invoice total, not separated as a PO line/gi,
+    "$1 รวมอยู่ในยอดรวมใบแจ้งหนี้ แต่ไม่ได้แยกเป็นรายการในใบสั่งซื้อ",
+  );
+  for (const [key, label] of Object.entries(modeText)) {
+    output = output.replaceAll(key, label);
+  }
+  output = output.replace(
+    /\b(billing_note|invoice|purchase_order|return_form|material_request)\.([a-z0-9_]+)\b/g,
+    (match, document: string, field: string) =>
+      documentText[document]
+        ? `${documentText[document]} · ${fieldText[field] ?? humanizeKey(field)}`
+        : match,
+  );
+  for (const [key, label] of Object.entries(documentText)) {
+    output = output.replace(new RegExp(`\\b${key}\\b`, "g"), label);
+  }
+  output = output.replace(/ความเสี่ยง\s+(HIGH|MEDIUM|LOW)/g, (_match, level: string) => riskText[level]);
+  output = output.replace(/\b(HIGH|MEDIUM|LOW)\b/g, (match) => riskText[match]);
+  const fieldKeys = Object.keys(fieldText).sort((first, second) => second.length - first.length);
+  for (const key of fieldKeys) {
+    output = output.replace(new RegExp(`\\b${key}\\b`, "g"), fieldText[key]);
+  }
+  return output;
+}
 
 function interpolate(template: string, vars?: Record<string, string | number>): string {
   if (!vars) {
@@ -816,6 +1060,84 @@ export function localizeDefaultText(value: string, locale: Locale): string {
   return defaultProfileText[value] ?? value;
 }
 
+export function localizeMode(mode: string, locale: Locale): string {
+  if (locale !== "th") {
+    return mode;
+  }
+  return modeText[mode] ?? localizeBackendText(mode, locale);
+}
+
+export function localizeRiskLabel(risk: string, locale: Locale): string {
+  if (locale !== "th") {
+    return risk;
+  }
+  return riskText[risk.toUpperCase()] ?? localizeBackendText(risk, locale);
+}
+
+export function localizeRole(role: string, locale: Locale): string {
+  if (locale !== "th") {
+    return humanizeKey(role);
+  }
+  return roleText[role] ?? localizeBackendText(role, locale);
+}
+
+export function localizeToolName(tool: string, locale: Locale): string {
+  if (locale !== "th") {
+    return tool;
+  }
+  return toolNameText[tool] ?? localizeBackendText(tool, locale);
+}
+
+export function localizeFieldPath(path: string, locale: Locale): string {
+  if (locale !== "th") {
+    return path;
+  }
+  const segments = path.split(".");
+  const [first, ...rest] = segments;
+  if (rest.length > 0 && documentText[first]) {
+    const inner = rest
+      .map((segment) => fieldText[segment] ?? (Number.isNaN(Number(segment)) ? humanizeKey(segment) : segment))
+      .join(" · ");
+    return `${documentText[first]} · ${inner}`;
+  }
+  return fieldText[path] ?? humanizeKey(path);
+}
+
+export function localizeRuleName(ruleName: string, locale: Locale): string {
+  if (locale !== "th") {
+    return humanizeKey(ruleName);
+  }
+  const policy = ruleName.match(/^ai_policy_(\d+)$/);
+  if (policy) {
+    return `นโยบาย AI ข้อที่ ${policy[1]}`;
+  }
+  return ruleNameText[ruleName] ?? localizeBackendText(ruleName, locale);
+}
+
+export function localizeBackendText(text: string, locale: Locale): string {
+  if (locale !== "th" || !text) {
+    return text;
+  }
+  const trimmed = text.trim();
+  const exact = backendText[trimmed];
+  if (exact !== undefined) {
+    return exact;
+  }
+  if (hasThaiCharacters(text)) {
+    return replaceEmbeddedTokens(text);
+  }
+  if (trimmed.endsWith("+mock-po-etl")) {
+    return `${localizeBackendText(trimmed.slice(0, -"+mock-po-etl".length), locale)} + ค้นหา PO จำลอง`;
+  }
+  for (const [pattern, replace] of backendPatternText) {
+    const match = trimmed.match(pattern);
+    if (match) {
+      return replace(match);
+    }
+  }
+  return replaceEmbeddedTokens(text);
+}
+
 type LanguageContextValue = {
   locale: Locale;
   setLocale: (locale: Locale) => void;
@@ -823,25 +1145,29 @@ type LanguageContextValue = {
 };
 
 const LanguageContext = createContext<LanguageContextValue>({
-  locale: "en",
+  locale: "th",
   setLocale: () => undefined,
   t: (en, vars) => interpolate(en, vars),
 });
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
-  const [locale, setLocaleState] = useState<Locale>("en");
+  const [locale, setLocaleState] = useState<Locale>("th");
+  const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
     const stored = window.localStorage.getItem(storageKey);
     if (stored === "en" || stored === "th") {
       setLocaleState(stored);
     }
+    setHydrated(true);
   }, []);
 
   useEffect(() => {
     document.documentElement.lang = locale;
-    window.localStorage.setItem(storageKey, locale);
-  }, [locale]);
+    if (hydrated) {
+      window.localStorage.setItem(storageKey, locale);
+    }
+  }, [locale, hydrated]);
 
   const setLocale = useCallback((next: Locale) => {
     setLocaleState(next);

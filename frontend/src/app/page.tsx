@@ -21,7 +21,7 @@ import {
   type ProfileDefinition,
   type ReviewStatus,
 } from "@/lib/api";
-import { useLanguage } from "@/lib/i18n";
+import { localizeBackendText, localizeMode, localizeRole, useLanguage } from "@/lib/i18n";
 import { tokens } from "@/styles/tokens";
 
 type LoadState = "loading" | "ready" | "error";
@@ -144,25 +144,6 @@ const intakeModeRadio: CSSProperties = {
   accentColor: tokens.color.ink,
 };
 
-function roleLabel(role: string) {
-  if (role === "billing_note") {
-    return "Billing note";
-  }
-  if (role === "invoice") {
-    return "Invoice";
-  }
-  if (role === "purchase_order") {
-    return "Purchase order";
-  }
-  if (role === "equipment_return") {
-    return "Equipment return";
-  }
-  if (role === "material_request") {
-    return "Material request";
-  }
-  return role;
-}
-
 function IntakeModeSelector({
   mode,
   disabled,
@@ -233,7 +214,7 @@ function DocumentIcon() {
 }
 
 function ResultCard({ result, reviewStatus }: { result: InspectionResult | null; reviewStatus: ReviewStatus | null }) {
-  const { t } = useLanguage();
+  const { locale, t } = useLanguage();
   if (!result) {
     return (
       <section className="card" aria-labelledby="result-title" data-result-card>
@@ -275,7 +256,7 @@ function ResultCard({ result, reviewStatus }: { result: InspectionResult | null;
               {t("Latest inspection")}
             </h2>
             <p className="section-note" role="status">
-              {result.mode} ·{" "}
+              {localizeMode(result.mode, locale)} ·{" "}
               {t("{count} checks from the mock services", { count: result.checklist.length })}
             </p>
           </div>
@@ -295,7 +276,7 @@ function ResultCard({ result, reviewStatus }: { result: InspectionResult | null;
               ) : null}
             </div>
             <p className="section-note" style={{ marginTop: tokens.space.x2 }}>
-              {result.triage.routing_reason}
+              {localizeBackendText(result.triage.routing_reason, locale)}
             </p>
             <ul
               className="chip-row"
@@ -307,7 +288,7 @@ function ResultCard({ result, reviewStatus }: { result: InspectionResult | null;
                     className="badge badge--neutral"
                     style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}
                   >
-                    {document.filename} · {t(roleLabel(document.detected_role))}
+                    {document.filename} · {localizeRole(document.detected_role, locale)}
                   </span>
                 </li>
               ))}
@@ -327,7 +308,7 @@ function ResultCard({ result, reviewStatus }: { result: InspectionResult | null;
           </div>
           <div>
             <dt className="detail-label">{t("Processing")}</dt>
-            <dd className="detail-value identifier">{result.processing_node}</dd>
+            <dd className="detail-value identifier">{localizeBackendText(result.processing_node, locale)}</dd>
           </div>
         </dl>
         <div className="card-section">

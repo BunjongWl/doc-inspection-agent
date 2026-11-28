@@ -3,18 +3,17 @@
 import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 
 import { SubMenuBar, type SubMenuTab } from "@/components/SubMenuBar";
-import { ProfileAiAssistantTab } from "@/components/ProfileAiAssistantTab";
+import { ProfileAiAssistantTab, createProfileAiAssistantSession, type ProfileAiAssistantSession } from "@/components/ProfileAiAssistantTab";
 import { StatusBadge, type StatusKind } from "@/components/StatusBadge";
 import {
   ApiError,
   describeValue,
-  formatRuleName,
   getProfile,
   updateProfile,
   type ProfileDefinition,
   type ProfileRule,
 } from "@/lib/api";
-import { localizeDefaultText, useLanguage, type Translate } from "@/lib/i18n";
+import { localizeDefaultText, localizeMode, localizeRuleName, useLanguage, type Translate } from "@/lib/i18n";
 import { tokens } from "@/styles/tokens";
 
 type ProfileEditorFormProps = {
@@ -703,6 +702,9 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
   const [pendingSwitch, setPendingSwitch] = useState<PendingSwitch | null>(null);
   const [activeTab, setActiveTab] = useState<StudioTabId>("general");
   const [aliasRows, setAliasRows] = useState<AliasRow[]>([]);
+  const [assistantSession, setAssistantSession] = useState<ProfileAiAssistantSession>(
+    createProfileAiAssistantSession,
+  );
 
   useEffect(() => {
     if (!selectedId) {
@@ -714,6 +716,7 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
     setServerError("");
     setFieldErrors({});
     setSaveState("idle");
+    setAssistantSession(createProfileAiAssistantSession());
     getProfile(selectedId, controller.signal)
       .then((profile) => {
         if (mounted) {
@@ -754,6 +757,16 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
     setSaveState("idle");
     setServerError("");
     setFieldErrors({});
+  };
+
+  const updateAssistantSession = (
+    update:
+      | Partial<ProfileAiAssistantSession>
+      | ((current: ProfileAiAssistantSession) => ProfileAiAssistantSession),
+  ) => {
+    setAssistantSession((current) =>
+      typeof update === "function" ? update(current) : { ...current, ...update },
+    );
   };
 
   const updateList = (listKey: ListKey, index: number, value: string) => {
@@ -926,6 +939,7 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
     setFieldErrors({});
     setServerError("");
     setSaveState("idle");
+    setAssistantSession(createProfileAiAssistantSession());
   };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -988,7 +1002,7 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
   const ruleSettings = (rule: ProfileRule) =>
     Object.entries(rule)
       .filter(([key]) => key !== "rule_name" && key !== "required_fields" && key !== "enabled")
-      .map(([key, value]) => `${formatRuleName(key)}: ${describeValue(value)}`)
+      .map(([key, value]) => `${localizeRuleName(key, locale)}: ${describeValue(value)}`)
       .join(" · ");
 
   const enabledRuleCount = draft ? draft.rules.filter((rule) => rule.enabled !== false).length : 0;
@@ -1065,7 +1079,7 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                       </span>
                       <span style={helpStyle}>{localizeDefaultText(profile.department, locale)}</span>
                       <span className="chip-row" style={{ marginTop: tokens.space.x1 }}>
-                        <span className="meta-chip">{profile.mode}</span>
+                        <span className="meta-chip">{localizeMode(profile.mode, locale)}</span>
                         {selected ? (
                           <span className="badge badge--neutral">
                             <CheckIcon />
@@ -1180,7 +1194,7 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
             >
               <div style={identityStyle}>
                 <span className="meta-chip identifier">{draft.profile_id}</span>
-                <span className="meta-chip">{draft.mode}</span>
+                <span className="meta-chip">{localizeMode(draft.mode, locale)}</span>
                 <span className="meta-chip">{t("Mode and ID stay locked")}</span>
               </div>
 
@@ -1403,7 +1417,9 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                               checked={enabled}
                               onChange={(event) => updateRuleEnabled(ruleIndex, event.target.checked)}
                               aria-label={t("Focus check enabled: {name}", {
-                                name: rule.rule_name || t("Rule {number} name", { number: ruleIndex + 1 }),
+                                name: rule.rule_name
+                                  ? localizeRuleName(rule.rule_name, locale)
+                                  : t("Rule {number} name", { number: ruleIndex + 1 }),
                               })}
                               aria-invalid={fieldErrors.rules ? true : undefined}
                               aria-describedby={fieldErrors.rules ? "profile-rules-error" : undefined}
@@ -1645,6 +1661,8 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                     profile={draft}
                     disabled={saveState === "saving"}
                     onApply={updateDraft}
+                    session={assistantSession}
+                    onSessionChange={updateAssistantSession}
                   />
                 </div>
               ) : null}
@@ -1755,7 +1773,7 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                       <p style={summaryNameStyle}>{localizeDefaultText(profile.name, locale)}</p>
                       <p style={helpStyle}>{localizeDefaultText(profile.department, locale)}</p>
                       <p style={helpStyle}>
-                        {profile.mode} · {t("{count} fields", { count: profile.fields.length })} ·{" "}
+                        {localizeMode(profile.mode, locale)} · {t("{count} fields", { count: profile.fields.length })} ·{" "}
                         {t("{count} warnings", { count: profile.warning_conditions.length })}
                       </p>
                     </div>

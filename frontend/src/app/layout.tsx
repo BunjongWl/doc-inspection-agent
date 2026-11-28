@@ -6,8 +6,8 @@ import { LanguageProvider } from "@/lib/i18n";
 import { tokens } from "@/styles/tokens";
 
 export const metadata: Metadata = {
-  title: "Doc Inspection — sample workspace",
-  description: "Sample document inspection workspace that uses mock services only.",
+  title: "ตรวจเอกสาร — พื้นที่ทำงานตัวอย่าง",
+  description: "พื้นที่ทำงานตรวจเอกสารตัวอย่างที่ใช้ข้อมูลตัวอย่างและบริการจำลองเท่านั้น",
 };
 
 export const viewport: Viewport = {
@@ -18,7 +18,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <html lang="en">
+    <html lang="th">
       <body>
         <LanguageProvider>{children}</LanguageProvider>
       </body>

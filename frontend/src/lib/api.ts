@@ -351,9 +351,13 @@ async function requestInspection<T>(
   }
 }
 
-export function inspectImageToRecord(image: DocumentPayload, signal?: AbortSignal) {
+export function inspectImageToRecord(
+  image: DocumentPayload,
+  locale: "th" | "en" = "th",
+  signal?: AbortSignal,
+) {
   return requestInspection<InspectionResult>(
-    "/api/inspections/image-to-record",
+    `/api/inspections/image-to-record?locale=${locale}`,
     new Blob([image.bytes], { type: image.mimeType }),
     image.mimeType,
     signal,
@@ -368,11 +372,13 @@ export function inspectImageVsImage(
     billingNote?: DocumentPayload | null;
     fixtureId: string;
   },
+  locale: "th" | "en" = "th",
   signal?: AbortSignal,
 ) {
   const body: Record<string, string> = {
     invoice_image_base64: input.invoice.base64,
     fixture_id: input.fixtureId,
+    locale,
   };
   if (input.purchaseOrder) {
     body.purchase_order_image_base64 = input.purchaseOrder.base64;
@@ -394,6 +400,7 @@ export function inspectImageVsImage(
 
 export function inspectImageVsApi(
   input: { image: DocumentPayload; contractNo: string; fixtureId: string },
+  locale: "th" | "en" = "th",
   signal?: AbortSignal,
 ) {
   return requestInspection<InspectionResult>(
@@ -402,6 +409,7 @@ export function inspectImageVsApi(
       image_base64: input.image.base64,
       contract_no: input.contractNo.trim() || null,
       fixture_id: input.fixtureId,
+      locale,
     }),
     "application/json",
     signal,
@@ -420,9 +428,10 @@ export function agentTriage(
     hintText?: string;
     fixtureId?: string | null;
   },
+  locale: "th" | "en" = "th",
   signal?: AbortSignal,
 ) {
-  const body: Record<string, unknown> = { documents: input.documents };
+  const body: Record<string, unknown> = { documents: input.documents, locale };
   const hint = input.hintText?.trim();
   if (hint) {
     body.hint_text = hint;
@@ -589,10 +598,15 @@ export function editInspectionField(
   );
 }
 
-export function recheckInspection(inspectionId: string, actor: string, signal?: AbortSignal) {
+export function recheckInspection(
+  inspectionId: string,
+  actor: string,
+  locale: "th" | "en" = "th",
+  signal?: AbortSignal,
+) {
   return requestReview<ReviewPayload>(
     `/api/inspections/${encodeURIComponent(inspectionId)}/recheck`,
-    { method: "POST", body: JSON.stringify({ actor }) },
+    { method: "POST", body: JSON.stringify({ actor, locale }) },
     signal,
   );
 }
