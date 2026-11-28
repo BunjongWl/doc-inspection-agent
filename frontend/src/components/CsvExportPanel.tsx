@@ -8,6 +8,7 @@ import { tokens } from "@/styles/tokens";
 
 type CsvExportPanelProps = {
   refreshKey?: number;
+  mode?: "all" | "csv" | "json";
 };
 
 type LoadState = "loading" | "ready" | "error";
@@ -298,7 +299,7 @@ function DownloadIcon() {
   );
 }
 
-function downloadHelp(state: LoadState, refreshing: boolean, rows: number, t: Translate) {
+function downloadHelp(state: LoadState, refreshing: boolean, rows: number, t: Translate, jsonOnly = false) {
   if (state === "loading") {
     return t("Reading the confirmed records from the mock backend.");
   }
@@ -311,11 +312,16 @@ function downloadHelp(state: LoadState, refreshing: boolean, rows: number, t: Tr
   if (rows === 0) {
     return t("The download unlocks after the first record is confirmed.");
   }
-  return t("Downloads the exact data served by the confirmed CSV and JSON endpoints.");
+  return jsonOnly
+    ? t("Downloads the exact JSON served by the confirmed.json endpoint.")
+    : t("Downloads the exact data served by the confirmed CSV and JSON endpoints.");
 }
 
-export function CsvExportPanel({ refreshKey = 0 }: CsvExportPanelProps) {
+export function CsvExportPanel({ refreshKey = 0, mode = "all" }: CsvExportPanelProps) {
   const { t } = useLanguage();
+  const showCsv = mode !== "json";
+  const showJson = mode !== "csv";
+  const jsonOnly = mode === "json";
   const [data, setData] = useState<ConfirmedCsv | null>(null);
   const [jsonData, setJsonData] = useState<ConfirmedJsonFeed | null>(null);
   const [state, setState] = useState<LoadState>("loading");
@@ -402,10 +408,14 @@ export function CsvExportPanel({ refreshKey = 0 }: CsvExportPanelProps) {
           <div className="section-heading">
             <div style={{ minWidth: 0 }}>
               <h2 className="section-title" id="csv-export-title">
-                {t("Confirmed-only CSV export")}
+                {t(jsonOnly ? "Confirmed-only JSON API feed" : "Confirmed-only CSV export")}
               </h2>
               <p className="section-note">
-                {t("Preview the file the backend serves, then download that same text.")}
+                {t(
+                  jsonOnly
+                    ? "Pull the exact JSON the backend serves at GET /api/exports/confirmed.json."
+                    : "Preview the file the backend serves, then download that same text.",
+                )}
               </p>
             </div>
             <span className="meta-chip">
@@ -424,38 +434,44 @@ export function CsvExportPanel({ refreshKey = 0 }: CsvExportPanelProps) {
               <ShieldCheckIcon />
             </span>
             <div style={{ minWidth: 0 }}>
-              <p style={styles.noticeTitle}>{t("Human in the loop")}</p>
+              <p style={styles.noticeTitle}>{t(showCsv ? "Human in the loop" : "Pull feed")}</p>
               <p style={styles.noticeText}>
                 {t(
-                  "Only CONFIRMED records appear in this CSV export. A staged record that still needs review is never written into the file: a person must confirm it in the review step above first.",
+                  showCsv
+                    ? "Only CONFIRMED records appear in this CSV export. A staged record that still needs review is never written into the file: a person must confirm it in the review step on the inspection workspace first."
+                    : "Only CONFIRMED records appear in this API feed. A staged record that still needs review is never served: a person must confirm it in the review step on the inspection workspace first.",
                 )}
               </p>
             </div>
           </div>
 
           <div style={styles.actionRow}>
-            <button
-              type="button"
-              className="button-primary"
-              disabled={!canDownload}
-              onClick={download}
-              aria-describedby="csv-download-help"
-              style={canDownload ? undefined : styles.buttonDisabled}
-            >
-              <DownloadIcon />
-              {t("Download confirmed.csv")}
-            </button>
-            <button
-              type="button"
-              className="button-secondary"
-              disabled={!canDownloadJson}
-              onClick={downloadJson}
-              aria-describedby="csv-download-help"
-              style={canDownloadJson ? undefined : styles.buttonDisabled}
-            >
-              <DownloadIcon />
-              {t("Download confirmed.json")}
-            </button>
+            {showCsv ? (
+              <button
+                type="button"
+                className="button-primary"
+                disabled={!canDownload}
+                onClick={download}
+                aria-describedby="csv-download-help"
+                style={canDownload ? undefined : styles.buttonDisabled}
+              >
+                <DownloadIcon />
+                {t("Download confirmed.csv")}
+              </button>
+            ) : null}
+            {showJson ? (
+              <button
+                type="button"
+                className={showCsv ? "button-secondary" : "button-primary"}
+                disabled={!canDownloadJson}
+                onClick={downloadJson}
+                aria-describedby="csv-download-help"
+                style={canDownloadJson ? undefined : styles.buttonDisabled}
+              >
+                <DownloadIcon />
+                {t("Download confirmed.json")}
+              </button>
+            ) : null}
             {state === "error" ? null : (
               <button
                 type="button"
@@ -468,7 +484,7 @@ export function CsvExportPanel({ refreshKey = 0 }: CsvExportPanelProps) {
               </button>
             )}
             <p style={styles.caption} id="csv-download-help" role="status" aria-live="polite">
-              {downloadHelp(state, refreshing, rows.length, t)}
+              {downloadHelp(state, refreshing, rows.length, t, jsonOnly)}
             </p>
           </div>
 
@@ -502,13 +518,24 @@ export function CsvExportPanel({ refreshKey = 0 }: CsvExportPanelProps) {
               </span>
               <h3 style={styles.stateTitle}>{t("No confirmed records yet")}</h3>
               <p style={styles.stateText}>
-                {columns.length > 0
-                  ? t("The file holds only its header row ({columns}). ", {
-                      columns: columns.join(", "),
-                    })
-                  : t("The file holds no rows yet. ")}
-                {t(
-                  "Staged inspections stay out of this export until a person confirms one in the review step above.",
+                {showCsv ? (
+                  <>
+                    {columns.length > 0
+                      ? t("The file holds only its header row ({columns}). ", {
+                          columns: columns.join(", "),
+                        })
+                      : t("The file holds no rows yet. ")}
+                    {t(
+                      "Staged inspections stay out of this export until a person confirms one in the review step above.",
+                    )}
+                  </>
+                ) : (
+                  <>
+                    {t("The feed holds no confirmed records yet. ")}
+                    {t(
+                      "Staged inspections stay out of this feed until a person confirms one on the inspection workspace.",
+                    )}
+                  </>
                 )}
               </p>
             </div>
@@ -516,64 +543,80 @@ export function CsvExportPanel({ refreshKey = 0 }: CsvExportPanelProps) {
 
           {isReady && rows.length > 0 ? (
             <div data-csv-state="populated">
-              <p style={styles.summary}>
-                {t(
-                  "{rows} {rowLabel} · {cols} columns · the preview scrolls inside its own frame and keeps the header in view.",
-                  {
-                    rows: rows.length,
-                    rowLabel: t(rows.length === 1 ? "row" : "rows"),
-                    cols: columns.length,
-                  },
-                )}
-              </p>
-              <div
-                style={styles.tableFrame}
-                role="region"
-                aria-label={t("Confirmed CSV preview")}
-                tabIndex={0}
-              >
-                <table style={styles.table}>
-                  <caption className="sr-only">
-                    {t("Confirmed records exactly as they appear in confirmed.csv")}
-                  </caption>
-                  <thead>
-                    <tr>
-                      {columns.map((column) => (
-                        <th scope="col" style={styles.tableHead} key={column}>
-                          {column}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((row, rowIndex) => (
-                      <tr key={rowIndex}>
-                        {columns.map((column, columnIndex) => {
-                          const value = row[columnIndex] ?? "";
-                          const strong = columnIndex === 0 || column === "confirmation_actor";
-                          return (
-                            <td
-                              style={strong ? styles.tableCellStrong : styles.tableCell}
-                              data-column={column}
-                              title={value}
-                              key={column}
-                            >
-                              {value}
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              {jsonData ? (
-                <details style={styles.jsonDetails}>
-                  <summary style={styles.jsonSummary}>
-                    {t("Preview confirmed.json API payload")}
-                  </summary>
-                  <pre style={styles.jsonFrame} data-json-preview="confirmed">{jsonData.raw}</pre>
-                </details>
+              {showCsv ? (
+                <>
+                  <p style={styles.summary}>
+                    {t(
+                      "{rows} {rowLabel} · {cols} columns · the preview scrolls inside its own frame and keeps the header in view.",
+                      {
+                        rows: rows.length,
+                        rowLabel: t(rows.length === 1 ? "row" : "rows"),
+                        cols: columns.length,
+                      },
+                    )}
+                  </p>
+                  <div
+                    style={styles.tableFrame}
+                    role="region"
+                    aria-label={t("Confirmed CSV preview")}
+                    tabIndex={0}
+                  >
+                    <table style={styles.table}>
+                      <caption className="sr-only">
+                        {t("Confirmed records exactly as they appear in confirmed.csv")}
+                      </caption>
+                      <thead>
+                        <tr>
+                          {columns.map((column) => (
+                            <th scope="col" style={styles.tableHead} key={column}>
+                              {column}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {rows.map((row, rowIndex) => (
+                          <tr key={rowIndex}>
+                            {columns.map((column, columnIndex) => {
+                              const value = row[columnIndex] ?? "";
+                              const strong = columnIndex === 0 || column === "confirmation_actor";
+                              return (
+                                <td
+                                  style={strong ? styles.tableCellStrong : styles.tableCell}
+                                  data-column={column}
+                                  title={value}
+                                  key={column}
+                                >
+                                  {value}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              ) : null}
+              {showJson && jsonData ? (
+                jsonOnly ? (
+                  <div style={styles.jsonDetails}>
+                    <p style={styles.summary}>{t("JSON API feed preview")}</p>
+                    <pre
+                      style={{ ...styles.jsonFrame, maxHeight: "420px" }}
+                      data-json-preview="confirmed"
+                    >
+                      {jsonData.raw}
+                    </pre>
+                  </div>
+                ) : (
+                  <details style={styles.jsonDetails}>
+                    <summary style={styles.jsonSummary}>
+                      {t("Preview confirmed.json API payload")}
+                    </summary>
+                    <pre style={styles.jsonFrame} data-json-preview="confirmed">{jsonData.raw}</pre>
+                  </details>
+                )
               ) : null}
             </div>
           ) : null}

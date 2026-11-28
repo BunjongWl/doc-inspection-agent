@@ -87,7 +87,10 @@ const styles = {
     display: "flex",
     flexDirection: "column" as const,
     gap: tokens.space.x2,
+    maxHeight: "360px",
     marginTop: tokens.space.x3,
+    paddingRight: tokens.space.x1,
+    overflowY: "auto" as const,
   },
   fieldRow: {
     display: "grid",
@@ -99,6 +102,12 @@ const styles = {
     borderRadius: tokens.radius.control,
   },
   fieldCell: {
+    minWidth: 0,
+  },
+  fieldAction: {
+    display: "flex",
+    alignItems: "flex-end",
+    justifyContent: "flex-end",
     minWidth: 0,
   },
   fieldLabel: {
@@ -940,6 +949,18 @@ export function InspectionReviewPanel({
                         {evidence.source ? ` · ${evidence.source}` : ""}
                       </p>
                     ) : null}
+                  </div>
+                  <div style={styles.fieldAction}>
+                    <button
+                      type="button"
+                      className="button-secondary button-small"
+                      aria-label={t("Select field {field}", { field })}
+                      aria-pressed={editField === field}
+                      disabled={busy !== null}
+                      onClick={() => setEditField(field)}
+                    >
+                      {t("Select")}
+                    </button>
                   </div>
                 </div>
               );

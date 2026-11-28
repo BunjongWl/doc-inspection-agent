@@ -23,7 +23,42 @@ const thaiMessages: Record<string, string> = {
   "Sample workspace": "พื้นที่ทำงานตัวอย่าง",
   "Primary": "เมนูหลัก",
   "Document inspection": "ตรวจสอบเอกสาร",
+  "Exports": "ส่งออก",
   "Profile Studio": "สตูดิโอโปรไฟล์",
+  "Export workspace": "พื้นที่ส่งออก",
+  "CSV and JSON API exports": "การส่งออก CSV และ JSON API",
+  "Download the confirmed records as a CSV table or pull them as a JSON API feed. Only records a person confirmed appear here.":
+    "ดาวน์โหลดบันทึกที่ยืนยันแล้วเป็นตาราง CSV หรือดึงเป็นฟีด JSON API เฉพาะบันทึกที่บุคคลยืนยันแล้วเท่านั้นที่ปรากฏที่นี่",
+  "CSV Table": "ตาราง CSV",
+  "JSON API Feed": "ฟีด JSON API",
+  "Export views": "มุมมองการส่งออก",
+  "Inspection views": "มุมมองการตรวจสอบ",
+  "Review & Confirm": "ตรวจทานและยืนยัน",
+  "Recent History": "ประวัติล่าสุด",
+  "Needs review": "ต้องตรวจสอบ",
+  "Open Document Intake": "เปิดรับเอกสาร",
+  "Open Recent History": "เปิดประวัติล่าสุด",
+  "Open Exports": "เปิดหน้าส่งออก",
+  "Select": "เลือก",
+  "Select field {field}": "เลือกฟิลด์ {field}",
+  "The review workspace appears here once an inspection is staged or reopened.":
+    "พื้นที่ตรวจทานจะปรากฏที่นี่เมื่อมีผลตรวจที่รอตรวจทานหรือถูกเปิดขึ้นมาใหม่",
+  "Review and confirm a staged inspection, or open Document Intake to stage a new one.":
+    "ตรวจทานและยืนยันผลตรวจที่รออยู่ หรือเปิดรับเอกสารเพื่อสร้างผลตรวจใหม่",
+  "Pull feed": "ฟีดแบบดึงข้อมูล",
+  "The mock backend serves the confirmed records as JSON at GET /api/exports/confirmed.json for a downstream system to pull.":
+    "แบ็กเอนด์จำลองให้บริการบันทึกที่ยืนยันแล้วเป็น JSON ที่ GET /api/exports/confirmed.json สำหรับระบบปลายทางดึงไปใช้",
+  "Only CONFIRMED records appear in this API feed. A staged record that still needs review is never served: a person must confirm it in the review step on the inspection workspace first.":
+    "เฉพาะบันทึกที่ยืนยันแล้วเท่านั้นที่ปรากฏในฟีด API นี้ บันทึกที่ยังรอตรวจทานจะไม่ถูกให้บริการ บุคคลต้องยืนยันในขั้นตอนตรวจทานบนพื้นที่ตรวจสอบก่อน",
+  "JSON API feed preview": "ตัวอย่างฟีด JSON API",
+  "Confirmed-only JSON API feed": "ฟีด JSON API เฉพาะที่ยืนยันแล้ว",
+  "Pull the exact JSON the backend serves at GET /api/exports/confirmed.json.":
+    "ดึงข้อมูล JSON จริงที่แบ็กเอนด์ให้บริการที่ GET /api/exports/confirmed.json",
+  "The feed holds no confirmed records yet. ": "ฟีดยังไม่มีบันทึกที่ยืนยันแล้ว ",
+  "Staged inspections stay out of this feed until a person confirms one on the inspection workspace.":
+    "ผลตรวจที่รอตรวจทานจะไม่ถูกให้บริการในฟีดนี้จนกว่าบุคคลจะยืนยันบนพื้นที่ตรวจสอบ",
+  "Downloads the exact JSON served by the confirmed.json endpoint.":
+    "ดาวน์โหลดข้อมูล JSON จริงที่ให้บริการโดยปลายทาง confirmed.json",
   "Checking": "กำลังตรวจสอบ",
   "Online": "ออนไลน์",
   "Offline": "ออฟไลน์",
@@ -441,8 +476,8 @@ const thaiMessages: Record<string, string> = {
   "Export unavailable": "ไม่สามารถส่งออกได้",
   "Waiting for the export": "กำลังรอการส่งออก",
   "Human in the loop": "มีบุคคลอยู่ในขั้นตอน",
-  "Only CONFIRMED records appear in this CSV export. A staged record that still needs review is never written into the file: a person must confirm it in the review step above first.":
-    "เฉพาะบันทึกที่ยืนยันแล้วเท่านั้นที่ปรากฏในไฟล์ CSV นี้ บันทึกที่ยังรอตรวจทานจะไม่ถูกเขียนลงไฟล์ บุคคลต้องยืนยันในขั้นตอนตรวจทานด้านบนก่อน",
+  "Only CONFIRMED records appear in this CSV export. A staged record that still needs review is never written into the file: a person must confirm it in the review step on the inspection workspace first.":
+    "เฉพาะบันทึกที่ยืนยันแล้วเท่านั้นที่ปรากฏในไฟล์ CSV นี้ บันทึกที่ยังรอตรวจทานจะไม่ถูกเขียนลงไฟล์ บุคคลต้องยืนยันในขั้นตอนตรวจทานบนพื้นที่ตรวจสอบก่อน",
   "Download confirmed.csv": "ดาวน์โหลด confirmed.csv",
   "Download confirmed.json": "ดาวน์โหลด confirmed.json",
   "Refresh export": "รีเฟรชการส่งออก",

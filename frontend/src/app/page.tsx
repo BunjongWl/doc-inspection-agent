@@ -1,13 +1,14 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState, type CSSProperties } from "react";
 
 import { AppShell } from "@/components/AppShell";
-import { CsvExportPanel } from "@/components/CsvExportPanel";
 import { DocumentIntake } from "@/components/DocumentIntake";
 import { InspectionReviewPanel } from "@/components/InspectionReviewPanel";
 import { ProfileSelector } from "@/components/ProfileSelector";
-import { StatusBadge, type StatusKind } from "@/components/StatusBadge";
+import { StatusBadge } from "@/components/StatusBadge";
+import { SubMenuBar, type SubMenuTab } from "@/components/SubMenuBar";
 import {
   fetchProfiles,
   fetchRecentInspections,
@@ -18,10 +19,12 @@ import {
   type ProfileDefinition,
   type ReviewStatus,
 } from "@/lib/api";
-import { localizeDefaultText, useLanguage } from "@/lib/i18n";
+import { useLanguage } from "@/lib/i18n";
 import { tokens } from "@/styles/tokens";
 
 type LoadState = "loading" | "ready" | "error";
+
+type HomeTab = "intake" | "review" | "history";
 
 const resultGrid: CSSProperties = {
   display: "grid",
@@ -83,17 +86,6 @@ const recentActions: CSSProperties = {
   marginLeft: "auto",
 };
 
-const statusKey: StatusKind[] = [
-  "PASS",
-  "FAIL",
-  "WARNING",
-  "NEEDS_REVIEW",
-  "READY_TO_APPROVE",
-  "CONFIRMED",
-  "MOCK",
-  "LIVE",
-];
-
 function DocumentIcon() {
   return (
     <svg
@@ -110,80 +102,6 @@ function DocumentIcon() {
       <path d="M8 13h8" />
       <path d="M8 17h5" />
     </svg>
-  );
-}
-
-function AlertIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M12 3 2.5 20h19L12 3Z" />
-      <path d="M12 9v5" />
-      <path d="M12 17h.01" />
-    </svg>
-  );
-}
-
-function ProfileSkeletons() {
-  return (
-    <div className="card-grid card-grid--three" aria-hidden="true">
-      {[0, 1, 2].map((index) => (
-        <div className="card" key={index}>
-          <div className="card-body skeleton-stack">
-            <div className="skeleton skeleton-title" />
-            <div className="skeleton skeleton-line skeleton-line--short" />
-            <div className="skeleton skeleton-line" />
-            <div className="skeleton skeleton-line" />
-            <div className="chip-row">
-              <div className="skeleton skeleton-chip" />
-              <div className="skeleton skeleton-chip" />
-            </div>
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function ProfileSummary({ profile }: { profile: ProfileDefinition }) {
-  const { locale, t } = useLanguage();
-  return (
-    <article className="card">
-      <div className="card-body">
-        <div className="card-head">
-          <div className="min-w-0">
-            <h3 className="card-title">{localizeDefaultText(profile.name, locale)}</h3>
-            <p className="card-subtitle">{localizeDefaultText(profile.department, locale)}</p>
-          </div>
-          <span className="meta-chip">{profile.mode}</span>
-        </div>
-        <div className="card-section">
-          <p className="detail-label">{t("Action")}</p>
-          <p className="detail-value">{localizeDefaultText(profile.action_label, locale)}</p>
-        </div>
-        <div className="card-section">
-          <p className="detail-label">{t("Fields")}</p>
-          <div className="chip-row">
-            {profile.fields.map((field) => (
-              <span className="meta-chip meta-chip--plain" key={field}>
-                {field}
-              </span>
-            ))}
-          </div>
-        </div>
-        <div className="card-section">
-          <p className="detail-label">{t("Warnings watched")}</p>
-          <p className="detail-value">{profile.warning_conditions.length}</p>
-        </div>
-      </div>
-    </article>
   );
 }
 
@@ -262,6 +180,13 @@ function ResultCard({ result, reviewStatus }: { result: InspectionResult | null;
               {t(confirmed ? "In the confirmed export" : "Not exported")}
             </span>
           </div>
+          {confirmed ? (
+            <div className="action-row">
+              <Link className="button-secondary" href="/exports">
+                {t("Open Exports")}
+              </Link>
+            </div>
+          ) : null}
         </div>
       </div>
     </section>
@@ -404,13 +329,13 @@ function RecentInspectionsCard({
 
 export default function InspectionPage() {
   const { t } = useLanguage();
+  const [tab, setTab] = useState<HomeTab>("intake");
   const [profiles, setProfiles] = useState<ProfileDefinition[]>([]);
   const [state, setState] = useState<LoadState>("loading");
   const [attempt, setAttempt] = useState(0);
   const [selectedProfileId, setSelectedProfileId] = useState("");
   const [result, setResult] = useState<InspectionResult | null>(null);
   const [reviewStatus, setReviewStatus] = useState<ReviewStatus | null>(null);
-  const [confirmationCount, setConfirmationCount] = useState(0);
   const [recent, setRecent] = useState<InspectionSummary[]>([]);
   const [recentState, setRecentState] = useState<LoadState>("loading");
   const [recentAttempt, setRecentAttempt] = useState(0);
@@ -477,13 +402,11 @@ export default function InspectionPage() {
     setReviewStatus(null);
     setRecentNotice(null);
     refreshRecent();
+    setTab("review");
   };
 
   const handleReviewStatus = (status: ReviewStatus | null) => {
     setReviewStatus(status);
-    if (status === "CONFIRMED") {
-      setConfirmationCount((value) => value + 1);
-    }
     refreshRecent();
   };
 
@@ -508,6 +431,7 @@ export default function InspectionPage() {
       });
       setReviewStatus(review.status);
       refreshRecent();
+      setTab("review");
     } catch {
       setRecentNotice(t("The recent inspection could not be reopened"));
     } finally {
@@ -516,6 +440,20 @@ export default function InspectionPage() {
   };
 
   const selectedProfile = profiles.find((profile) => profile.profile_id === selectedProfileId) ?? null;
+  const passingCount = result ? result.checklist.filter((item) => item.status === "PASS").length : 0;
+  const tabs: SubMenuTab[] = [
+    { id: "intake", label: "Document intake" },
+    {
+      id: "review",
+      label: "Review & Confirm",
+      detail: result ? `${passingCount}/${result.checklist.length}` : undefined,
+    },
+    {
+      id: "history",
+      label: "Recent History",
+      count: recentState === "ready" ? recent.length : undefined,
+    },
+  ];
 
   return (
     <AppShell active="inspection">
@@ -530,154 +468,151 @@ export default function InspectionPage() {
           </p>
         </header>
 
-        <section className="card" aria-labelledby="intake-title">
-          <div className="card-body">
-            <div className="section-heading">
-              <div>
-                <h2 className="section-title" id="intake-title">
-                  {t("Document intake")}
-                </h2>
-                <p className="section-note">
-                  {t("Documents are reviewed one at a time; nothing is recorded until a person confirms it.")}
-                </p>
-              </div>
-              <span className="meta-chip">
-                {t(result ? "Inspection staged" : "No document run")}
-              </span>
-            </div>
-
-            {state === "ready" && profiles.length > 0 ? (
-              <>
-                <ProfileSelector
-                  profiles={profiles}
-                  selectedId={selectedProfileId}
-                  onChange={selectProfile}
-                />
-                <DocumentIntake profile={selectedProfile} onInspection={handleInspection} />
-              </>
-            ) : null}
-
-            {state === "loading" ? (
-              <p className="section-note" role="status">
-                {t("Loading the sample profiles…")}
-              </p>
-            ) : null}
-
-            {state === "ready" && profiles.length === 0 ? (
-              <div className="state-panel">
-                <h3 className="state-title">{t("No profiles available")}</h3>
-                <p className="state-text">
-                  {t("Add a sample profile to the backend profile folder, then retry.")}
-                </p>
-                <div className="state-actions">
-                  <button type="button" className="button-secondary" onClick={retry}>
-                    {t("Retry")}
-                  </button>
-                </div>
-              </div>
-            ) : null}
-          </div>
-        </section>
-
-        <ResultCard result={result} reviewStatus={reviewStatus} />
-
-        <RecentInspectionsCard
-          items={recent}
-          state={recentState}
-          activeId={result?.inspection_id ?? null}
-          openingId={openingId}
-          notice={recentNotice}
-          onOpen={(item) => void openRecent(item)}
-          onRetry={refreshRecent}
+        <SubMenuBar
+          idPrefix="workspace"
+          ariaLabel={t("Inspection views")}
+          tabs={tabs}
+          active={tab}
+          onChange={(id) => setTab(id as HomeTab)}
         />
 
-        {result ? (
-          <InspectionReviewPanel
-            inspection={result}
-            profile={selectedProfile}
-            onStatusChange={handleReviewStatus}
-            onChecklistChange={handleChecklistChange}
-          />
+        {tab === "intake" ? (
+          <div role="tabpanel" id="workspace-intake-panel" aria-labelledby="workspace-intake-tab">
+            <section className="card" aria-labelledby="intake-title">
+              <div className="card-body">
+                <div className="section-heading">
+                  <div>
+                    <h2 className="section-title" id="intake-title">
+                      {t("Document intake")}
+                    </h2>
+                    <p className="section-note">
+                      {t("Documents are reviewed one at a time; nothing is recorded until a person confirms it.")}
+                    </p>
+                  </div>
+                  <span className="meta-chip">
+                    {t(result ? "Inspection staged" : "No document run")}
+                  </span>
+                </div>
+
+                {state === "ready" && profiles.length > 0 ? (
+                  <>
+                    <ProfileSelector
+                      profiles={profiles}
+                      selectedId={selectedProfileId}
+                      onChange={selectProfile}
+                    />
+                    <DocumentIntake profile={selectedProfile} onInspection={handleInspection} />
+                  </>
+                ) : null}
+
+                {state === "loading" ? (
+                  <p className="section-note" role="status">
+                    {t("Loading the sample profiles…")}
+                  </p>
+                ) : null}
+
+                {state === "ready" && profiles.length === 0 ? (
+                  <div className="state-panel">
+                    <h3 className="state-title">{t("No profiles available")}</h3>
+                    <p className="state-text">
+                      {t("Add a sample profile to the backend profile folder, then retry.")}
+                    </p>
+                    <div className="state-actions">
+                      <button type="button" className="button-secondary" onClick={retry}>
+                        {t("Retry")}
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+
+                {state === "error" ? (
+                  <div className="state-panel" role="alert">
+                    <h3 className="state-title">{t("Profiles could not be loaded")}</h3>
+                    <p className="state-text">
+                      {t(
+                        "The mock backend did not answer. Check that the FastAPI service is running on port 8098, then retry. Inspection stays available once the connection returns.",
+                      )}
+                    </p>
+                    <div className="state-actions">
+                      <button type="button" className="button-secondary" onClick={retry}>
+                        {t("Retry")}
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            </section>
+          </div>
         ) : null}
 
-        <CsvExportPanel refreshKey={confirmationCount} />
-
-        <section className="section-block" aria-labelledby="profiles-title" aria-busy={state === "loading"}>
-          <div className="section-heading">
-            <div>
-              <h2 className="section-title" id="profiles-title">
-                {t("Available profiles")}
-              </h2>
-              <p className="section-note">
-                {state === "ready"
-                  ? t(
-                      profiles.length === 1
-                        ? "{count} sample profile loaded from the mock backend"
-                        : "{count} sample profiles loaded from the mock backend",
-                      { count: profiles.length },
-                    )
-                  : state === "error"
-                    ? t("Mock backend unavailable")
-                    : t("Checking the mock backend")}
-              </p>
-            </div>
-            <span className="meta-chip">{t("Read-only preview")}</span>
+        {tab === "review" ? (
+          <div
+            role="tabpanel"
+            id="workspace-review-panel"
+            aria-labelledby="workspace-review-tab"
+            className="section-stack"
+          >
+            {result ? (
+              <>
+                <ResultCard result={result} reviewStatus={reviewStatus} />
+                <InspectionReviewPanel
+                  inspection={result}
+                  profile={selectedProfile}
+                  onStatusChange={handleReviewStatus}
+                  onChecklistChange={handleChecklistChange}
+                />
+              </>
+            ) : (
+              <section className="card" aria-labelledby="review-empty-title">
+                <div className="card-body">
+                  <div className="state-panel">
+                    <span className="state-icon" aria-hidden="true">
+                      <DocumentIcon />
+                    </span>
+                    <h2 className="state-title" id="review-empty-title">
+                      {t("Nothing run yet")}
+                    </h2>
+                    <p className="state-text">
+                      {t(
+                        "Review and confirm a staged inspection, or open Document Intake to stage a new one.",
+                      )}
+                    </p>
+                    <div className="state-actions">
+                      <button
+                        type="button"
+                        className="button-secondary"
+                        onClick={() => setTab("intake")}
+                      >
+                        {t("Open Document Intake")}
+                      </button>
+                      <button
+                        type="button"
+                        className="button-secondary"
+                        onClick={() => setTab("history")}
+                      >
+                        {t("Open Recent History")}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            )}
           </div>
+        ) : null}
 
-          {state === "loading" ? (
-            <>
-              <span className="sr-only" role="status">
-                {t("Loading profiles")}
-              </span>
-              <ProfileSkeletons />
-            </>
-          ) : null}
-
-          {state === "error" ? (
-            <div className="state-panel" role="alert">
-              <span className="state-icon state-icon--danger" aria-hidden="true">
-                <AlertIcon />
-              </span>
-              <h3 className="state-title">{t("Profiles could not be loaded")}</h3>
-              <p className="state-text">
-                {t(
-                  "The mock backend did not answer. Check that the FastAPI service is running on port 8098, then retry. Inspection stays available once the connection returns.",
-                )}
-              </p>
-              <div className="state-actions">
-                <button type="button" className="button-secondary" onClick={retry}>
-                  {t("Retry")}
-                </button>
-              </div>
-            </div>
-          ) : null}
-
-          {state === "ready" && profiles.length > 0 ? (
-            <div className="card-grid card-grid--three">
-              {profiles.map((profile) => (
-                <ProfileSummary profile={profile} key={profile.profile_id} />
-              ))}
-            </div>
-          ) : null}
-        </section>
-
-        <section className="card" aria-labelledby="status-key-title">
-          <div className="card-body">
-            <h2 className="section-title" id="status-key-title">
-              {t("Status key")}
-            </h2>
-            <p className="section-note">
-              {t(
-                "Every inspection status pairs a hue with an icon and a word. Source chips stay neutral so they cannot be mistaken for a result.",
-              )}
-            </p>
-            <div className="status-key">
-              {statusKey.map((status) => (
-                <StatusBadge status={status} key={status} />
-              ))}
-            </div>
+        {tab === "history" ? (
+          <div role="tabpanel" id="workspace-history-panel" aria-labelledby="workspace-history-tab">
+            <RecentInspectionsCard
+              items={recent}
+              state={recentState}
+              activeId={result?.inspection_id ?? null}
+              openingId={openingId}
+              notice={recentNotice}
+              onOpen={(item) => void openRecent(item)}
+              onRetry={refreshRecent}
+            />
           </div>
-        </section>
+        ) : null}
       </div>
     </AppShell>
   );

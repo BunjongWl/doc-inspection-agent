@@ -8,7 +8,7 @@ import { fetchBackendHealth, fetchRuntimeInfo, type ConnectionState, type Runtim
 import { useLanguage } from "@/lib/i18n";
 
 type AppShellProps = {
-  active: "inspection" | "profiles";
+  active: "inspection" | "exports" | "profiles";
   children: ReactNode;
 };
 
@@ -145,6 +145,13 @@ export function AppShell({ active, children }: AppShellProps) {
               aria-current={active === "inspection" ? "page" : undefined}
             >
               {t("Document inspection")}
+            </Link>
+            <Link
+              href="/exports"
+              className="nav-link"
+              aria-current={active === "exports" ? "page" : undefined}
+            >
+              {t("Exports")}
             </Link>
             <Link
               href="/profiles"
