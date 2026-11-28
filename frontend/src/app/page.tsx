@@ -266,7 +266,10 @@ function ResultCard({ result, reviewStatus }: { result: InspectionResult | null;
           <div className="card-section" data-triage-summary>
             <div className="chip-row" style={{ alignItems: "center" }}>
               <span className="badge badge--neutral">{t("Smart triage")}</span>
-              <span className="badge badge--neutral">
+              <span
+                className="badge badge--neutral"
+                title={localizeBackendText(result.triage.routing_reason, locale)}
+              >
                 {t("Detected profile: {profile}", { profile: result.triage.detected_profile_id })}
               </span>
               {result.triage.auto_lookup_used ? (
@@ -274,25 +277,22 @@ function ResultCard({ result, reviewStatus }: { result: InspectionResult | null;
                   {t("Missing purchase order fetched from Mock PO ETL")}
                 </span>
               ) : null}
-            </div>
-            <p className="section-note" style={{ marginTop: tokens.space.x2 }}>
-              {localizeBackendText(result.triage.routing_reason, locale)}
-            </p>
-            <ul
-              className="chip-row"
-              style={{ listStyle: "none", margin: `${tokens.space.x2} 0 0`, padding: 0 }}
-            >
               {result.triage.classified_documents.map((document) => (
-                <li key={`${document.filename}-${document.detected_role}`}>
-                  <span
-                    className="badge badge--neutral"
-                    style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}
-                  >
-                    {document.filename} · {localizeRole(document.detected_role, locale)}
-                  </span>
-                </li>
+                <span
+                  className="badge badge--neutral"
+                  key={`${document.filename}-${document.detected_role}`}
+                  title={`${document.filename} · ${localizeRole(document.detected_role, locale)}`}
+                  style={{
+                    maxWidth: "240px",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {document.filename} · {localizeRole(document.detected_role, locale)}
+                </span>
               ))}
-            </ul>
+            </div>
           </div>
         ) : null}
         <dl style={resultGrid}>
