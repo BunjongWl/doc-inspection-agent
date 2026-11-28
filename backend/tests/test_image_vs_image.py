@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.app.config import Settings
-from backend.app.contracts import ProfileDefinition
+from backend.app.contracts import CheckStatus, ProfileDefinition
 from backend.app.main import create_app
 from backend.app.repositories import SQLiteRepository
 from backend.app.services.document_media import create_blank_pdf_bytes
@@ -545,3 +545,73 @@ def test_resolve_po_from_etl_returns_a_copy_and_handles_missing_values(tmp_path)
     assert service.resolve_po_from_etl("SYN-PO-4500101")["items"]
     assert service.resolve_po_from_etl("SYN-PO-UNKNOWN") is None
     assert service.resolve_po_from_etl("   ") is None
+
+
+def test_freight_note_mismatch_traces_the_450_charge_and_briefs_the_risk(tmp_path):
+    client, _ = profile_client(tmp_path)
+    files = {"billing_note": PNG_BYTES, "invoice": PNG_BYTES, "purchase_order": PNG_BYTES}
+
+    response = post_three_document_inspection(client, "freight_note_mismatch", files)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["overall_status"] == "NEEDS_REVIEW"
+    assert body["risk_level"] == "HIGH"
+    assert len(body["executive_brief_lines"]) == 3
+    assert "investigate_root_causes_tool" in [
+        step["tool_name"] for step in body["agent_steps"] if step["step_type"] == "tool_call"
+    ]
+    anomaly = next(item for item in body["anomalies"] if item["code"] == "cross_doc_root_cause")
+    assert "450.00" in anomaly["detail"]
+    assert anomaly["remediation"]
+    total = next(item for item in body["checklist"] if item["rule_name"] == "total_match")
+    assert "450.00" in total["reason"]
+
+
+def test_backdated_invoice_emits_a_chronological_violation(tmp_path):
+    client, _ = profile_client(tmp_path)
+
+    response = post_image_vs_image(client, fixture_id="backdated_invoice")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["risk_level"] == "HIGH"
+    assert len(body["executive_brief_lines"]) == 3
+    anomaly = next(item for item in body["anomalies"] if item["code"] == "chronological_order_violation")
+    assert "2026-11-05" in anomaly["detail"]
+    assert "2026-11-12" in anomaly["detail"]
+    assert anomaly["remediation"]
+
+
+def abbreviated_items():
+    return {
+        "invoice": {
+            "invoice_number": "SYN-INV-501",
+            "purchase_order_number": "SYN-PO-4500501",
+            "items": [{"name": "CLNR-IND", "quantity": 2, "unit_price": "250.00", "line_total": "500.00"}],
+            "total": "535.00",
+        },
+        "purchase_order": {
+            "purchase_order_number": "SYN-PO-4500501",
+            "items": [{"name": "Spray Cleaner Industrial", "quantity": 2, "unit_price": "250.00", "line_total": "500.00"}],
+            "total": "535.00",
+        },
+    }
+
+
+def test_saved_item_alias_matches_an_abbreviated_invoice_item(tmp_path):
+    client, profile_directory = profile_client(tmp_path)
+    service = client.app.state.image_vs_image_service
+    before = service.evaluate_extracted(abbreviated_items())
+    assert next(item for item in before if item.rule_name == "item_identity_match").status == CheckStatus.FAIL
+
+    body = json.loads((profile_directory / "image_vs_image.json").read_text(encoding="utf-8"))
+    body["item_aliases"] = {"Spray Cleaner Industrial": ["CLNR-IND"]}
+    saved = client.put("/api/profiles/IMAGE_VS_IMAGE", json=body)
+    assert saved.status_code == 200
+
+    after = service.evaluate_extracted(abbreviated_items())
+    item_check = next(item for item in after if item.rule_name == "item_identity_match")
+    quantity_check = next(item for item in after if item.rule_name == "quantity_match")
+    assert item_check.status == CheckStatus.PASS
+    assert quantity_check.status == CheckStatus.PASS

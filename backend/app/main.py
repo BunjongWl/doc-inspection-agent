@@ -18,6 +18,7 @@ from backend.app.services.image_to_record import ImageToRecordService
 from backend.app.services.image_vs_image import ImageVsImageService
 from backend.app.services.image_vs_api import ImageVsAPIService
 from backend.app.services.export import ExportService
+from backend.app.services.profile_assistant import ProfileAssistantService
 from backend.app.services.review import ReviewService
 
 
@@ -112,7 +113,13 @@ def create_app(
     app.state.export_service = ExportService(SQLiteRepository(app.state.settings.database_path))
     app.include_router(create_export_router(app.state.export_service))
     app.include_router(create_mock_etl_router())
-    app.include_router(create_profile_router(profile_registry))
+    app.state.profile_assistant_service = ProfileAssistantService(
+        profile_registry=profile_registry,
+        repository=SQLiteRepository(app.state.settings.database_path),
+        reasoning_provider=reasoning_provider,
+        provider_mode=app.state.settings.provider_mode,
+    )
+    app.include_router(create_profile_router(profile_registry, app.state.profile_assistant_service))
 
     @app.get("/health")
     def health() -> dict[str, str]:

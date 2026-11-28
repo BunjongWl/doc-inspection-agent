@@ -356,3 +356,128 @@ def test_live_agent_timeout_falls_back_without_raising(tmp_path):
     assert analysis.draft_vendor_memo
     assert "Subject:" in analysis.draft_vendor_memo
     assert "private chain of thought" not in (analysis.executive_summary or "")
+
+
+def freight_extracted():
+    return {
+        "billing_note": {
+            "invoice_number": "SYN-INV-201",
+            "total": "5800.00",
+            "notes": "Freight charge 450.00 THB included in invoice total",
+            "items": [
+                {"item_code": "BUY-MAT-902", "name": "Freight and Logistics Service", "quantity": 1, "unit_price": "5350.00", "line_total": "5350.00"}
+            ],
+        },
+        "invoice": {
+            "invoice_number": "SYN-INV-201",
+            "purchase_order_number": "SYN-PO-4500201",
+            "total": "5800.00",
+            "invoice_date": "2026-11-10",
+            "items": [
+                {"item_code": "BUY-MAT-902", "name": "Freight and Logistics Service", "quantity": 1, "unit_price": "5350.00", "line_total": "5350.00"}
+            ],
+        },
+        "purchase_order": {
+            "purchase_order_number": "SYN-PO-4500201",
+            "total": "5350.00",
+            "purchase_order_date": "2026-11-08",
+            "items": [
+                {"item_code": "BUY-MAT-902", "name": "Freight and Logistics Service", "quantity": 1, "unit_price": "5350.00", "line_total": "5350.00"}
+            ],
+        },
+    }
+
+
+def failing_total_checklist():
+    return [
+        ChecklistItem(
+            rule_name="total_match",
+            doc_1_value="5800.00",
+            reference_value="5350.00",
+            status=CheckStatus.FAIL,
+            reason="total does not match",
+        )
+    ]
+
+
+def test_root_cause_tool_traces_a_freight_charge_in_a_document_note(tmp_path):
+    engine = InspectionAgentEngine(SQLiteRepository(str(tmp_path / "inspection.sqlite3")))
+    profile = ProfileDefinition.model_validate(load_profile("image_vs_image.json"))
+    checklist = failing_total_checklist()
+
+    analysis = engine.analyze(profile, freight_extracted(), checklist)
+
+    findings = [item for item in analysis.anomalies if item.code == "cross_doc_root_cause"]
+    assert len(findings) == 1
+    assert "450.00" in findings[0].detail
+    assert findings[0].remediation
+    assert any(step.tool_name == "investigate_root_causes_tool" for step in analysis.steps)
+    assert "root cause" in checklist[0].reason
+    assert analysis.risk_level == "HIGH"
+    assert len(analysis.executive_brief_lines) == 3
+
+
+def test_chronological_anomaly_cites_both_dates_with_remediation(tmp_path):
+    engine = InspectionAgentEngine(SQLiteRepository(str(tmp_path / "inspection.sqlite3")))
+    profile = ProfileDefinition.model_validate(load_profile("image_vs_image.json"))
+    extracted = {
+        "invoice": {"invoice_number": "SYN-INV-202", "total": "1070.00", "invoice_date": "2026-11-05"},
+        "purchase_order": {"purchase_order_number": "SYN-PO-4500202", "total": "1070.00", "purchase_order_date": "2026-11-12"},
+    }
+
+    analysis = engine.analyze(profile, extracted, [])
+
+    findings = [item for item in analysis.anomalies if item.code == "chronological_order_violation"]
+    assert findings
+    assert "2026-11-05" in findings[0].detail and "2026-11-12" in findings[0].detail
+    assert findings[0].remediation
+    assert analysis.risk_level == "HIGH"
+
+
+def test_weekend_policy_fails_on_a_saturday_document_date(tmp_path):
+    engine = InspectionAgentEngine(SQLiteRepository(str(tmp_path / "inspection.sqlite3")))
+    body = load_profile("image_to_record.json")
+    body["ai_policies"] = ["No weekend submission: Saturday or Sunday dates must be rejected."]
+    profile = ProfileDefinition.model_validate(body)
+
+    items = engine.evaluate_policies(profile, {"date": "2026-11-28", "total": "100.00"})
+
+    assert items[0].status == CheckStatus.FAIL
+    assert "2026-11-28" in items[0].reason
+    passing = engine.evaluate_policies(profile, {"date": "2026-11-27", "total": "100.00"})
+    assert passing[0].status == CheckStatus.PASS
+
+
+def test_clean_inspection_reports_low_risk_with_three_brief_lines(tmp_path):
+    engine = InspectionAgentEngine(SQLiteRepository(str(tmp_path / "inspection.sqlite3")))
+    profile = ProfileDefinition.model_validate(load_profile("image_vs_api.json"))
+    checklist = [
+        ChecklistItem(
+            rule_name="asset_id_match",
+            doc_1_value="A-1",
+            reference_value="A-1",
+            status=CheckStatus.PASS,
+            reason="asset id matches",
+        )
+    ]
+
+    analysis = engine.analyze(profile, {"asset_id": "A-1"}, checklist)
+
+    assert analysis.risk_level == "LOW"
+    assert len(analysis.executive_brief_lines) == 3
+    assert all(line.strip() for line in analysis.executive_brief_lines)
+
+
+def test_item_aliases_are_trimmed_deduplicated_and_reject_blank_entries():
+    body = load_profile("image_vs_image.json")
+    body["item_aliases"] = {"  Spray Cleaner Industrial  ": [" SPRAY CLEAN ", "SPRAY CLEAN"]}
+
+    validated = ProfileDefinition.model_validate(body)
+
+    assert validated.item_aliases == {"Spray Cleaner Industrial": ["SPRAY CLEAN"]}
+    body["item_aliases"] = {"": ["SPRAY CLEAN"]}
+    with pytest.raises(ValidationError):
+        ProfileDefinition.model_validate(body)
+    body["item_aliases"] = {"Spray Cleaner Industrial": ["   "]}
+    with pytest.raises(ValidationError):
+        ProfileDefinition.model_validate(body)

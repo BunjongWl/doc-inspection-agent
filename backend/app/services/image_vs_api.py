@@ -97,6 +97,8 @@ class ImageVsAPIService:
             executive_summary=analysis.executive_summary,
             recommended_action=analysis.recommended_action,
             draft_vendor_memo=analysis.draft_vendor_memo,
+            risk_level=analysis.risk_level,
+            executive_brief_lines=analysis.executive_brief_lines,
         )
         now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         inspection_id = str(uuid4())

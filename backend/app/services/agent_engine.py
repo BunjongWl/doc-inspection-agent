@@ -18,6 +18,22 @@ from backend.app.repositories import SQLiteRepository
 VAT_RATE = Decimal("0.07")
 DOCUMENT_NUMBER_FIELDS = ("invoice_number", "purchase_order_number", "contract_no")
 SIGNATURE_FIELDS = ("signed", "approver_signed", "signature_present")
+CHARGE_FIELDS = ("notes", "remarks", "footnote", "freight_charge", "shipping_charge", "raw_text")
+WEEKEND_TOKENS = ("weekend", "saturday", "sunday", "เสาร์", "อาทิตย์")
+DATE_FIELDS = (
+    "purchase_order_date",
+    "po_date",
+    "approval_date",
+    "delivery_date",
+    "invoice_date",
+    "billing_date",
+    "date",
+)
+HIGH_RISK_ANOMALY_CODES = {
+    "cross_doc_root_cause",
+    "chronological_order_violation",
+    "duplicate_document_history",
+}
 
 
 @dataclass
@@ -28,6 +44,8 @@ class AgentAnalysis:
     executive_summary: str | None = None
     recommended_action: str | None = None
     draft_vendor_memo: str | None = None
+    risk_level: str = "LOW"
+    executive_brief_lines: list[str] = field(default_factory=list)
 
 
 def _decimal(value: Any) -> Decimal | None:
@@ -201,6 +219,16 @@ class InspectionAgentEngine:
             output_summary=f"{len(math_findings)} arithmetic finding(s)",
         )
         analysis.anomalies.extend(math_findings)
+
+        root_causes = self.investigate_root_causes_tool(extracted_data, checklist)
+        add(
+            "tool_call",
+            "Traced a failing document total to its documented root cause",
+            tool_name="investigate_root_causes_tool",
+            input_summary=f"{self._failing_total_rule_count(checklist)} failing total check(s)",
+            output_summary=f"{len(root_causes)} root-cause finding(s)",
+        )
+        analysis.anomalies.extend(root_causes)
 
         structural = self._structural_anomalies(extracted_data, checklist)
         analysis.anomalies.extend(structural)
@@ -426,7 +454,18 @@ class InspectionAgentEngine:
         reason = "Policy reviewed; no deterministic violation was found"
         not_exceed = any(token in text for token in ("exceed", "not more than", "no more than", "<=", "ไม่เกิน"))
         at_least = any(token in text for token in ("at least", "not less than", ">=", "ไม่น้อยกว่า"))
-        if not_exceed and limit is not None:
+        if any(token in text for token in WEEKEND_TOKENS):
+            weekend_dates = self._weekend_dates(extracted_data)
+            if weekend_dates is None:
+                status = CheckStatus.WARNING
+                reason = "Policy restricts weekend dates, but no document date was extracted"
+            elif weekend_dates:
+                field_name, iso_value = weekend_dates[0]
+                status = CheckStatus.FAIL
+                reason = f"Policy forbids weekend dates, and {field_name} is {iso_value}"
+            else:
+                reason = "No document date falls on a weekend, as the policy requires"
+        elif not_exceed and limit is not None:
             if total is None:
                 status = CheckStatus.WARNING
                 reason = f"Policy requires a total of at most {limit}, but no monetary total was extracted"
@@ -502,6 +541,188 @@ class InspectionAgentEngine:
                     count += 1
         return count
 
+    def investigate_root_causes_tool(
+        self,
+        extracted_data: dict[str, Any],
+        checklist: list[ChecklistItem],
+    ) -> list[ContextualAnomaly]:
+        documents = _documents(extracted_data)
+        findings: list[ContextualAnomaly] = []
+        pairs = (
+            ("total_match", "invoice", "purchase_order"),
+            ("billing_total_match", "billing_note", "invoice"),
+        )
+        for rule_name, first_role, second_role in pairs:
+            item = next((candidate for candidate in checklist if candidate.rule_name == rule_name), None)
+            if item is None or item.status != CheckStatus.FAIL:
+                continue
+            first_total = _decimal((documents.get(first_role) or {}).get("total"))
+            second_total = _decimal((documents.get(second_role) or {}).get("total"))
+            if first_total is None or second_total is None:
+                continue
+            delta = abs(first_total - second_total).quantize(Decimal("0.01"))
+            if delta == 0:
+                continue
+            located = self._find_root_cause_charge(documents, delta)
+            if located is None:
+                continue
+            evidence, source_text = located
+            findings.append(
+                ContextualAnomaly(
+                    code="cross_doc_root_cause",
+                    severity="WARNING",
+                    title="Total mismatch traced to a documented charge",
+                    detail=(
+                        f"{first_role} total {first_total} differs from {second_role} total {second_total} "
+                        f"by {delta}; {evidence} records a matching charge: {source_text}"
+                    ),
+                    evidence=evidence,
+                    remediation=(
+                        f"Confirm the {delta} charge noted in {evidence} and either add it to the "
+                        f"{second_role} as a separate line or ask the vendor to remove it before approval"
+                    ),
+                )
+            )
+            item.reason = f"{item.reason} (root cause: {delta} traced to {evidence})"
+        return findings
+
+    def _failing_total_rule_count(self, checklist: list[ChecklistItem]) -> int:
+        return sum(
+            1
+            for item in checklist
+            if item.rule_name in {"total_match", "billing_total_match"} and item.status == CheckStatus.FAIL
+        )
+
+    def _find_root_cause_charge(
+        self,
+        documents: dict[str, dict[str, Any]],
+        delta: Decimal,
+    ) -> tuple[str, str] | None:
+        candidates: list[tuple[str, str]] = []
+        for role, document in documents.items():
+            for field_name in CHARGE_FIELDS:
+                value = document.get(field_name)
+                if isinstance(value, str) and value.strip():
+                    candidates.append((f"{role}.{field_name}", value.strip()))
+            items = document.get("items")
+            if not isinstance(items, list):
+                continue
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                for key in ("name", "description", "line_total", "unit_price", "remarks"):
+                    value = item.get(key)
+                    if isinstance(value, str) and value.strip():
+                        candidates.append((f"{role}.items.{key}", value.strip()))
+        for evidence, text in candidates:
+            if self._text_matches_delta(text, delta):
+                return evidence, text
+        return None
+
+    def _text_matches_delta(self, text: str, delta: Decimal) -> bool:
+        for match in re.finditer(r"(\d[\d,]*(?:\.\d+)?)", text):
+            amount = _decimal(match.group(1))
+            if amount is not None and self._amount_matches_delta(amount, delta):
+                return True
+        return False
+
+    def _amount_matches_delta(self, amount: Decimal, delta: Decimal) -> bool:
+        pre_vat = (delta / (Decimal("1") + VAT_RATE)).quantize(Decimal("0.01"))
+        return abs(amount - delta) <= Decimal("0.05") or abs(amount - pre_vat) <= Decimal("0.05")
+
+    def _weekend_dates(self, extracted_data: dict[str, Any]) -> list[tuple[str, str]] | None:
+        parsed: list[tuple[str, str]] = []
+        for role, document in _documents(extracted_data).items():
+            for field_name in DATE_FIELDS:
+                value = document.get(field_name)
+                candidate = _parse_date(value)
+                if candidate is None:
+                    continue
+                if candidate.weekday() >= 5:
+                    parsed.append((f"{role}.{field_name}", candidate.isoformat()))
+        if parsed:
+            return parsed
+        return [] if any(
+            _parse_date(document.get(field_name)) is not None
+            for document in _documents(extracted_data).values()
+            for field_name in DATE_FIELDS
+        ) else None
+
+    def _first_date(
+        self,
+        documents: dict[str, dict[str, Any]],
+        role: str,
+        fields: tuple[str, ...],
+    ) -> date | None:
+        document = documents.get(role)
+        if document is None:
+            return None
+        for field_name in fields:
+            candidate = _parse_date(document.get(field_name))
+            if candidate is not None:
+                return candidate
+        return None
+
+    def _any_date(
+        self,
+        documents: dict[str, dict[str, Any]],
+        fields: tuple[str, ...],
+    ) -> date | None:
+        for document in documents.values():
+            for field_name in fields:
+                candidate = _parse_date(document.get(field_name))
+                if candidate is not None:
+                    return candidate
+        return None
+
+    def _risk_and_brief(
+        self,
+        profile: ProfileDefinition,
+        extracted_data: dict[str, Any],
+        checklist: list[ChecklistItem],
+        anomalies: list[ContextualAnomaly],
+    ) -> tuple[str, list[str]]:
+        failed = [item for item in checklist if item.status == CheckStatus.FAIL]
+        warnings = [item for item in checklist if item.status == CheckStatus.WARNING]
+        high_anomalies = [item for item in anomalies if item.code in HIGH_RISK_ANOMALY_CODES]
+        if failed or high_anomalies:
+            risk = "HIGH"
+        elif warnings or any(item.severity == "WARNING" for item in anomalies):
+            risk = "MEDIUM"
+        else:
+            risk = "LOW"
+        label = _label(extracted_data)
+        documents = len(_documents(extracted_data))
+        line_one = (
+            f"Risk {risk}: {profile.mode.value} inspection of {documents} document(s) for {label}; "
+            f"{len(checklist)} checks, {len(failed)} failed, {len(warnings)} in warning."
+        )
+        primary = high_anomalies[0] if high_anomalies else next(
+            (item for item in anomalies if item.severity == "WARNING"),
+            None,
+        )
+        if primary is not None:
+            line_two = f"Primary finding: {primary.title} - {primary.detail}"
+        elif failed:
+            line_two = f"Primary finding: {failed[0].rule_name} - {failed[0].reason}"
+        elif warnings:
+            line_two = f"Primary finding: {warnings[0].rule_name} - {warnings[0].reason}"
+        else:
+            line_two = "Primary finding: none - every check passed and no anomaly was detected."
+        if risk == "HIGH":
+            line_three = (
+                "Approver action before confirm: verify the flagged values against the source documents, "
+                "request the vendor correction, then recheck before a person confirms."
+            )
+        elif risk == "MEDIUM":
+            line_three = (
+                "Approver action before confirm: read the warning above and record the human decision "
+                "in the audit trail."
+            )
+        else:
+            line_three = "Approver action before confirm: a person confirms the record; no correction is required."
+        return risk, [line_one, line_two, line_three]
+
     def _structural_anomalies(
         self,
         extracted_data: dict[str, Any],
@@ -531,23 +752,50 @@ class InspectionAgentEngine:
                             evidence=f"{role}.{field_name}",
                         )
                     )
-        invoice_date = None
-        po_date = None
-        for role, document in documents.items():
-            if role == "invoice":
-                invoice_date = _parse_date(document.get("invoice_date") or document.get("date"))
-            if role in {"purchase_order", "billing_note"}:
-                candidate = _parse_date(document.get("purchase_order_date") or document.get("po_date") or document.get("date"))
-                if candidate is not None:
-                    po_date = candidate
+        po_date = self._first_date(documents, "purchase_order", ("purchase_order_date", "po_date", "approval_date", "date"))
+        invoice_date = self._first_date(documents, "invoice", ("invoice_date", "date"))
+        billing_date = self._first_date(documents, "billing_note", ("billing_date", "date"))
+        delivery_date = self._any_date(documents, ("delivery_date",))
         if invoice_date is not None and po_date is not None and invoice_date < po_date:
             anomalies.append(
                 ContextualAnomaly(
-                    code="invoice_before_po_date",
+                    code="chronological_order_violation",
                     severity="WARNING",
                     title="Invoice is dated before its purchase order",
-                    detail=f"Invoice date {invoice_date.isoformat()} precedes the purchase order date {po_date.isoformat()}",
-                    evidence="invoice.date",
+                    detail=(
+                        f"Invoice date {invoice_date.isoformat()} precedes the purchase order date "
+                        f"{po_date.isoformat()}"
+                    ),
+                    evidence="invoice.invoice_date",
+                    remediation="Ask the vendor to correct the invoice date or issue a new invoice dated on or after the purchase order",
+                )
+            )
+        if delivery_date is not None and po_date is not None and delivery_date < po_date:
+            anomalies.append(
+                ContextualAnomaly(
+                    code="chronological_order_violation",
+                    severity="WARNING",
+                    title="Delivery is dated before its purchase order",
+                    detail=(
+                        f"Delivery date {delivery_date.isoformat()} precedes the purchase order date "
+                        f"{po_date.isoformat()}"
+                    ),
+                    evidence="delivery_date",
+                    remediation="Confirm the real delivery date with the warehouse before approval",
+                )
+            )
+        if billing_date is not None and invoice_date is not None and billing_date < invoice_date:
+            anomalies.append(
+                ContextualAnomaly(
+                    code="chronological_order_violation",
+                    severity="WARNING",
+                    title="Billing note is dated before its invoice",
+                    detail=(
+                        f"Billing date {billing_date.isoformat()} precedes the invoice date "
+                        f"{invoice_date.isoformat()}"
+                    ),
+                    evidence="billing_note.billing_date",
+                    remediation="Ask the vendor to reissue the billing note dated on or after the invoice",
                 )
             )
         failed = [item.rule_name for item in checklist if item.status == CheckStatus.FAIL]
@@ -631,6 +879,9 @@ class InspectionAgentEngine:
         unresolved = [item for item in checklist if item.status != CheckStatus.PASS]
         warnings = [item for item in analysis.anomalies if item.severity == "WARNING"]
         label = _label(extracted_data)
+        analysis.risk_level, analysis.executive_brief_lines = self._risk_and_brief(
+            profile, extracted_data, checklist, analysis.anomalies
+        )
         if not unresolved and not warnings:
             analysis.executive_summary = f"All {len(checklist)} checks passed for {label}."
             analysis.recommended_action = "No action is required; a person can confirm the record."

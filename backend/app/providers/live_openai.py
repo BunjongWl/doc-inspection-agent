@@ -242,6 +242,36 @@ def _draft_memo_prompt(inspection: dict[str, Any], tone: str, locale: str) -> st
     )
 
 
+def _profile_synthesis_prompt(profile: ProfileDefinition, prompt: str, locale: str) -> str:
+    return (
+        "Rewrite one inspection profile from a natural-language instruction and return one JSON "
+        "object and nothing else. The object may carry name, department, action_label, fields, "
+        "ai_policies, warning_conditions and item_aliases. Keep every value the instruction does not "
+        "mention exactly as it is, keep profile_id and mode unchanged, and never invent a field the "
+        "profile cannot validate. Reply in "
+        f"{'Thai' if locale == 'th' else 'English'} for every new policy and label. "
+        f"Profile: {json.dumps(profile.model_dump(mode='json'), ensure_ascii=False)}. "
+        f"Instruction: {prompt}."
+    )
+
+
+def _profile_learning_prompt(
+    profile: ProfileDefinition,
+    edits: list[dict[str, Any]],
+    locale: str,
+) -> str:
+    return (
+        "Analyze repeated human field corrections on one inspection profile and return one JSON "
+        "object and nothing else. The object carries summary (a string) and suggestions (a list). "
+        "Each suggestion carries suggestion_id, kind (item_alias, ai_policy or warning_condition), "
+        "title, reason, and its payload: canonical_item plus alias_value for item_alias, policy_text "
+        "for ai_policy, or warning_text for warning_condition. Base every suggestion on the edits and "
+        f"never claim a profile was saved. Reply in {'Thai' if locale == 'th' else 'English'}. "
+        f"Profile: {json.dumps(profile.model_dump(mode='json'), ensure_ascii=False)}. "
+        f"Edits: {json.dumps(edits, ensure_ascii=False)}."
+    )
+
+
 def _strip_fences(text: str) -> str:
     cleaned = THINK_BLOCK.sub("", text).strip()
     if "```" not in cleaned:
@@ -864,6 +894,58 @@ class LiveOpenAIReasoningProvider(_OpenAICompatibleProvider):
                 raise ValueError(f"the model returned no {field_name}")
             memo[field_name] = value.strip()
         return memo
+
+    def synthesize_profile(
+        self,
+        profile: ProfileDefinition,
+        prompt: str,
+        locale: str = "th",
+    ) -> dict[str, Any]:
+        if not self.configured:
+            raise ValueError("the LLM endpoint is not configured")
+        messages = [
+            {
+                "role": "system",
+                "content": "/no_think You rewrite one inspection profile from an instruction. Return only JSON.",
+            },
+            {
+                "role": "user",
+                "content": f"/no_think {_profile_synthesis_prompt(profile, prompt, locale)}",
+            },
+        ]
+        content = self._post(
+            messages,
+            4096,
+            extra={"temperature": 0, "chat_template_kwargs": {"enable_thinking": False}},
+            retry_without_template_kwargs=True,
+        )
+        return _parse_content(content)
+
+    def recommend_profile_updates(
+        self,
+        profile: ProfileDefinition,
+        edits: list[dict[str, Any]],
+        locale: str = "th",
+    ) -> dict[str, Any]:
+        if not self.configured:
+            raise ValueError("the LLM endpoint is not configured")
+        messages = [
+            {
+                "role": "system",
+                "content": "/no_think You learn profile improvements from human corrections. Return only JSON.",
+            },
+            {
+                "role": "user",
+                "content": f"/no_think {_profile_learning_prompt(profile, edits, locale)}",
+            },
+        ]
+        content = self._post(
+            messages,
+            4096,
+            extra={"temperature": 0, "chat_template_kwargs": {"enable_thinking": False}},
+            retry_without_template_kwargs=True,
+        )
+        return _parse_content(content)
 
     def _adjudication_decisions(self, evaluated: dict[str, Any]) -> dict[str, tuple[str, str]]:
         raw_decisions = evaluated.get("decisions")

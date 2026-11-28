@@ -198,6 +198,8 @@ class ImageToRecordService:
             executive_summary=analysis.executive_summary,
             recommended_action=analysis.recommended_action,
             draft_vendor_memo=analysis.draft_vendor_memo,
+            risk_level=analysis.risk_level,
+            executive_brief_lines=analysis.executive_brief_lines,
         )
         processing_source = ocr_result.provider
         if processing_source.startswith("live-ocr"):

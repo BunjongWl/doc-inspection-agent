@@ -488,6 +488,14 @@ class ReviewService:
             }
         findings = issues + warnings
         numbered = "\n".join(f"{index}. {item}" for index, item in enumerate(findings, start=1))
+        risk = str(record["result"].get("risk_level") or "LOW")
+        brief_lines = [
+            line
+            for line in record["result"].get("executive_brief_lines") or []
+            if isinstance(line, str) and line.strip()
+        ]
+        if risk != "LOW" and brief_lines:
+            numbered = f"{numbered}\n\nRisk level: {risk}\n" + "\n".join(brief_lines)
         if locale == "th":
             if tone == "internal_escalation":
                 return {

@@ -63,6 +63,7 @@ class ContextualAnomaly(BaseModel):
     title: str = Field(min_length=1)
     detail: str = Field(min_length=1)
     evidence: str | None = None
+    remediation: str | None = None
 
 
 class InspectionResult(BaseModel):
@@ -81,6 +82,8 @@ class InspectionResult(BaseModel):
     executive_summary: str | None = None
     recommended_action: str | None = None
     draft_vendor_memo: str | None = None
+    risk_level: Literal["LOW", "MEDIUM", "HIGH"] = "LOW"
+    executive_brief_lines: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def ready_only_when_all_checks_pass(self):
@@ -112,6 +115,29 @@ class ProfileDefinition(BaseModel):
     action_label: str = Field(min_length=1)
     warning_conditions: list[str] = Field(default_factory=list)
     ai_policies: list[str] = Field(default_factory=list)
+    item_aliases: dict[str, list[str]] = Field(default_factory=dict)
+
+    @field_validator("item_aliases")
+    @classmethod
+    def item_aliases_are_trimmed_unique_and_not_blank(
+        cls, value: dict[str, list[str]]
+    ) -> dict[str, list[str]]:
+        normalized: dict[str, list[str]] = {}
+        for raw_key, raw_aliases in value.items():
+            key = raw_key.strip()
+            if not key:
+                raise ValueError("item_aliases keys must not be empty")
+            if key in normalized:
+                raise ValueError(f"duplicate item_aliases key after trimming: {key}")
+            aliases: list[str] = []
+            for raw_alias in raw_aliases:
+                alias = raw_alias.strip()
+                if not alias:
+                    raise ValueError("item_aliases entries must not be blank")
+                if alias not in aliases:
+                    aliases.append(alias)
+            normalized[key] = aliases
+        return normalized
 
     @field_validator("lookup_api")
     @classmethod

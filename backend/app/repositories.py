@@ -161,3 +161,42 @@ class SQLiteRepository:
             ]
         except json.JSONDecodeError as error:
             raise ValueError("stored audit event details are invalid JSON") from error
+
+    def list_profile_field_edits(self, profile_id: str, limit: int = 200) -> list[dict[str, Any]]:
+        self.initialize()
+        with closing(connect_database(self.database_path)) as connection:
+            rows = connection.execute(
+                """
+                SELECT
+                    a.event_id,
+                    a.inspection_id,
+                    a.actor,
+                    a.occurred_at,
+                    a.details_json
+                FROM audit_events AS a
+                JOIN inspections AS i ON i.inspection_id = a.inspection_id
+                WHERE a.event_type = 'field_edited' AND i.profile_id = ?
+                ORDER BY a.event_id DESC
+                LIMIT ?
+                """,
+                (profile_id, limit),
+            ).fetchall()
+        edits: list[dict[str, Any]] = []
+        try:
+            for row in rows:
+                details = json.loads(row["details_json"])
+                edits.append(
+                    {
+                        "event_id": row["event_id"],
+                        "inspection_id": row["inspection_id"],
+                        "actor": row["actor"],
+                        "occurred_at": row["occurred_at"],
+                        "field": details.get("field"),
+                        "original_value": details.get("original_value"),
+                        "edited_value": details.get("edited_value"),
+                        "reason": details.get("reason"),
+                    }
+                )
+        except json.JSONDecodeError as error:
+            raise ValueError("stored audit event details are invalid JSON") from error
+        return edits

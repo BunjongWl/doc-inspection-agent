@@ -152,6 +152,8 @@ class ImageVsImageService:
             executive_summary=analysis.executive_summary,
             recommended_action=analysis.recommended_action,
             draft_vendor_memo=analysis.draft_vendor_memo,
+            risk_level=analysis.risk_level,
+            executive_brief_lines=analysis.executive_brief_lines,
         )
         now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         inspection_id = str(uuid4())
@@ -215,13 +217,14 @@ class ImageVsImageService:
         invoice = self._document(extracted_data.get("invoice")) or {}
         purchase_order = self._document(extracted_data.get("purchase_order")) or {}
         billing_note = self._document(extracted_data.get("billing_note"))
+        aliases = active_profile.item_aliases
         if billing_note is not None:
             checklist = [
                 self._compare("billing_invoice_number_match", "billing note invoice number", billing_note.get("invoice_number"), invoice.get("invoice_number")),
                 self._compare("billing_total_match", "billing note total", billing_note.get("total"), invoice.get("total")),
                 self._compare("purchase_order_number_match", "purchase order number", invoice.get("purchase_order_number"), purchase_order.get("purchase_order_number")),
-                self._compare_items(invoice.get("items"), purchase_order.get("items")),
-                self._compare_quantities(invoice.get("items"), purchase_order.get("items")),
+                self._compare_items(invoice.get("items"), purchase_order.get("items"), aliases),
+                self._compare_quantities(invoice.get("items"), purchase_order.get("items"), aliases),
                 self._compare_totals(invoice.get("total"), purchase_order.get("total")),
                 self._flag(
                     "tax_invoice_header_check",
@@ -255,8 +258,8 @@ class ImageVsImageService:
         else:
             checklist = [
                 self._compare("purchase_order_number_match", "purchase_order_number", invoice.get("purchase_order_number"), purchase_order.get("purchase_order_number")),
-                self._compare_items(invoice.get("items"), purchase_order.get("items")),
-                self._compare_quantities(invoice.get("items"), purchase_order.get("items")),
+                self._compare_items(invoice.get("items"), purchase_order.get("items"), aliases),
+                self._compare_quantities(invoice.get("items"), purchase_order.get("items"), aliases),
                 self._compare_totals(invoice.get("total"), purchase_order.get("total")),
             ]
         if purchase_order.get("_po_lookup_status") in {"missing_po_number", "not_found"}:
@@ -297,8 +300,8 @@ class ImageVsImageService:
             return ChecklistItem(rule_name=rule_name, doc_1_value=first, reference_value=second, status=CheckStatus.PASS, reason=f"{label.replace('_', ' ')} matches")
         return ChecklistItem(rule_name=rule_name, doc_1_value=first, reference_value=second, status=CheckStatus.FAIL, reason=f"{label.replace('_', ' ')} does not match")
 
-    def _compare_items(self, invoice_items, purchase_items) -> ChecklistItem:
-        pairs, issue = self._match_rows(invoice_items, purchase_items)
+    def _compare_items(self, invoice_items, purchase_items, aliases=None) -> ChecklistItem:
+        pairs, issue = self._match_rows(invoice_items, purchase_items, aliases)
         if issue is not None:
             status, reason = issue
             return ChecklistItem(rule_name="item_identity_match", doc_1_value=self._identifiers(invoice_items), reference_value=self._identifiers(purchase_items), status=status, reason=reason)
@@ -307,8 +310,8 @@ class ImageVsImageService:
             return ChecklistItem(rule_name="item_identity_match", doc_1_value=self._identifiers(invoice_items), reference_value=self._identifiers(purchase_items), status=CheckStatus.FAIL, reason=price_issue)
         return ChecklistItem(rule_name="item_identity_match", doc_1_value=self._identifiers(invoice_items), reference_value=self._identifiers(purchase_items), status=CheckStatus.PASS, reason=f"All {len(pairs)} item rows match")
 
-    def _compare_quantities(self, invoice_items, purchase_items) -> ChecklistItem:
-        pairs, issue = self._match_rows(invoice_items, purchase_items)
+    def _compare_quantities(self, invoice_items, purchase_items, aliases=None) -> ChecklistItem:
+        pairs, issue = self._match_rows(invoice_items, purchase_items, aliases)
         if issue is not None and issue[0] == CheckStatus.WARNING:
             return ChecklistItem(rule_name="quantity_match", doc_1_value=self._identifiers(invoice_items), reference_value=self._identifiers(purchase_items), status=CheckStatus.WARNING, reason=issue[1])
         if not pairs:
@@ -332,7 +335,7 @@ class ImageVsImageService:
             return ChecklistItem(rule_name="quantity_match", doc_1_value=invoice_quantities, reference_value=purchase_quantities, status=CheckStatus.WARNING, reason=f"Quantity is missing for item {', '.join(missing)}; human review is required")
         return ChecklistItem(rule_name="quantity_match", doc_1_value=invoice_quantities, reference_value=purchase_quantities, status=CheckStatus.PASS, reason=f"Quantities match for {len(pairs)} matched item rows")
 
-    def _match_rows(self, invoice_items, purchase_items) -> tuple[list[tuple[dict, dict]], tuple[CheckStatus, str] | None]:
+    def _match_rows(self, invoice_items, purchase_items, aliases=None) -> tuple[list[tuple[dict, dict]], tuple[CheckStatus, str] | None]:
         if not invoice_items or not purchase_items:
             return [], (CheckStatus.WARNING, "Item rows are missing from one or both documents")
         for items in (invoice_items, purchase_items):
@@ -358,6 +361,10 @@ class ImageVsImageService:
         for invoice_item in pending_invoice:
             if not invoice_item.get("item_code") and not self._priced(invoice_item):
                 return [], (CheckStatus.WARNING, "An item code is missing from one or both documents; human review is required")
+            alias_index = self._alias_match(invoice_item.get("name"), pending_purchase, aliases)
+            if alias_index is not None:
+                pairs.append((invoice_item, pending_purchase.pop(alias_index)))
+                continue
             best_index = None
             best_score = 0
             if self._priced(invoice_item):
@@ -377,6 +384,31 @@ class ImageVsImageService:
             only_purchase = ", ".join(self._identifier(item) for item in pending_purchase) or "none"
             return pairs, (CheckStatus.FAIL, f"Item rows differ between documents (only in invoice: {only_invoice}; only in purchase order: {only_purchase})")
         return pairs, None
+
+    def _alias_match(self, name, pending_purchase, aliases) -> int | None:
+        if not aliases:
+            return None
+        key = str(name or "").strip().casefold()
+        if not key:
+            return None
+        canonical = next(
+            (
+                candidate
+                for candidate, alias_values in aliases.items()
+                if any(str(alias).strip().casefold() == key for alias in alias_values)
+            ),
+            None,
+        )
+        if canonical is None:
+            return None
+        canonical_key = canonical.strip().casefold()
+        for index, purchase_item in enumerate(pending_purchase):
+            if str(purchase_item.get("name") or "").strip().casefold() == canonical_key:
+                return index
+        for index, purchase_item in enumerate(pending_purchase):
+            if self._description_score(canonical, purchase_item.get("name")) > 0:
+                return index
+        return None
 
     def _duplicate_code(self, items) -> str | None:
         seen = set()

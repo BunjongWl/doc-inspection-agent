@@ -1,3 +1,4 @@
+import base64
 import json
 import shutil
 from pathlib import Path
@@ -6,9 +7,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.app.config import Settings
-from backend.app.contracts import ProfileDefinition
+from backend.app.contracts import CheckStatus, ProfileDefinition
 from backend.app.main import create_app
 from backend.app.profiles.registry import ProfileRegistry
+from backend.app.repositories import SQLiteRepository
+from backend.app.services.agent_engine import InspectionAgentEngine
 
 PROFILE_FILE_NAMES = ("image_vs_image.json", "image_vs_api.json", "image_to_record.json")
 PROFILE_ORDER = ("IMAGE_VS_IMAGE", "IMAGE_VS_API", "IMAGE_TO_RECORD")
@@ -397,3 +400,103 @@ def test_settings_report_every_topology_shape(monkeypatch):
 
     monkeypatch.setenv("INSPECTION_PROVIDER_MODE", "mock")
     assert Settings().topology == "mock"
+
+
+PNG_BYTES = b"\x89PNG\r\n\x1a\nsynthetic-image"
+
+
+def stage_matching(inspection_client):
+    return inspection_client.post(
+        "/api/inspections/image-vs-image",
+        json={
+            "fixture_id": "matching",
+            "invoice_image_base64": base64.b64encode(PNG_BYTES).decode("ascii"),
+            "purchase_order_image_base64": base64.b64encode(PNG_BYTES).decode("ascii"),
+        },
+    )
+
+
+def test_synthesize_returns_a_validated_draft_and_leaves_the_file_unchanged(
+    tmp_path, client, profile_directory
+):
+    target_path = profile_directory / "image_to_record.json"
+    original = target_path.read_bytes()
+
+    response = client.post(
+        "/api/profiles/IMAGE_TO_RECORD/synthesize",
+        json={
+            "prompt": "Travel and toll receipts must be attached; reject weekend dates and cap the total at 2,000 THB.",
+            "locale": "en",
+        },
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["profile_id"] == "IMAGE_TO_RECORD"
+    assert body["source"] == "deterministic"
+    assert body["applied_changes"]
+    draft = ProfileDefinition.model_validate(body["draft_profile"])
+    assert draft.profile_id.value == "IMAGE_TO_RECORD"
+    assert draft.mode.value == "IMAGE_TO_RECORD"
+    assert draft.ai_policies
+    assert target_path.read_bytes() == original
+    engine = InspectionAgentEngine(SQLiteRepository(str(tmp_path / "inspection.sqlite3")))
+    items = engine.evaluate_policies(draft, {"date": "2026-11-28", "total": "2500.00"})
+    assert any(item.status == CheckStatus.FAIL for item in items)
+    passing = engine.evaluate_policies(draft, {"date": "2026-11-27", "total": "1900.00"})
+    assert all(item.status == CheckStatus.PASS for item in passing)
+
+
+def test_synthesize_rejects_a_blank_prompt_an_unsupported_locale_and_an_unknown_profile(client):
+    assert client.post("/api/profiles/IMAGE_TO_RECORD/synthesize", json={"prompt": "   "}).status_code == 422
+    assert (
+        client.post(
+            "/api/profiles/IMAGE_TO_RECORD/synthesize",
+            json={"prompt": "cap the total at 2,000 THB", "locale": "fr"},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/api/profiles/MISSING_PROFILE/synthesize",
+            json={"prompt": "cap the total at 2,000 THB"},
+        ).status_code
+        == 404
+    )
+
+
+def test_learn_corrections_aggregates_field_edits_and_suggests_an_item_alias(client):
+    staged = stage_matching(client)
+    assert staged.status_code == 200
+    inspection_id = staged.json()["inspection_id"]
+    edited_items = [{"item_code": "DEMO-CABLE-001", "name": "Sample Cable Industrial", "quantity": 2}]
+    for _ in range(2):
+        response = client.patch(
+            f"/api/inspections/{inspection_id}/fields",
+            json={"field": "invoice.items", "value": edited_items, "actor": "reviewer", "reason": "vendor naming"},
+        )
+        assert response.status_code == 200
+
+    learned = client.get("/api/profiles/IMAGE_VS_IMAGE/learn-corrections?locale=en")
+
+    assert learned.status_code == 200
+    body = learned.json()
+    assert body["total_field_edits"] == 2
+    assert body["edit_patterns"][0]["count"] == 2
+    suggestion = next(item for item in body["suggestions"] if item["kind"] == "item_alias")
+    assert suggestion["canonical_item"] == "Sample Cable Industrial"
+    assert suggestion["alias_value"] == "Sample Cable"
+    assert suggestion["reason"]
+    assert body["summary"]
+
+
+def test_learn_corrections_on_a_cold_database_returns_empty_lists(client):
+    response = client.get("/api/profiles/IMAGE_VS_IMAGE/learn-corrections?locale=th")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total_field_edits"] == 0
+    assert body["edit_patterns"] == []
+    assert body["suggestions"] == []
+    assert body["summary"]
+    assert client.get("/api/profiles/IMAGE_VS_IMAGE/learn-corrections?locale=fr").status_code == 422
