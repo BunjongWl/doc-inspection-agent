@@ -21,6 +21,7 @@ from backend.app.profiles.registry import ProfileRegistry
 from backend.app.providers.interfaces import OCRProvider
 from backend.app.providers.mock import MockOCRProvider
 from backend.app.repositories import SQLiteRepository
+from backend.app.services.agent_engine import InspectionAgentEngine
 from backend.app.services.document_media import normalize_document_bytes
 
 
@@ -34,6 +35,7 @@ class ImageVsImageService:
         provider_mode: str = "mock",
         reasoning_provider: Any | None = None,
         po_etl_fixture_path: str | Path | None = None,
+        agent_engine: InspectionAgentEngine | None = None,
     ):
         self.repository = repository
         self.profile_registry = profile_registry
@@ -46,6 +48,12 @@ class ImageVsImageService:
         self.ocr_provider = ocr_provider or MockOCRProvider(self.fixture_path)
         self.provider_mode = provider_mode
         self.reasoning_provider = reasoning_provider
+        self.agent_engine = agent_engine or InspectionAgentEngine(
+            repository=repository,
+            po_etl_fixture_path=self.po_etl_fixture_path,
+            reasoning_provider=reasoning_provider,
+            provider_mode=provider_mode,
+        )
 
     def inspect(
         self,
@@ -127,6 +135,9 @@ class ImageVsImageService:
             overall_status = OverallStatus.READY_TO_APPROVE if checklist and all(item.status == CheckStatus.PASS for item in checklist) else OverallStatus.NEEDS_REVIEW
             if adjudicated:
                 processing_node = "live-ocr+live-reasoning"
+        analysis = self.agent_engine.analyze(profile, extracted_data, checklist)
+        checklist = checklist + analysis.policy_items
+        overall_status = OverallStatus.READY_TO_APPROVE if checklist and all(item.status == CheckStatus.PASS for item in checklist) else OverallStatus.NEEDS_REVIEW
         result = InspectionResult(
             profile_id=profile.profile_id,
             mode=InspectionMode.IMAGE_VS_IMAGE,
@@ -136,6 +147,11 @@ class ImageVsImageService:
             processing_node=processing_node,
             latency_sec=elapsed,
             field_evidence=field_evidence,
+            agent_steps=analysis.steps,
+            anomalies=analysis.anomalies,
+            executive_summary=analysis.executive_summary,
+            recommended_action=analysis.recommended_action,
+            draft_vendor_memo=analysis.draft_vendor_memo,
         )
         now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         inspection_id = str(uuid4())

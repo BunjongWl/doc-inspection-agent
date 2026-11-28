@@ -11,6 +11,7 @@ from backend.app.providers.live_openai import LiveOpenAIOCRProvider, LiveOpenAIR
 from backend.app.providers.mock import MockOCRProvider, MockReasoningProvider
 from backend.app.repositories import SQLiteRepository
 from backend.app.routes.review import create_review_router
+from backend.app.services.agent_engine import InspectionAgentEngine
 from backend.app.services.image_to_record import ImageToRecordService
 from backend.app.services.image_vs_image import ImageVsImageService
 from backend.app.services.image_vs_api import ImageVsAPIService
@@ -55,12 +56,18 @@ def create_app(
     else:
         shared_ocr_provider = MockOCRProvider()
         reasoning_provider = MockReasoningProvider()
+    agent_engine = InspectionAgentEngine(
+        repository=SQLiteRepository(app.state.settings.database_path),
+        reasoning_provider=reasoning_provider,
+        provider_mode=app.state.settings.provider_mode,
+    )
     app.state.image_to_record_service = image_to_record_service or ImageToRecordService(
         repository=SQLiteRepository(app.state.settings.database_path),
         profile_registry=profile_registry,
         ocr_provider=shared_ocr_provider,
         reasoning_provider=reasoning_provider,
         provider_mode=app.state.settings.provider_mode,
+        agent_engine=agent_engine,
     )
     app.state.image_vs_image_service = ImageVsImageService(
         repository=SQLiteRepository(app.state.settings.database_path),
@@ -68,6 +75,7 @@ def create_app(
         ocr_provider=shared_ocr_provider if live else None,
         provider_mode=app.state.settings.provider_mode,
         reasoning_provider=reasoning_provider if live else None,
+        agent_engine=agent_engine,
     )
     app.include_router(create_inspection_router(app.state.image_vs_image_service))
     app.state.image_vs_api_service = ImageVsAPIService(
@@ -75,6 +83,8 @@ def create_app(
         profile_registry=profile_registry,
         ocr_provider=shared_ocr_provider if live else None,
         provider_mode=app.state.settings.provider_mode,
+        reasoning_provider=reasoning_provider if live else None,
+        agent_engine=agent_engine,
     )
     app.include_router(create_image_vs_api_router(app.state.image_vs_api_service))
     app.state.review_service = review_service or ReviewService(
@@ -82,6 +92,7 @@ def create_app(
         profile_registry=profile_registry,
         image_vs_image_service=app.state.image_vs_image_service,
         image_vs_api_service=app.state.image_vs_api_service,
+        agent_engine=agent_engine,
     )
     app.include_router(create_review_router(app.state.review_service))
     app.state.export_service = ExportService(SQLiteRepository(app.state.settings.database_path))

@@ -17,6 +17,7 @@ from backend.app.providers.interfaces import OCRProvider
 from backend.app.providers.mock import MockOCRProvider
 from backend.app.providers.mock_reference import MockReferenceProvider
 from backend.app.repositories import SQLiteRepository
+from backend.app.services.agent_engine import InspectionAgentEngine
 from backend.app.services.document_media import normalize_document_bytes
 
 
@@ -29,6 +30,8 @@ class ImageVsAPIService:
         reference_provider: MockReferenceProvider | None = None,
         fixture_path: str | Path | None = None,
         provider_mode: str = "mock",
+        reasoning_provider: object | None = None,
+        agent_engine: InspectionAgentEngine | None = None,
     ):
         self.repository = repository
         self.profile_registry = profile_registry
@@ -36,6 +39,13 @@ class ImageVsAPIService:
         self.ocr_provider = ocr_provider or MockOCRProvider(self.fixture_path)
         self.reference_provider = reference_provider or MockReferenceProvider(self.fixture_path)
         self.provider_mode = provider_mode
+        self.reasoning_provider = reasoning_provider
+        self.agent_engine = agent_engine or InspectionAgentEngine(
+            repository=repository,
+            reference_fixture_path=self.fixture_path,
+            reasoning_provider=reasoning_provider,
+            provider_mode=provider_mode,
+        )
 
     def inspect(self, image_bytes: bytes, contract_no: str | None, fixture_id: str = "matching") -> dict[str, object]:
         started = time.perf_counter()
@@ -70,6 +80,9 @@ class ImageVsAPIService:
             )
         overall_status = OverallStatus.READY_TO_APPROVE if all(item.status == CheckStatus.PASS for item in checklist) else OverallStatus.NEEDS_REVIEW
         live = self.provider_mode == "live"
+        analysis = self.agent_engine.analyze(profile, extracted, checklist)
+        checklist = checklist + analysis.policy_items
+        overall_status = OverallStatus.READY_TO_APPROVE if checklist and all(item.status == CheckStatus.PASS for item in checklist) else OverallStatus.NEEDS_REVIEW
         result = InspectionResult(
             profile_id=profile.profile_id,
             mode=InspectionMode.IMAGE_VS_API,
@@ -79,6 +92,11 @@ class ImageVsAPIService:
             processing_node="live-ocr+mock-reference+deterministic-checks" if live else "mock-ocr+mock-reference+deterministic-checks",
             latency_sec=round(time.perf_counter() - started, 4),
             field_evidence=ocr_result.field_evidence,
+            agent_steps=analysis.steps,
+            anomalies=analysis.anomalies,
+            executive_summary=analysis.executive_summary,
+            recommended_action=analysis.recommended_action,
+            draft_vendor_memo=analysis.draft_vendor_memo,
         )
         now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         inspection_id = str(uuid4())

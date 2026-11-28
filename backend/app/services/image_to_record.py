@@ -8,6 +8,7 @@ from backend.app.contracts import CheckStatus, ChecklistItem, InspectionResult, 
 from backend.app.profiles.registry import ProfileRegistry
 from backend.app.providers.interfaces import OCRProvider, ReasoningProvider
 from backend.app.repositories import SQLiteRepository
+from backend.app.services.agent_engine import InspectionAgentEngine
 from backend.app.services.document_media import normalize_document_bytes
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -138,12 +139,18 @@ class ImageToRecordService:
         ocr_provider: OCRProvider,
         reasoning_provider: ReasoningProvider,
         provider_mode: str = "mock",
+        agent_engine: InspectionAgentEngine | None = None,
     ):
         self.repository = repository
         self.profile_registry = profile_registry
         self.ocr_provider = ocr_provider
         self.reasoning_provider = reasoning_provider
         self.provider_mode = provider_mode
+        self.agent_engine = agent_engine or InspectionAgentEngine(
+            repository=repository,
+            reasoning_provider=reasoning_provider,
+            provider_mode=provider_mode,
+        )
 
     def inspect(self, image_bytes: bytes) -> dict[str, object]:
         started = time.perf_counter()
@@ -172,15 +179,25 @@ class ImageToRecordService:
                 if result.processing_node.startswith("live-ocr")
                 else "live-ocr+deterministic-checks"
             )
+        analysis = self.agent_engine.analyze(profile, result.extracted_data, checklist)
+        checklist = checklist + analysis.policy_items
+        overall_status = OverallStatus.NEEDS_REVIEW if provider_error else result.overall_status
+        if any(item.status != CheckStatus.PASS for item in analysis.policy_items):
+            overall_status = OverallStatus.NEEDS_REVIEW
         result = InspectionResult(
             profile_id=result.profile_id,
             mode=result.mode,
-            overall_status=OverallStatus.NEEDS_REVIEW if provider_error else result.overall_status,
+            overall_status=overall_status,
             extracted_data=result.extracted_data,
             checklist=checklist,
             processing_node=processing_node,
             latency_sec=elapsed,
             field_evidence=result.field_evidence,
+            agent_steps=analysis.steps,
+            anomalies=analysis.anomalies,
+            executive_summary=analysis.executive_summary,
+            recommended_action=analysis.recommended_action,
+            draft_vendor_memo=analysis.draft_vendor_memo,
         )
         processing_source = ocr_result.provider
         if processing_source.startswith("live-ocr"):

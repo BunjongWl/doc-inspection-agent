@@ -147,6 +147,53 @@ def _billing_adjudication_prompt(
     )
 
 
+def _anomaly_prompt(
+    profile: ProfileDefinition,
+    extracted_data: dict[str, Any],
+    baseline_checklist: list[ChecklistItem],
+) -> str:
+    return (
+        "Investigate one business document set for contextual anomalies that a fixed checklist "
+        "would miss and return one JSON object and nothing else. The object carries anomalies, a "
+        "list of objects with code, severity (WARNING or INFO), title, detail and evidence. Look for "
+        "duplicate document numbers, contradictory dates, arithmetic drift, missing signatures, "
+        "policy-like risks and any value that looks blurred or garbled. Do not repeat a checklist "
+        f"item that already passed. Profile fields: {', '.join(profile.fields)}. "
+        f"Extracted values: {json.dumps(extracted_data, ensure_ascii=False)}. "
+        f"Checklist: {json.dumps([item.model_dump(mode='json') for item in baseline_checklist], ensure_ascii=False)}."
+    )
+
+
+def _policy_prompt(profile: ProfileDefinition, extracted_data: dict[str, Any]) -> str:
+    return (
+        "Evaluate each natural-language inspection policy against the extracted document values "
+        "and return one JSON object and nothing else. The object carries policies, a list of objects "
+        "with policy_index (1-based), status (PASS, WARNING or FAIL) and reason. Use PASS only when "
+        "the values clearly satisfy the policy, WARNING when the values are missing or unclear, and "
+        "FAIL when the values violate the policy. Policies: "
+        f"{json.dumps(profile.ai_policies, ensure_ascii=False)}. "
+        f"Extracted values: {json.dumps(extracted_data, ensure_ascii=False)}."
+    )
+
+
+def _memo_prompt(
+    profile: ProfileDefinition,
+    extracted_data: dict[str, Any],
+    checklist: list[ChecklistItem],
+    anomalies: list[dict[str, Any]],
+) -> str:
+    return (
+        "Write the final investigation summary for one business document set and return one JSON "
+        "object and nothing else. The object carries executive_summary, recommended_action and "
+        "draft_vendor_memo. The summary names the document numbers and the specific issues, the "
+        "action tells a person what to do next, and the memo is a polite vendor follow-up that a "
+        "person must review before it is sent. Never claim that the documents are approved. "
+        f"Profile: {profile.name}. Extracted values: {json.dumps(extracted_data, ensure_ascii=False)}. "
+        f"Checklist: {json.dumps([item.model_dump(mode='json') for item in checklist], ensure_ascii=False)}. "
+        f"Anomalies: {json.dumps(anomalies, ensure_ascii=False)}."
+    )
+
+
 def _strip_fences(text: str) -> str:
     cleaned = THINK_BLOCK.sub("", text).strip()
     if "```" not in cleaned:
@@ -530,6 +577,135 @@ class LiveOpenAIReasoningProvider(_OpenAICompatibleProvider):
         except (httpx.HTTPError, ValueError):
             return baseline_checklist, False
         return self._merge_adjudication(baseline_checklist, decisions), True
+
+    def discover_anomalies(
+        self,
+        profile: ProfileDefinition,
+        extracted_data: dict[str, Any],
+        baseline_checklist: list[ChecklistItem],
+    ) -> list[dict[str, Any]]:
+        if not self.configured:
+            raise ValueError("the LLM endpoint is not configured")
+        messages = [
+            {
+                "role": "system",
+                "content": "/no_think You investigate a business document set for contextual anomalies. Return only JSON.",
+            },
+            {"role": "user", "content": f"/no_think {_anomaly_prompt(profile, extracted_data, baseline_checklist)}"},
+        ]
+        content = self._post(
+            messages,
+            8192,
+            extra={"temperature": 0, "chat_template_kwargs": {"enable_thinking": False}},
+            retry_without_template_kwargs=True,
+        )
+        parsed = _parse_content(content)
+        raw_anomalies = parsed.get("anomalies")
+        if not isinstance(raw_anomalies, list):
+            raise ValueError("the model returned no anomalies list")
+        anomalies: list[dict[str, Any]] = []
+        for raw in raw_anomalies:
+            if not isinstance(raw, dict):
+                continue
+            code = raw.get("code")
+            title = raw.get("title")
+            detail = raw.get("detail")
+            if not isinstance(code, str) or not code.strip():
+                continue
+            if not isinstance(title, str) or not title.strip():
+                continue
+            if not isinstance(detail, str) or not detail.strip():
+                continue
+            severity = str(raw.get("severity") or "WARNING").strip().upper()
+            anomalies.append(
+                {
+                    "code": code.strip(),
+                    "severity": severity if severity in {"WARNING", "INFO"} else "WARNING",
+                    "title": title.strip(),
+                    "detail": detail.strip(),
+                    "evidence": raw.get("evidence") if isinstance(raw.get("evidence"), str) else None,
+                }
+            )
+        return anomalies
+
+    def evaluate_policies(
+        self,
+        profile: ProfileDefinition,
+        extracted_data: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        if not profile.ai_policies:
+            return []
+        if not self.configured:
+            raise ValueError("the LLM endpoint is not configured")
+        messages = [
+            {
+                "role": "system",
+                "content": "/no_think You evaluate natural-language inspection policies. Return only JSON.",
+            },
+            {"role": "user", "content": f"/no_think {_policy_prompt(profile, extracted_data)}"},
+        ]
+        content = self._post(
+            messages,
+            4096,
+            extra={"temperature": 0, "chat_template_kwargs": {"enable_thinking": False}},
+            retry_without_template_kwargs=True,
+        )
+        parsed = _parse_content(content)
+        raw_policies = parsed.get("policies")
+        if not isinstance(raw_policies, list):
+            raise ValueError("the model returned no policies list")
+        policies: list[dict[str, Any]] = []
+        for raw in raw_policies:
+            if not isinstance(raw, dict):
+                raise ValueError("a policy decision is not a JSON object")
+            policy_index = raw.get("policy_index")
+            if isinstance(policy_index, str) and policy_index.strip().isdigit():
+                policy_index = int(policy_index.strip())
+            if not isinstance(policy_index, int):
+                raise ValueError("a policy decision has no policy_index")
+            status = str(raw.get("status") or "").strip()
+            if status not in {item.value for item in CheckStatus}:
+                raise ValueError("a policy decision has an invalid status")
+            reason = raw.get("reason")
+            if not isinstance(reason, str) or not reason.strip():
+                raise ValueError("a policy decision has no reason")
+            policies.append({"policy_index": policy_index, "status": status, "reason": reason.strip()})
+        return policies
+
+    def synthesize_memo(
+        self,
+        profile: ProfileDefinition,
+        extracted_data: dict[str, Any],
+        checklist: list[ChecklistItem],
+        anomalies: list[dict[str, Any]],
+    ) -> dict[str, str]:
+        if not self.configured:
+            raise ValueError("the LLM endpoint is not configured")
+        messages = [
+            {
+                "role": "system",
+                "content": "/no_think You write a document investigation summary. Return only JSON.",
+            },
+            {
+                "role": "user",
+                "content": f"/no_think {_memo_prompt(profile, extracted_data, checklist, anomalies)}",
+            },
+        ]
+        content = self._post(
+            messages,
+            4096,
+            extra={"temperature": 0, "chat_template_kwargs": {"enable_thinking": False}},
+            retry_without_template_kwargs=True,
+        )
+        parsed = _parse_content(content)
+        result: dict[str, str] = {}
+        for field_name in ("executive_summary", "recommended_action", "draft_vendor_memo"):
+            value = parsed.get(field_name)
+            if isinstance(value, str) and value.strip():
+                result[field_name] = value.strip()
+        if not result:
+            raise ValueError("the model returned no memo text")
+        return result
 
     def _adjudication_decisions(self, evaluated: dict[str, Any]) -> dict[str, tuple[str, str]]:
         raw_decisions = evaluated.get("decisions")

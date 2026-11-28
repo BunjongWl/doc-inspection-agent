@@ -1,5 +1,5 @@
 from enum import Enum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -44,6 +44,27 @@ class ChecklistItem(BaseModel):
     reason: str = Field(min_length=1)
 
 
+class AgentStep(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    step_index: int
+    step_type: Literal["classify", "plan", "tool_call", "anomaly_scan", "policy_check", "synthesize"]
+    tool_name: str | None = None
+    summary: str = Field(min_length=1)
+    input_summary: str | None = None
+    output_summary: str | None = None
+
+
+class ContextualAnomaly(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    code: str = Field(min_length=1)
+    severity: Literal["WARNING", "INFO"] = "WARNING"
+    title: str = Field(min_length=1)
+    detail: str = Field(min_length=1)
+    evidence: str | None = None
+
+
 class InspectionResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -55,6 +76,11 @@ class InspectionResult(BaseModel):
     processing_node: str = Field(min_length=1)
     latency_sec: float = Field(ge=0)
     field_evidence: dict[str, FieldEvidence] = Field(default_factory=dict)
+    agent_steps: list[AgentStep] = Field(default_factory=list)
+    anomalies: list[ContextualAnomaly] = Field(default_factory=list)
+    executive_summary: str | None = None
+    recommended_action: str | None = None
+    draft_vendor_memo: str | None = None
 
     @model_validator(mode="after")
     def ready_only_when_all_checks_pass(self):
@@ -85,6 +111,7 @@ class ProfileDefinition(BaseModel):
     rules: list[ProfileRule] = Field(default_factory=list)
     action_label: str = Field(min_length=1)
     warning_conditions: list[str] = Field(default_factory=list)
+    ai_policies: list[str] = Field(default_factory=list)
 
     @field_validator("lookup_api")
     @classmethod
@@ -94,6 +121,16 @@ class ProfileDefinition(BaseModel):
             raise ValueError("lookup_api entries must not be empty")
         if len(entries) != len(set(entries)):
             raise ValueError("duplicate entry in profile lookup_api")
+        return entries
+
+    @field_validator("ai_policies")
+    @classmethod
+    def ai_policies_are_not_blank_or_duplicated(cls, value: list[str]) -> list[str]:
+        entries = [entry.strip() for entry in value]
+        if any(not entry for entry in entries):
+            raise ValueError("ai_policies entries must not be empty")
+        if len(entries) != len(set(entries)):
+            raise ValueError("duplicate entry in profile ai_policies")
         return entries
 
     @field_validator("export_endpoint")

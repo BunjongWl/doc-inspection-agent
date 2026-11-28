@@ -7,6 +7,7 @@ from backend.app.profiles.registry import ProfileRegistry
 from backend.app.providers.interfaces import OCRResult, ReasoningProvider
 from backend.app.providers.mock import MockReasoningProvider
 from backend.app.repositories import SQLiteRepository
+from backend.app.services.agent_engine import InspectionAgentEngine
 from backend.app.services.image_vs_api import ImageVsAPIService
 from backend.app.services.image_vs_image import ImageVsImageService
 
@@ -64,12 +65,18 @@ class ReviewService:
         reasoning_provider: ReasoningProvider | None = None,
         image_vs_image_service: ImageVsImageService | None = None,
         image_vs_api_service: ImageVsAPIService | None = None,
+        agent_engine: InspectionAgentEngine | None = None,
     ):
         self.repository = repository
         self.profile_registry = profile_registry
         self.reasoning_provider = reasoning_provider or MockReasoningProvider()
         self.image_vs_image_service = image_vs_image_service or ImageVsImageService(repository, profile_registry)
         self.image_vs_api_service = image_vs_api_service or ImageVsAPIService(repository, profile_registry)
+        self.agent_engine = agent_engine or InspectionAgentEngine(
+            repository=repository,
+            reasoning_provider=self.reasoning_provider,
+            provider_mode="mock",
+        )
 
     def get(self, inspection_id: str) -> dict[str, Any]:
         record = self._record_or_404(inspection_id)
@@ -216,9 +223,15 @@ class ReviewService:
                         reason=f"Live OCR is unavailable for {', '.join(failed_documents)}; human review is required: {reason}",
                     ),
                 )
-            return [item.model_dump(mode="json") for item in checklist]
+            return self._with_policy_checks(
+                [item.model_dump(mode="json") for item in checklist], profile, effective_values
+            )
         if mode == "IMAGE_VS_API":
-            return [item.model_dump(mode="json") for item in self._image_vs_api_checklist(effective_values, profile)]
+            return self._with_policy_checks(
+                [item.model_dump(mode="json") for item in self._image_vs_api_checklist(effective_values, profile)],
+                profile,
+                effective_values,
+            )
         stored_result = record["result"]
         ocr_result = OCRResult(
             profile_id=record["profile_id"],
@@ -228,7 +241,24 @@ class ReviewService:
             provider=stored_result.get("processing_node") or "stored-result",
         )
         evaluated = self.reasoning_provider.evaluate(profile, ocr_result)
-        return [item.model_dump(mode="json") for item in evaluated.checklist]
+        return self._with_policy_checks(
+            [item.model_dump(mode="json") for item in evaluated.checklist], profile, effective_values
+        )
+
+    def _with_policy_checks(
+        self,
+        checklist: list[dict[str, Any]],
+        profile: ProfileDefinition,
+        effective_values: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        if not profile.ai_policies:
+            return checklist
+        existing = {item["rule_name"] for item in checklist}
+        for policy_item in self.agent_engine.evaluate_policies(profile, effective_values):
+            if policy_item.rule_name in existing:
+                continue
+            checklist.append(policy_item.model_dump(mode="json"))
+        return checklist
 
     def _etl_refreshed_values(
         self, effective_values: dict[str, Any], events: list[dict[str, Any]], profile: ProfileDefinition
