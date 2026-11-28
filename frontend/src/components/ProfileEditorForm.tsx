@@ -2,6 +2,8 @@
 
 import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 
+import { SubMenuBar, type SubMenuTab } from "@/components/SubMenuBar";
+import { StatusBadge, type StatusKind } from "@/components/StatusBadge";
 import {
   ApiError,
   describeValue,
@@ -23,6 +25,30 @@ type LoadState = "loading" | "ready" | "error";
 type SaveState = "idle" | "saving" | "saved";
 type ListKey = "input_types" | "fields" | "warning_conditions" | "lookup_api";
 type PendingSwitch = { id: string; name: string };
+type StudioTabId = "general" | "rules" | "integrations" | "schema";
+
+const studioTabOrder: StudioTabId[] = ["general", "rules", "integrations", "schema"];
+
+const statusKey: StatusKind[] = [
+  "PASS",
+  "FAIL",
+  "WARNING",
+  "NEEDS_REVIEW",
+  "READY_TO_APPROVE",
+  "CONFIRMED",
+  "MOCK",
+  "LIVE",
+];
+
+function tabOfErrorKey(key: string): StudioTabId {
+  if (key === "rules" || key.startsWith("rule.")) {
+    return "rules";
+  }
+  if (key === "warning_conditions" || key === "lookup_api") {
+    return "integrations";
+  }
+  return "general";
+}
 
 const stackStyle: CSSProperties = {
   display: "flex",
@@ -232,22 +258,8 @@ const identityStyle: CSSProperties = {
   marginTop: tokens.space.x2,
 };
 
-const detailsStyle: CSSProperties = {
-  marginTop: tokens.space.x3,
-  paddingTop: tokens.space.x3,
-  borderTop: `1px solid ${tokens.color.border}`,
-};
-
-const summaryStyle: CSSProperties = {
-  cursor: "pointer",
-  fontSize: tokens.type.body.size,
-  fontWeight: 600,
-  lineHeight: tokens.type.sectionTitle.lineHeight,
-  color: tokens.color.ink,
-};
-
 const preStyle: CSSProperties = {
-  maxHeight: "420px",
+  maxHeight: "360px",
   margin: `${tokens.space.x2} 0 0`,
   padding: tokens.space.x3,
   overflow: "auto",
@@ -258,6 +270,59 @@ const preStyle: CSSProperties = {
   fontFamily: "ui-monospace, \"Cascadia Mono\", \"Segoe UI Mono\", monospace",
   fontSize: tokens.type.caption.size,
   lineHeight: tokens.type.caption.lineHeight,
+};
+
+const rulesScrollStyle: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: tokens.space.x3,
+  maxHeight: "520px",
+  overflowY: "auto",
+  padding: tokens.space.x3,
+  border: `1px solid ${tokens.color.border}`,
+  borderRadius: tokens.radius.control,
+  background: tokens.color.surface,
+  minWidth: 0,
+};
+
+const saveBarStyle: CSSProperties = {
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  gap: tokens.space.x2,
+  paddingTop: tokens.space.x4,
+  borderTop: `1px solid ${tokens.color.border}`,
+};
+
+const panelStackStyle: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: tokens.space.x4,
+  minWidth: 0,
+};
+
+const summaryGridStyle: CSSProperties = {
+  display: "grid",
+  gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+  gap: tokens.space.x3,
+};
+
+const summaryItemStyle: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: tokens.space.x1,
+  paddingTop: tokens.space.x2,
+  borderTop: `1px solid ${tokens.color.border}`,
+  minWidth: 0,
+};
+
+const summaryNameStyle: CSSProperties = {
+  margin: 0,
+  overflowWrap: "anywhere",
+  fontSize: tokens.type.body.size,
+  fontWeight: 600,
+  lineHeight: tokens.type.sectionTitle.lineHeight,
+  color: tokens.color.ink,
 };
 
 function inputStyle(invalid: boolean): CSSProperties {
@@ -553,6 +618,7 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
   const [serverError, setServerError] = useState("");
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [pendingSwitch, setPendingSwitch] = useState<PendingSwitch | null>(null);
+  const [activeTab, setActiveTab] = useState<StudioTabId>("general");
 
   useEffect(() => {
     if (!selectedId) {
@@ -751,9 +817,17 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
     setServerError("");
     if (Object.keys(errors).length > 0) {
       setSaveState("idle");
+      const firstKey = Object.keys(errors)[0];
+      const targetTab = tabOfErrorKey(firstKey);
+      if (targetTab !== activeTab) {
+        setActiveTab(targetTab);
+      }
       window.setTimeout(() => {
-        const firstInvalid = document.querySelector<HTMLElement>("[aria-invalid='true']");
-        firstInvalid?.focus();
+        window.requestAnimationFrame(() => {
+          const panel = document.querySelector<HTMLElement>("[data-profile-panel]");
+          const firstInvalid = panel?.querySelector<HTMLElement>("[aria-invalid='true']");
+          firstInvalid?.focus();
+        });
       }, 0);
       return;
     }
@@ -795,6 +869,30 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
       .join(" · ");
 
   const enabledRuleCount = draft ? draft.rules.filter((rule) => rule.enabled !== false).length : 0;
+
+  const errorKeys = Object.keys(fieldErrors);
+  const errorCounts: Record<StudioTabId, number> = {
+    general: 0,
+    rules: 0,
+    integrations: 0,
+    schema: 0,
+  };
+  errorKeys.forEach((key) => {
+    errorCounts[tabOfErrorKey(key)] += 1;
+  });
+  const tabLabels: Record<StudioTabId, string> = {
+    general: t("General & Fields"),
+    rules: t("Rules & Focus"),
+    integrations: t("Warnings & API"),
+    schema: t("Schema & Status Guide"),
+  };
+  const studioTabs: SubMenuTab[] = studioTabOrder.map((id) => ({
+    id,
+    label: tabLabels[id],
+    detail: errorCounts[id] > 0 ? t("{count} to fix", { count: errorCounts[id] }) : undefined,
+  }));
+  const activeErrorCount = errorCounts[activeTab];
+  const otherErrorTab = studioTabOrder.find((tab) => tab !== activeTab && errorCounts[tab] > 0) ?? null;
 
   return (
     <div style={stackStyle} data-profile-state={loadState} data-save-state={saveState}>
@@ -961,17 +1059,33 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                 <span className="meta-chip">{t("Mode and ID stay locked")}</span>
               </div>
 
-              {Object.keys(fieldErrors).length > 0 ? (
+              <SubMenuBar
+                idPrefix="profiles-studio"
+                ariaLabel={t("Profile studio sections")}
+                tabs={studioTabs}
+                active={activeTab}
+                onChange={(id) => setActiveTab(id as StudioTabId)}
+              />
+
+              {errorKeys.length > 0 ? (
                 <div style={bannerStyle} role="alert">
                   <AlertIcon style={bannerIconStyle} />
                   <p style={bannerTextStyle}>
-                    {Object.keys(fieldErrors).length === 1
-                      ? t(
-                          "One field needs attention before this profile can be saved. Fix the highlighted field below.",
-                        )
+                    {activeErrorCount > 0
+                      ? errorKeys.length === 1
+                        ? t(
+                            "One field needs attention before this profile can be saved. Fix the highlighted field below.",
+                          )
+                        : t(
+                            "{count} fields need attention before this profile can be saved. Fix the highlighted fields below.",
+                            { count: errorKeys.length },
+                          )
                       : t(
-                          "{count} fields need attention before this profile can be saved. Fix the highlighted fields below.",
-                          { count: Object.keys(fieldErrors).length },
+                          "{count} fields need attention on another section. Open {tab} to fix them.",
+                          {
+                            count: errorKeys.length,
+                            tab: tabLabels[otherErrorTab ?? "general"],
+                          },
                         )}
                   </p>
                 </div>
@@ -984,6 +1098,14 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                 </div>
               ) : null}
 
+              {activeTab === "general" ? (
+                <div
+                  id="profiles-studio-general-panel"
+                  role="tabpanel"
+                  aria-labelledby="profiles-studio-general-tab"
+                  data-profile-panel
+                  style={panelStackStyle}
+                >
               <div style={metadataGridStyle}>
                 <div style={fieldStackStyle}>
                   <label style={labelStyle} htmlFor="profile-name">
@@ -1095,7 +1217,17 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                   onRemove={(index) => removeFromList("fields", index)}
                 />
               </div>
+                </div>
+              ) : null}
 
+              {activeTab === "rules" ? (
+                <div
+                  id="profiles-studio-rules-panel"
+                  role="tabpanel"
+                  aria-labelledby="profiles-studio-rules-tab"
+                  data-profile-panel
+                  style={panelStackStyle}
+                >
               <div className="card-section" style={groupStackStyle}>
                 <div style={rulesHeaderStyle}>
                   <div>
@@ -1113,6 +1245,13 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                     })}
                   </span>
                 </div>
+                {draft.rules.length > 3 ? (
+                  <p style={helpStyle}>
+                    {t("Scroll inside this list to reach all {count} rules.", {
+                      count: draft.rules.length,
+                    })}
+                  </p>
+                ) : null}
                 {fieldErrors.rules ? (
                   <p id="profile-rules-error" style={errorTextStyle} role="alert">
                     <AlertIcon style={errorIconStyle} />
@@ -1124,7 +1263,7 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                     {t("No rules yet. Add one if this profile needs a check.")}
                   </p>
                 ) : null}
-                <div style={groupStackStyle}>
+                <div style={rulesScrollStyle} data-rules-scroll>
                   {draft.rules.map((rule, ruleIndex) => {
                     const required = requiredFieldsOf(rule);
                     const settings = ruleSettings(rule);
@@ -1230,7 +1369,17 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                   </button>
                 </div>
               </div>
+                </div>
+              ) : null}
 
+              {activeTab === "integrations" ? (
+                <div
+                  id="profiles-studio-integrations-panel"
+                  role="tabpanel"
+                  aria-labelledby="profiles-studio-integrations-tab"
+                  data-profile-panel
+                  style={panelStackStyle}
+                >
               <div className="card-section" style={groupStackStyle}>
                 <div>
                   <h3 style={groupTitleStyle}>{t("Warning conditions")}</h3>
@@ -1295,13 +1444,67 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                   />
                 </div>
               </div>
+                </div>
+              ) : null}
 
-              <details style={detailsStyle}>
-                <summary style={summaryStyle}>{t("Read-only schema preview")}</summary>
-                <pre style={preStyle}>{JSON.stringify(draft, null, 2)}</pre>
-              </details>
+              {activeTab === "schema" ? (
+                <div
+                  id="profiles-studio-schema-panel"
+                  role="tabpanel"
+                  aria-labelledby="profiles-studio-schema-tab"
+                  data-profile-panel
+                  style={panelStackStyle}
+                >
+              <div style={groupStackStyle}>
+                <h3 style={groupTitleStyle}>{t("Read-only schema preview")}</h3>
+                <p style={helpStyle}>
+                  {t("The profile exactly as the mock backend stores it. This preview is read-only.")}
+                </p>
+                <pre style={preStyle} data-schema-preview>
+                  {JSON.stringify(draft, null, 2)}
+                </pre>
+              </div>
 
-              <div className="action-row">
+              <div className="card-section" style={groupStackStyle}>
+                <div>
+                  <h3 style={groupTitleStyle}>{t("Available profiles")}</h3>
+                  <p style={helpStyle}>
+                    {t("{count} sample profiles loaded from the mock backend", { count: profiles.length })}
+                  </p>
+                </div>
+                <div style={summaryGridStyle}>
+                  {profiles.map((profile) => (
+                    <div key={profile.profile_id} style={summaryItemStyle}>
+                      <p style={summaryNameStyle}>{localizeDefaultText(profile.name, locale)}</p>
+                      <p style={helpStyle}>{localizeDefaultText(profile.department, locale)}</p>
+                      <p style={helpStyle}>
+                        {profile.mode} · {t("{count} fields", { count: profile.fields.length })} ·{" "}
+                        {t("{count} warnings", { count: profile.warning_conditions.length })}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="card-section" style={groupStackStyle}>
+                <div>
+                  <h3 style={groupTitleStyle}>{t("Status key")}</h3>
+                  <p style={helpStyle}>
+                    {t(
+                      "Every inspection status pairs a hue with an icon and a word. Source chips stay neutral so they cannot be mistaken for a result.",
+                    )}
+                  </p>
+                </div>
+                <div className="status-key">
+                  {statusKey.map((status) => (
+                    <StatusBadge status={status} key={status} />
+                  ))}
+                </div>
+              </div>
+                </div>
+              ) : null}
+
+              <div className="action-row" style={saveBarStyle} data-save-bar>
                 <button type="submit" className="button-primary" disabled={saveState === "saving"}>
                   {saveState === "saving" ? t("Saving profile") : t("Save profile")}
                 </button>

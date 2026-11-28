@@ -190,6 +190,18 @@ const thaiMessages: Record<string, string> = {
   "Edit profile": "แก้ไขโปรไฟล์",
   "Saving checks the profile with the mock backend before it replaces the stored file.":
     "การบันทึกจะตรวจสอบโปรไฟล์กับแบ็กเอนด์จำลองก่อนแทนที่ไฟล์ที่จัดเก็บไว้",
+  "Profile studio sections": "ส่วนต่าง ๆ ของสตูดิโอโปรไฟล์",
+  "General & Fields": "ทั่วไปและฟิลด์",
+  "Rules & Focus": "กฎและการตรวจ",
+  "Warnings & API": "คำเตือนและ API",
+  "Schema & Status Guide": "สคีมาและคู่มือสถานะ",
+  "{count} to fix": "ต้องแก้ {count} จุด",
+  "{count} fields need attention on another section. Open {tab} to fix them.":
+    "มี {count} ฟิลด์ที่ต้องแก้ไขในส่วนอื่น เปิด {tab} เพื่อแก้ไข",
+  "{count} fields": "{count} ฟิลด์",
+  "{count} warnings": "คำเตือน {count} รายการ",
+  "Edit the three sample profiles across four sections: general and fields, rules and focus, warnings and API, and schema and status. Unsaved edits stay in memory while you move between sections, and every save is checked by the mock backend before it replaces the stored profile.":
+    "แก้ไขโปรไฟล์ตัวอย่างทั้งสามผ่านสี่ส่วน ได้แก่ ทั่วไปและฟิลด์ กฎและการตรวจ คำเตือนและ API และสคีมาและคู่มือสถานะ การแก้ไขที่ยังไม่บันทึกจะยังอยู่ในหน่วยความจำขณะสลับส่วน และทุกการบันทึกจะถูกตรวจสอบโดยแบ็กเอนด์จำลองก่อนแทนที่โปรไฟล์ที่จัดเก็บไว้",
   "Profile saved": "บันทึกโปรไฟล์แล้ว",
   "Unsaved changes": "การแก้ไขที่ยังไม่บันทึก",
   "No changes yet": "ยังไม่มีการเปลี่ยนแปลง",
@@ -217,6 +229,8 @@ const thaiMessages: Record<string, string> = {
   "Each rule is one check in the reviewer checklist. Required-field lists name the fields a document must contain.":
     "แต่ละกฎคือหนึ่งรายการตรวจในรายการตรวจของผู้ตรวจสอบ รายการฟิลด์ที่จำเป็นระบุฟิลด์ที่เอกสารต้องมี",
   "{enabled} of {total} checks enabled": "เปิดใช้ {enabled} จาก {total} รายการตรวจ",
+  "Scroll inside this list to reach all {count} rules.":
+    "เลื่อนภายในรายการนี้เพื่อดูกฎทั้งหมด {count} ข้อ",
   "No rules yet. Add one if this profile needs a check.":
     "ยังไม่มีกฎ เพิ่มกฎหากโปรไฟล์นี้ต้องการรายการตรวจ",
   "Focus check enabled": "เปิดใช้การตรวจ",
@@ -249,6 +263,8 @@ const thaiMessages: Record<string, string> = {
   "Optional. The downstream system pulls confirmed records from GET /api/exports/confirmed.json; leave this blank when the workflow stands alone.":
     "ไม่บังคับ ระบบปลายทางดึงข้อมูลที่ยืนยันแล้วจาก GET /api/exports/confirmed.json เว้นว่างไว้หากเวิร์กโฟลว์นี้ทำงานเดี่ยว",
   "Read-only schema preview": "ตัวอย่างสคีมาอ่านอย่างเดียว",
+  "The profile exactly as the mock backend stores it. This preview is read-only.":
+    "โปรไฟล์ตามที่แบ็กเอนด์จำลองจัดเก็บไว้จริง ตัวอย่างนี้เป็นแบบอ่านอย่างเดียว",
   "Saving profile": "กำลังบันทึกโปรไฟล์",
   "Save profile": "บันทึกโปรไฟล์",
   "Revert to saved": "ย้อนกลับเป็นเวอร์ชันที่บันทึก",

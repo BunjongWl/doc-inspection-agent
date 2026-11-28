@@ -105,7 +105,7 @@ export default function ProfilesPage() {
           <h1 className="page-title">{t("Inspection profiles")}</h1>
           <p className="page-lead">
             {t(
-              "Edit the metadata, fields, rules, warning conditions, and integration endpoints of the three sample profiles. Every save is checked by the mock backend before it replaces the stored profile, and the saved action label appears on the inspection page.",
+              "Edit the three sample profiles across four sections: general and fields, rules and focus, warnings and API, and schema and status. Unsaved edits stay in memory while you move between sections, and every save is checked by the mock backend before it replaces the stored profile.",
             )}
           </p>
         </header>
