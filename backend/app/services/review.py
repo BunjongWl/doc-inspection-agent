@@ -57,6 +57,83 @@ def apply_field_edits(original_values: dict[str, Any], events: list[dict[str, An
     return values
 
 
+VALUE_FIELDS = (
+    "invoice_number",
+    "purchase_order_number",
+    "billing_note_number",
+    "contract_no",
+    "asset_id",
+    "returned_quantity",
+    "date",
+    "requester",
+    "total",
+    "is_tax_invoice",
+    "signed",
+    "approver_signed",
+    "signature_present",
+)
+
+
+def _document_numbers(extracted_data: dict[str, Any]) -> dict[str, str]:
+    numbers: dict[str, str] = {}
+    for key in ("invoice_number", "purchase_order_number", "billing_note_number", "contract_no"):
+        value = extracted_data.get(key)
+        if isinstance(value, str) and value.strip():
+            numbers.setdefault(key, value.strip())
+    for value in extracted_data.values():
+        if not isinstance(value, dict):
+            continue
+        for key in ("invoice_number", "purchase_order_number", "billing_note_number", "contract_no"):
+            candidate = value.get(key)
+            if isinstance(candidate, str) and candidate.strip():
+                numbers.setdefault(key, candidate.strip())
+    return numbers
+
+
+def _document_label(extracted_data: dict[str, Any]) -> str:
+    labels = []
+    for value in extracted_data.values():
+        if not isinstance(value, dict):
+            continue
+        for key in ("invoice_number", "purchase_order_number", "billing_note_number", "contract_no"):
+            candidate = value.get(key)
+            if isinstance(candidate, str) and candidate.strip():
+                labels.append(candidate.strip())
+                break
+    if labels:
+        return ", ".join(dict.fromkeys(labels))
+    numbers = _document_numbers(extracted_data)
+    if numbers:
+        return ", ".join(f"{name} {value}" for name, value in numbers.items())
+    return "this record"
+
+
+def _value_summary(extracted_data: dict[str, Any], limit: int = 8) -> list[str]:
+    values: list[str] = []
+    for name, value in extracted_data.items():
+        if isinstance(value, dict):
+            for key in VALUE_FIELDS:
+                candidate = value.get(key)
+                if candidate is None or candidate == "" or isinstance(candidate, (dict, list)):
+                    continue
+                values.append(f"{name}.{key}={candidate}")
+                if len(values) >= limit:
+                    return values
+            continue
+        if value is None or value == "" or isinstance(value, (dict, list)):
+            continue
+        values.append(f"{name}={value}")
+        if len(values) >= limit:
+            return values
+    return values
+
+
+def _check_summary(checklist: list[dict[str, Any]]) -> tuple[int, int, list[dict[str, Any]]]:
+    passed = [item for item in checklist if item.get("status") == "PASS"]
+    unresolved = [item for item in checklist if item.get("status") != "PASS"]
+    return len(passed), len(checklist), unresolved
+
+
 class ReviewService:
     def __init__(
         self,
@@ -158,6 +235,300 @@ class ReviewService:
     def list_recent(self, limit: int = 20) -> dict[str, Any]:
         records = self.repository.list_inspections(limit)
         return {"count": len(records), "inspections": [self._summary(record) for record in records]}
+
+    def ask_copilot(self, inspection_id: str, actor: str, message: str, locale: str = "th") -> dict[str, Any]:
+        record = self._record_or_404(inspection_id)
+        self._require_label(actor, "actor")
+        text = message.strip() if isinstance(message, str) else ""
+        if not text or len(text) > 1000:
+            raise ReviewError("message must be 1 to 1000 non-blank characters", 422)
+        if locale not in {"th", "en"}:
+            raise ReviewError("locale must be th or en", 422)
+        effective_values, checklist, anomalies = self._review_context(record)
+        tools_used, findings = self._copilot_tool_findings(record, effective_values)
+        payload = self._inspection_payload(record, effective_values, checklist, anomalies)
+        answer = None
+        followups: list[str] = []
+        answer_copilot = getattr(self.reasoning_provider, "answer_copilot", None)
+        if callable(answer_copilot):
+            try:
+                live = answer_copilot(payload, text, locale, findings)
+                if isinstance(live, dict) and isinstance(live.get("answer"), str) and live["answer"].strip():
+                    answer = live["answer"].strip()
+                    raw_followups = live.get("suggested_followups")
+                    if isinstance(raw_followups, list):
+                        followups = [item.strip() for item in raw_followups if isinstance(item, str) and item.strip()]
+            except Exception:
+                answer = None
+        if answer is None:
+            answer, followups = self._mock_copilot_answer(inspection_id, effective_values, checklist, findings, locale)
+        self._append_event(
+            inspection_id,
+            "agent_copilot",
+            actor,
+            {"question": text, "answer": answer, "tools_used": tools_used},
+        )
+        return {
+            "inspection_id": inspection_id,
+            "answer": answer,
+            "tools_used": tools_used,
+            "suggested_followups": followups,
+            "audit_events": self.repository.list_audit_events(inspection_id),
+        }
+
+    def draft_memo(
+        self,
+        inspection_id: str,
+        actor: str,
+        tone: str = "polite_vendor",
+        locale: str = "th",
+    ) -> dict[str, Any]:
+        record = self._record_or_404(inspection_id)
+        self._require_label(actor, "actor")
+        if tone not in {"polite_vendor", "internal_escalation"}:
+            raise ReviewError("tone must be polite_vendor or internal_escalation", 422)
+        if locale not in {"th", "en"}:
+            raise ReviewError("locale must be th or en", 422)
+        effective_values, checklist, anomalies = self._review_context(record)
+        payload = self._inspection_payload(record, effective_values, checklist, anomalies)
+        memo = None
+        draft_vendor_memo = getattr(self.reasoning_provider, "draft_vendor_memo", None)
+        if callable(draft_vendor_memo):
+            try:
+                live = draft_vendor_memo(payload, tone, locale)
+                if (
+                    isinstance(live, dict)
+                    and all(isinstance(live.get(name), str) and live[name].strip() for name in ("subject", "body", "recommended_action"))
+                ):
+                    memo = {
+                        "subject": live["subject"].strip(),
+                        "body": live["body"].strip(),
+                        "recommended_action": live["recommended_action"].strip(),
+                    }
+            except Exception:
+                memo = None
+        if memo is None:
+            memo = self._mock_memo(record, effective_values, checklist, tone, locale)
+        self._append_event(
+            inspection_id,
+            "memo_drafted",
+            actor,
+            {
+                "subject": memo["subject"],
+                "body": memo["body"],
+                "recommended_action": memo["recommended_action"],
+                "tone": tone,
+                "locale": locale,
+            },
+        )
+        return {
+            "inspection_id": inspection_id,
+            "subject": memo["subject"],
+            "body": memo["body"],
+            "recommended_action": memo["recommended_action"],
+            "tone": tone,
+            "locale": locale,
+            "audit_events": self.repository.list_audit_events(inspection_id),
+        }
+
+    def _review_context(
+        self,
+        record: dict[str, Any],
+    ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
+        events = self.repository.list_audit_events(record["inspection_id"])
+        effective_values = self._human_values(record["result"].get("extracted_data", {}), events)
+        profile = self.profile_registry.load(record["profile_id"])
+        checklist = self._recalculated_checklist(record, profile, effective_values, events)
+        anomalies = record["result"].get("anomalies") or []
+        return effective_values, checklist, anomalies
+
+    def _inspection_payload(
+        self,
+        record: dict[str, Any],
+        effective_values: dict[str, Any],
+        checklist: list[dict[str, Any]],
+        anomalies: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        return {
+            "inspection_id": record["inspection_id"],
+            "profile_id": record["profile_id"],
+            "mode": record["mode"],
+            "status": record["status"],
+            "human_values": effective_values,
+            "checklist": checklist,
+            "anomalies": anomalies,
+        }
+
+    def _copilot_tool_findings(
+        self,
+        record: dict[str, Any],
+        effective_values: dict[str, Any],
+    ) -> tuple[list[str], dict[str, Any]]:
+        engine = self.agent_engine
+        numbers = _document_numbers(effective_values)
+        tools_used: list[str] = []
+        findings: dict[str, Any] = {"duplicates": [], "lookup": None, "math": []}
+        try:
+            duplicates = engine.check_duplicate_history_tool(effective_values, record["inspection_id"])
+            findings["duplicates"] = [item.model_dump(mode="json") for item in duplicates]
+            tools_used.append("check_duplicate_history_tool")
+        except Exception:
+            findings["duplicates"] = []
+        try:
+            if record["mode"] == "IMAGE_VS_IMAGE":
+                key = numbers.get("purchase_order_number")
+                found = engine.lookup_purchase_order_tool(key)
+                findings["lookup"] = {"tool": "lookup_purchase_order_tool", "key": key, "found": found is not None}
+                tools_used.append("lookup_purchase_order_tool")
+            elif record["mode"] == "IMAGE_VS_API":
+                key = numbers.get("contract_no")
+                found = engine.lookup_contract_tool(key)
+                findings["lookup"] = {"tool": "lookup_contract_tool", "key": key, "found": found is not None}
+                tools_used.append("lookup_contract_tool")
+        except Exception:
+            findings["lookup"] = None
+        try:
+            math_findings = engine.verify_line_math_tool(effective_values)
+            findings["math"] = [item.model_dump(mode="json") for item in math_findings]
+            tools_used.append("verify_line_math_tool")
+        except Exception:
+            findings["math"] = []
+        return tools_used, findings
+
+    def _mock_copilot_answer(
+        self,
+        inspection_id: str,
+        effective_values: dict[str, Any],
+        checklist: list[dict[str, Any]],
+        findings: dict[str, Any],
+        locale: str,
+    ) -> tuple[str, list[str]]:
+        label = _document_label(effective_values)
+        passed, total, unresolved = _check_summary(checklist)
+        values = _value_summary(effective_values)
+        issues = [f"{item['rule_name']}: {item['reason']}" for item in unresolved]
+        lookup = findings.get("lookup") or {}
+        duplicate_count = len(findings.get("duplicates") or [])
+        math_count = len(findings.get("math") or [])
+        if locale == "th":
+            sentences = [f"ผลการตรวจ {inspection_id} สำหรับ {label} ผ่าน {passed}/{total} รายการ"]
+            if issues:
+                sentences.append("รายการที่ยังไม่ผ่าน: " + "; ".join(issues))
+            else:
+                sentences.append("ทุกรายการผ่านแล้ว แต่ยังต้องให้เจ้าหน้าที่ตรวจและยืนยันด้วยตนเอง")
+            if values:
+                sentences.append("ค่าที่บันทึกไว้: " + ", ".join(values))
+            tool_notes = [f"พบเลขที่เอกสารซ้ำในประวัติ {duplicate_count} รายการ"]
+            if lookup:
+                tool_notes.append(
+                    f"ค้นหา {lookup.get('key') or 'เลขที่อ้างอิง'} ในข้อมูลอ้างอิง "
+                    f"{'พบ' if lookup.get('found') else 'ไม่พบ'}"
+                )
+            tool_notes.append(f"พบข้อคลาดเคลื่อนทางคณิตศาสตร์ {math_count} รายการ")
+            sentences.append("ผลจากเครื่องมือ: " + "; ".join(tool_notes))
+            followups = [
+                "ตรวจสอบรายการที่ยังไม่ผ่านและแก้ไขค่าที่ถูกต้อง",
+                "เปิดเอกสารต้นฉบับเทียบก่อนยืนยันรายการ",
+            ]
+        else:
+            sentences = [f"Inspection {inspection_id} for {label} passes {passed} of {total} checks"]
+            if issues:
+                sentences.append("Checks needing review: " + "; ".join(issues))
+            else:
+                sentences.append("Every check passed, and a person still has to review and confirm the record")
+            if values:
+                sentences.append("Stored values: " + ", ".join(values))
+            tool_notes = [f"duplicate document numbers in history: {duplicate_count}"]
+            if lookup:
+                tool_notes.append(
+                    f"reference lookup for {lookup.get('key') or 'the reference number'} "
+                    f"{'found a record' if lookup.get('found') else 'found no record'}"
+                )
+            tool_notes.append(f"arithmetic findings: {math_count}")
+            sentences.append("Tool findings: " + "; ".join(tool_notes))
+            followups = [
+                "Review the unresolved checks and correct the values",
+                "Compare the source documents before confirming the record",
+            ]
+        return ". ".join(sentence.rstrip(".") for sentence in sentences) + ".", followups
+
+    def _mock_memo(
+        self,
+        record: dict[str, Any],
+        effective_values: dict[str, Any],
+        checklist: list[dict[str, Any]],
+        tone: str,
+        locale: str,
+    ) -> dict[str, str]:
+        label = _document_label(effective_values)
+        passed, total, unresolved = _check_summary(checklist)
+        issues = [f"{item['rule_name']}: {item['reason']}" for item in unresolved]
+        warnings = [
+            f"{item.get('title')}: {item.get('detail')}"
+            for item in record["result"].get("anomalies") or []
+            if item.get("severity") == "WARNING"
+        ]
+        if not issues and not warnings:
+            if locale == "th":
+                return {
+                    "subject": f"บันทึกยืนยันสำหรับ {label}",
+                    "body": (
+                        f"รายการ {label} ผ่านการตรวจครบ {total} รายการ ไม่พบรายการที่ต้องแก้ไข "
+                        "เอกสารฉบับนี้จัดทำโดยระบบตรวจเอกสารและต้องให้เจ้าหน้าที่ตรวจสอบก่อนดำเนินการต่อ"
+                    ),
+                    "recommended_action": "เจ้าหน้าที่สามารถยืนยันรายการได้ โดยไม่ต้องติดต่อผู้ขาย",
+                }
+            return {
+                "subject": f"Confirmation note for {label}",
+                "body": (
+                    f"All {total} checks passed for {label} and no correction is needed. "
+                    "This note was prepared by the inspection agent and must be reviewed by a person."
+                ),
+                "recommended_action": "A person can confirm the record; no vendor action is required.",
+            }
+        findings = issues + warnings
+        numbered = "\n".join(f"{index}. {item}" for index, item in enumerate(findings, start=1))
+        if locale == "th":
+            if tone == "internal_escalation":
+                return {
+                    "subject": f"ขอพิจารณา: รายการที่ยังไม่ผ่านของ {label}",
+                    "body": (
+                        f"รายการ {label} ผ่าน {passed}/{total} รายการ และยังมีข้อที่ต้องพิจารณา:\n{numbered}\n"
+                        "ความเสี่ยง: หากยืนยันรายการก่อนแก้ไข อาจบันทึกข้อมูลที่ไม่ตรงกับเอกสารต้นฉบับ "
+                        "เอกสารฉบับนี้จัดทำโดยระบบตรวจเอกสารและต้องให้เจ้าหน้าที่ตรวจสอบก่อนดำเนินการต่อ"
+                    ),
+                    "recommended_action": "ให้หัวหน้างานตรวจรายการที่ยังไม่ผ่านและตัดสินใจขั้นตอนถัดไป",
+                }
+            return {
+                "subject": f"ขอให้แก้ไขเอกสาร {label}",
+                "body": (
+                    f"เรียนผู้ขาย\n\nรายการ {label} ผ่าน {passed}/{total} รายการ และพบข้อที่ต้องแก้ไข:\n{numbered}\n"
+                    "กรุณาตรวจสอบและส่งเอกสารฉบับแก้ไขหรือเอกสารทดแทน "
+                    "เอกสารฉบับนี้จัดทำโดยระบบตรวจเอกสารและต้องให้เจ้าหน้าที่ตรวจสอบก่อนส่ง"
+                ),
+                "recommended_action": "ให้เจ้าหน้าที่ตรวจข้อความแล้วส่งคำขอแก้ไขให้ผู้ขาย",
+            }
+        if tone == "internal_escalation":
+            return {
+                "subject": f"Escalation: unresolved findings on {label}",
+                "body": (
+                    f"{label} passes {passed} of {total} checks and still needs a decision:\n{numbered}\n"
+                    "Risk: confirming the record before these findings are resolved could store values that "
+                    "do not match the source documents. This memo was prepared by the inspection agent and "
+                    "must be reviewed by a person."
+                ),
+                "recommended_action": "A supervisor should review the unresolved findings and decide the next step.",
+            }
+        return {
+            "subject": f"Request for correction on {label}",
+            "body": (
+                f"Dear vendor,\n\n{label} passes {passed} of {total} checks and shows the following "
+                f"findings:\n{numbered}\n\nPlease review them and send a corrected or replacement "
+                "document. This memo was prepared by the inspection agent and must be reviewed by a "
+                "person before it is sent."
+            ),
+            "recommended_action": "A person should review the wording and send the correction request.",
+        }
 
     def _summary(self, record: dict[str, Any]) -> dict[str, Any]:
         if record["latest_recheck_checklist"] is not None:

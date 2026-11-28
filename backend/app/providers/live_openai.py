@@ -50,6 +50,7 @@ TYPHOON_OCR_V15_PROMPT = (
     "- Write an unchecked checkbox as ☐ and a checked checkbox as ☑."
 )
 ADJUDICATION_CLASSIFICATIONS = ("OCR_UNCERTAIN", "GENUINE_MISMATCH", "KEEP")
+DOCUMENT_ROLES = ("billing_note", "invoice", "purchase_order", "equipment_return", "material_request")
 
 
 def _endpoint(api_base: str) -> str:
@@ -191,6 +192,53 @@ def _memo_prompt(
         f"Profile: {profile.name}. Extracted values: {json.dumps(extracted_data, ensure_ascii=False)}. "
         f"Checklist: {json.dumps([item.model_dump(mode='json') for item in checklist], ensure_ascii=False)}. "
         f"Anomalies: {json.dumps(anomalies, ensure_ascii=False)}."
+    )
+
+
+def _classification_prompt(documents: list[dict[str, str]], hint_text: str | None) -> str:
+    listing = json.dumps(
+        [
+            {"filename": document.get("filename"), "text": (document.get("text") or "")[:1500]}
+            for document in documents
+        ],
+        ensure_ascii=False,
+    )
+    return (
+        "Classify each unlabelled business document into exactly one role and return one JSON object "
+        "and nothing else. The object carries documents, a list of objects with filename and role. "
+        f"Allowed roles: {', '.join(DOCUMENT_ROLES)}. Use billing_note for a ใบวางบิล or billing "
+        "summary, invoice for a ใบแจ้งหนี้ or tax invoice, purchase_order for a ใบสั่งซื้อ or PO, "
+        "equipment_return for an equipment return form, and material_request for a material request "
+        f"form. Operator hint: {hint_text or 'none'}. Documents: {listing}."
+    )
+
+
+def _copilot_prompt(
+    inspection: dict[str, Any],
+    message: str,
+    locale: str,
+    tool_findings: dict[str, Any],
+) -> str:
+    return (
+        "Answer the reviewer's question about one stored inspection and return one JSON object and "
+        "nothing else. The object carries answer, a grounded answer that quotes the actual document "
+        "values, the check statuses and the tool findings, and suggested_followups, a list of short "
+        "next-step suggestions. Never claim the inspection is approved or confirmed. Reply in "
+        f"{'Thai' if locale == 'th' else 'English'}. Question: {message}. "
+        f"Inspection: {json.dumps(inspection, ensure_ascii=False)}. "
+        f"Tool findings: {json.dumps(tool_findings, ensure_ascii=False)}."
+    )
+
+
+def _draft_memo_prompt(inspection: dict[str, Any], tone: str, locale: str) -> str:
+    return (
+        "Draft a follow-up memo for one stored inspection and return one JSON object and nothing "
+        "else. The object carries subject, body and recommended_action. A polite_vendor memo asks the "
+        "vendor to correct or replace the flagged values; an internal_escalation memo summarizes the "
+        "risk for a supervisor. Ground every finding in the stored values and checks, and never claim "
+        "the inspection is approved or confirmed. Reply in "
+        f"{'Thai' if locale == 'th' else 'English'}. Tone: {tone}. "
+        f"Inspection: {json.dumps(inspection, ensure_ascii=False)}."
     )
 
 
@@ -706,6 +754,116 @@ class LiveOpenAIReasoningProvider(_OpenAICompatibleProvider):
         if not result:
             raise ValueError("the model returned no memo text")
         return result
+
+    def classify_documents(
+        self,
+        documents: list[dict[str, str]],
+        hint_text: str | None = None,
+    ) -> list[dict[str, str]]:
+        if not documents:
+            raise ValueError("no documents were supplied for classification")
+        if not self.configured:
+            raise ValueError("the LLM endpoint is not configured")
+        messages = [
+            {
+                "role": "system",
+                "content": "/no_think You classify unlabelled business documents by role. Return only JSON.",
+            },
+            {"role": "user", "content": f"/no_think {_classification_prompt(documents, hint_text)}"},
+        ]
+        content = self._post(
+            messages,
+            2048,
+            extra={"temperature": 0, "chat_template_kwargs": {"enable_thinking": False}},
+            retry_without_template_kwargs=True,
+        )
+        parsed = _parse_content(content)
+        raw_documents = parsed.get("documents")
+        if not isinstance(raw_documents, list) or len(raw_documents) != len(documents):
+            raise ValueError("the model returned no document classification list")
+        classified: list[dict[str, str]] = []
+        for index, document in enumerate(documents):
+            entry = raw_documents[index]
+            role = str(entry.get("role") if isinstance(entry, dict) else "").strip()
+            if role not in DOCUMENT_ROLES:
+                raise ValueError("the model returned an unknown document role")
+            classified.append(
+                {
+                    "filename": str(document.get("filename") or ""),
+                    "detected_role": role,
+                }
+            )
+        return classified
+
+    def answer_copilot(
+        self,
+        inspection: dict[str, Any],
+        message: str,
+        locale: str = "th",
+        tool_findings: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        if not self.configured:
+            raise ValueError("the LLM endpoint is not configured")
+        messages = [
+            {
+                "role": "system",
+                "content": "/no_think You answer a reviewer's question about a stored inspection. Return only JSON.",
+            },
+            {
+                "role": "user",
+                "content": f"/no_think {_copilot_prompt(inspection, message, locale, tool_findings or {})}",
+            },
+        ]
+        content = self._post(
+            messages,
+            4096,
+            extra={"temperature": 0, "chat_template_kwargs": {"enable_thinking": False}},
+            retry_without_template_kwargs=True,
+        )
+        parsed = _parse_content(content)
+        answer = parsed.get("answer")
+        if not isinstance(answer, str) or not answer.strip():
+            raise ValueError("the model returned no answer")
+        raw_followups = parsed.get("suggested_followups")
+        followups = (
+            [item.strip() for item in raw_followups if isinstance(item, str) and item.strip()]
+            if isinstance(raw_followups, list)
+            else []
+        )
+        return {"answer": answer.strip(), "suggested_followups": followups[:5]}
+
+    def draft_vendor_memo(
+        self,
+        inspection: dict[str, Any],
+        tone: str = "polite_vendor",
+        locale: str = "th",
+    ) -> dict[str, str]:
+        if not self.configured:
+            raise ValueError("the LLM endpoint is not configured")
+        messages = [
+            {
+                "role": "system",
+                "content": "/no_think You draft a document follow-up memo. Return only JSON.",
+            },
+            {
+                "role": "user",
+                "content": f"/no_think {_draft_memo_prompt(inspection, tone, locale)}",
+            },
+        ]
+        content = self._post(
+            messages,
+            4096,
+            extra={"temperature": 0, "chat_template_kwargs": {"enable_thinking": False}},
+            retry_without_template_kwargs=True,
+        )
+        parsed = _parse_content(content)
+        memo: dict[str, str] = {}
+        for field_name in ("subject", "body", "recommended_action"):
+            value = parsed.get(field_name)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"the model returned no {field_name}")
+            memo[field_name] = value.strip()
+        return memo
 
     def _adjudication_decisions(self, evaluated: dict[str, Any]) -> dict[str, tuple[str, str]]:
         raw_decisions = evaluated.get("decisions")
