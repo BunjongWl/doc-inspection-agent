@@ -27,6 +27,8 @@ EXPECTED_TEST_IDS = [
     "EVAL-AGT-06",
     "EVAL-AGT-07",
     "EVAL-AGT-08",
+    "EVAL-AGT-09",
+    "EVAL-AGT-10",
 ]
 DEFAULT_DATABASE_PATH = Path(__file__).resolve().parents[1] / "data" / "inspection.sqlite3"
 
@@ -52,13 +54,13 @@ def summary(default_database_state):
     return run_phase3_evaluation()
 
 
-def test_dataset_defines_twenty_unique_synthetic_cases():
+def test_dataset_defines_twenty_two_unique_synthetic_cases():
     payload = json.loads(DEFAULT_CASES_PATH.read_text(encoding="utf-8"))
     cases = payload["cases"]
 
-    assert len(cases) == 20
+    assert len(cases) == 22
     assert [case["test_id"] for case in cases] == EXPECTED_TEST_IDS
-    assert len({case["test_id"] for case in cases}) == 20
+    assert len({case["test_id"] for case in cases}) == 22
     assert sum(1 for case in cases if case["expect_in_csv"]) == 9
     assert all(
         case["mode"]
@@ -82,9 +84,9 @@ def test_dataset_defines_twenty_unique_synthetic_cases():
         assert forbidden not in serialized.lower()
 
 
-def test_evaluation_matches_all_twenty_cases(summary):
-    assert summary["matched_count"] == 20
-    assert summary["total_cases"] == 20
+def test_evaluation_matches_all_twenty_two_cases(summary):
+    assert summary["matched_count"] == 22
+    assert summary["total_cases"] == 22
     assert summary["confirmed_csv_rows"] == 9
     assert summary["confirmed_json_rows"] == 9
     assert summary["unconfirmed_csv_rows"] == 0
@@ -122,6 +124,8 @@ def test_evaluation_records_expected_csv_membership_per_case(summary):
         "EVAL-AGT-05",
         "EVAL-AGT-06",
         "EVAL-AGT-07",
+        "EVAL-AGT-09",
+        "EVAL-AGT-10",
     ):
         assert by_id[test_id]["in_csv"] is False
     for row in summary["cases"]:
@@ -197,6 +201,40 @@ def test_evaluation_proves_prompt_synthesis_and_audit_learning(summary):
     assert learning["follow_up"]["confirm_overall_status"] == "CONFIRMED"
 
 
+def test_evaluation_proves_the_thai_agentic_flows(summary):
+    by_id = {row["test_id"]: row for row in summary["cases"]}
+
+    thai_root_cause = by_id["EVAL-AGT-09"]
+    assert thai_root_cause["follow_up"]["thai_brief"] is True
+    assert thai_root_cause["follow_up"]["thai_anomalies"] is True
+    assert thai_root_cause["follow_up"]["thai_agent_steps"] is True
+    assert thai_root_cause["follow_up"]["thai_checklist"] is True
+    assert "cross_doc_root_cause" in thai_root_cause["follow_up"]["anomaly_codes"]
+    assert "450.00" in thai_root_cause["follow_up"]["anomaly_detail"]
+    assert thai_root_cause["follow_up"]["memo_thai"] is True
+    assert thai_root_cause["follow_up"]["copilot_thai"] is True
+
+    thai_synthesis = by_id["EVAL-AGT-10"]
+    assert thai_synthesis["follow_up"]["synthesis_policies_thai"] is True
+    assert thai_synthesis["follow_up"]["synthesis_policy_count"] == 3
+    assert thai_synthesis["follow_up"]["synthesis_save_status"] == 200
+    assert thai_synthesis["follow_up"]["thai_checklist"] is True
+    assert thai_synthesis["checks"]["ai_policy_1"] == "FAIL"
+    assert thai_synthesis["follow_up"]["premature_confirm_status"] == 409
+
+
+def test_thai_cases_declare_a_thai_locale_and_prompt():
+    payload = json.loads(DEFAULT_CASES_PATH.read_text(encoding="utf-8"))
+    by_id = {case["test_id"]: case for case in payload["cases"]}
+
+    assert by_id["EVAL-AGT-09"]["inspection_locale"] == "th"
+    assert by_id["EVAL-AGT-10"]["synthesis_locale"] == "th"
+    assert by_id["EVAL-AGT-10"]["stage_locale"] == "th"
+    assert any("\u0e00" <= character <= "\u0e7f" for character in by_id["EVAL-AGT-10"]["synthesis_prompt"])
+    assert by_id["EVAL-AGT-09"]["expect_in_csv"] is False
+    assert by_id["EVAL-AGT-10"]["expect_in_csv"] is False
+
+
 def test_evaluation_proves_premature_confirmation_is_refused(summary):
     by_id = {row["test_id"]: row for row in summary["cases"]}
 
@@ -219,10 +257,10 @@ def test_markdown_report_lists_every_case_and_the_match_summary(summary):
     markdown = format_evaluation_markdown(summary)
     table_rows = [line for line in markdown.splitlines() if line.startswith("| EVAL-")]
 
-    assert len(table_rows) == 20
+    assert len(table_rows) == 22
     for test_id in EXPECTED_TEST_IDS:
         assert test_id in markdown
-    assert "matched 20/20" in markdown
+    assert "matched 22/22" in markdown
     assert "confirmed CSV rows 9" in markdown
 
 

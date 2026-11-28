@@ -16,6 +16,14 @@ FORBIDDEN_MARKERS = (
     "100.119.",
     "100.124.",
 )
+STALE_BENCHMARK_MARKERS = (
+    "12-case",
+    "16-case",
+    "20-case",
+    "matched 12/12",
+    "matched 16/16",
+    "matched 20/20",
+)
 
 
 def _read(path: Path) -> str:
@@ -57,10 +65,10 @@ def test_portfolio_document_lists_every_evaluation_case_and_the_match_summary():
     cases = json.loads(DEFAULT_CASES_PATH.read_text(encoding="utf-8"))["cases"]
     portfolio = _read(PORTFOLIO_PATH)
 
-    assert len(cases) == 20
+    assert len(cases) == 22
     for case in cases:
         assert case["test_id"] in portfolio
-    assert "matched 20/20" in portfolio
+    assert "matched 22/22" in portfolio
 
 
 def test_portfolio_document_quotes_the_reproducible_benchmark_table():
@@ -76,8 +84,8 @@ def test_portfolio_document_matches_the_live_evaluation_summary():
     summary = run_phase3_evaluation()
     portfolio = _read(PORTFOLIO_PATH)
 
-    assert summary["matched_count"] == 20
-    assert summary["total_cases"] == 20
+    assert summary["matched_count"] == 22
+    assert summary["total_cases"] == 22
     assert summary["confirmed_csv_rows"] == 9
     assert summary["confirmed_json_rows"] == 9
     assert summary["unconfirmed_csv_rows"] == 0
@@ -95,14 +103,20 @@ def test_contributing_guide_covers_setup_verification_and_data_safety():
         assert token in contributing
 
 
-def test_public_markdown_documents_state_the_20_case_benchmark():
+def test_public_markdown_documents_state_the_22_case_benchmark():
     for path in (README_PATH, README_TH_PATH, PORTFOLIO_PATH):
         text = _read(path)
 
-        assert "matched 20/20" in text
-        assert "matched 16/16" not in text
-        assert "matched 12/12" not in text
-        assert "matched 10/10" not in text
+        assert "matched 22/22" in text
+    assert "22-case" in _read(CONTRIBUTING_PATH)
+
+
+def test_public_markdown_documents_hold_no_stale_benchmark_counts():
+    for path in (README_PATH, README_TH_PATH, PORTFOLIO_PATH, CONTRIBUTING_PATH):
+        text = _read(path)
+
+        for marker in STALE_BENCHMARK_MARKERS:
+            assert marker not in text
 
 
 def test_public_documents_document_the_agentic_routes_and_workflows():

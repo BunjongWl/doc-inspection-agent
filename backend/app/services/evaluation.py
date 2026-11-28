@@ -134,6 +134,10 @@ def _encode_payload(value: bytes) -> str:
     return base64.b64encode(value).decode("ascii")
 
 
+def _has_thai(value: Any) -> bool:
+    return isinstance(value, str) and any("\u0e00" <= character <= "\u0e7f" for character in value)
+
+
 def _build_app(settings: Settings, case: dict[str, Any]):
     if case.get("scenario") == "missing_field":
         image_to_record_service = ImageToRecordService(
@@ -144,7 +148,7 @@ def _build_app(settings: Settings, case: dict[str, Any]):
             provider_mode=settings.provider_mode,
         )
         return create_app(settings=settings, image_to_record_service=image_to_record_service)
-    if case.get("scenario") == "prompt_to_profile_generator":
+    if case.get("scenario") in {"prompt_to_profile_generator", "thai_prompt_to_profile_generator"}:
         image_to_record_service = ImageToRecordService(
             repository=SQLiteRepository(settings.database_path),
             profile_registry=ProfileRegistry(settings.profile_directory),
@@ -158,10 +162,11 @@ def _build_app(settings: Settings, case: dict[str, Any]):
 
 def _stage_image_vs_image(client: TestClient, case: dict[str, Any]):
     scenario = case["scenario"]
+    stage_locale = case.get("inspection_locale", "en")
     if case.get("documents"):
         media = create_blank_pdf_bytes() if case["media_format"] == "pdf" else _valid_png()
         documents = set(case["documents"])
-        payload: dict[str, Any] = {"fixture_id": case["fixture_id"]}
+        payload: dict[str, Any] = {"fixture_id": case["fixture_id"], "locale": stage_locale}
         if "billing_note" in documents:
             payload["billing_note_image_base64"] = _encode_payload(media)
         payload["invoice_image_base64"] = _encode_payload(media)
@@ -174,6 +179,7 @@ def _stage_image_vs_image(client: TestClient, case: dict[str, Any]):
             "fixture_id": case["fixture_id"],
             "billing_note_image_base64": _encode_payload(files["billing_note"]),
             "invoice_image_base64": _encode_payload(files["invoice"]),
+            "locale": stage_locale,
         }
         if case.get("purchase_order_number"):
             payload["purchase_order_number"] = case["purchase_order_number"]
@@ -187,6 +193,7 @@ def _stage_image_vs_image(client: TestClient, case: dict[str, Any]):
                 "billing_note_image_base64": _encode_payload(files["billing_note"]),
                 "invoice_image_base64": _encode_payload(files["invoice"]),
                 "purchase_order_image_base64": _encode_payload(files["purchase_order"]),
+                "locale": stage_locale,
             },
         )
         return response
@@ -197,6 +204,7 @@ def _stage_image_vs_image(client: TestClient, case: dict[str, Any]):
             "fixture_id": case["fixture_id"],
             "invoice_image_base64": _encode_payload(media),
             "purchase_order_image_base64": _encode_payload(media),
+            "locale": stage_locale,
         },
     )
     return response
@@ -277,20 +285,24 @@ def _stage_agent_synthesis(client: TestClient, case: dict[str, Any], detail: dic
     if response.status_code == 200:
         body = response.json()
         draft = body.get("draft_profile") or {}
-        detail["synthesis_policy_count"] = len(draft.get("ai_policies") or [])
+        detail["synthesis_policies"] = list(draft.get("ai_policies") or [])
+        detail["synthesis_policy_count"] = len(detail["synthesis_policies"])
         detail["synthesis_change_count"] = len(body.get("applied_changes") or [])
         saved = client.put(f"/api/profiles/{profile_id}", json=draft)
         detail["synthesis_save_status"] = saved.status_code
+    stage_locale = case.get("stage_locale", "en")
     if case["media_format"] == "pdf":
         return client.post(
             "/api/inspections/image-to-record",
             content=create_blank_pdf_bytes(),
             headers={"content-type": "application/pdf"},
+            params={"locale": stage_locale},
         )
     return client.post(
         "/api/inspections/image-to-record",
         content=_valid_png(),
         headers={"content-type": "image/png"},
+        params={"locale": stage_locale},
     )
 
 
@@ -407,7 +419,11 @@ def _run_follow_up(client: TestClient, case: dict[str, Any], inspection_id: str)
 
 
 def _run_agent_probes(
-    client: TestClient, case: dict[str, Any], inspection_id: str, body: dict[str, Any]
+    client: TestClient,
+    case: dict[str, Any],
+    inspection_id: str,
+    body: dict[str, Any],
+    stage_detail: dict[str, Any] | None = None,
 ) -> tuple[bool, dict[str, Any]]:
     probes = case.get("agent_probes") or {}
     detail: dict[str, Any] = {}
@@ -453,22 +469,59 @@ def _run_agent_probes(
         detail["executive_brief_lines"] = brief
         matched = matched and len(brief) == int(probes["expect_brief_lines"])
         matched = matched and all(str(line).strip() for line in brief)
+    if probes.get("expect_thai_brief"):
+        brief = body.get("executive_brief_lines") or []
+        detail["thai_brief"] = all(_has_thai(line) for line in brief)
+        matched = matched and bool(brief) and detail["thai_brief"]
+    if probes.get("expect_brief_line_contains"):
+        brief = body.get("executive_brief_lines") or []
+        for index, token in probes["expect_brief_line_contains"].items():
+            position = int(index)
+            matched = matched and position < len(brief) and token in str(brief[position])
+    if probes.get("expect_thai_anomalies"):
+        anomalies = body.get("anomalies") or []
+        detail["thai_anomalies"] = all(
+            _has_thai(item.get("title")) and _has_thai(item.get("detail")) for item in anomalies
+        )
+        matched = matched and bool(anomalies) and detail["thai_anomalies"]
+    if probes.get("expect_thai_agent_steps"):
+        steps = body.get("agent_steps") or []
+        detail["thai_agent_steps"] = all(_has_thai(step.get("summary")) for step in steps)
+        matched = matched and bool(steps) and detail["thai_agent_steps"]
+    if probes.get("expect_thai_checklist_reasons"):
+        checklist = body.get("checklist") or []
+        detail["thai_checklist"] = all(_has_thai(item.get("reason")) for item in checklist)
+        matched = matched and bool(checklist) and detail["thai_checklist"]
+    if probes.get("expect_synthesis_policies_thai"):
+        policies = (stage_detail or {}).get("synthesis_policies") or []
+        detail["synthesis_policies_thai"] = all(_has_thai(policy) for policy in policies)
+        matched = matched and bool(policies) and detail["synthesis_policies_thai"]
     if probes.get("draft_memo"):
         response = client.post(
             f"/api/inspections/{inspection_id}/draft-memo",
-            json={"actor": f"eval-{case['test_id']}", "tone": "polite_vendor", "locale": "en"},
+            json={
+                "actor": f"eval-{case['test_id']}",
+                "tone": "polite_vendor",
+                "locale": probes.get("draft_memo_locale", "en"),
+            },
         )
         memo = response.json() if response.status_code == 200 else {}
         detail["draft_memo_status"] = response.status_code
         detail["draft_memo_body_chars"] = len(memo.get("body") or "")
         matched = matched and response.status_code == 200 and bool((memo.get("body") or "").strip())
+        if probes.get("expect_memo_thai"):
+            detail["memo_thai"] = _has_thai(memo.get("body"))
+            matched = matched and detail["memo_thai"]
+        for token in probes.get("forbid_memo_contains") or []:
+            memo_text = f"{memo.get('subject') or ''}\n{memo.get('body') or ''}"
+            matched = matched and token not in memo_text
     if probes.get("copilot"):
         response = client.post(
             f"/api/inspections/{inspection_id}/copilot",
             json={
                 "actor": f"eval-{case['test_id']}",
                 "message": probes.get("message") or "Why did this record need review?",
-                "locale": "en",
+                "locale": probes.get("copilot_locale", "en"),
             },
         )
         answer = response.json() if response.status_code == 200 else {}
@@ -481,6 +534,11 @@ def _run_agent_probes(
         detail["copilot_last_event"] = last_event.get("event_type")
         matched = matched and response.status_code == 200 and bool((answer.get("answer") or "").strip())
         matched = matched and last_event.get("event_type") == "agent_copilot"
+        if probes.get("expect_copilot_thai"):
+            detail["copilot_thai"] = _has_thai(answer.get("answer"))
+            matched = matched and detail["copilot_thai"]
+        for token in probes.get("forbid_copilot_contains") or []:
+            matched = matched and token not in (answer.get("answer") or "")
         for tool_name in probes.get("expect_tools") or []:
             matched = matched and tool_name in tools_used
     return matched, detail
@@ -530,7 +588,9 @@ def _run_case(
             matched_checks = sum(1 for name, status in expected_checks.items() if actual_checks.get(name) == status)
             row["check_matches"] = f"{matched_checks}/{len(expected_checks)}"
             matched = matched and matched_checks == len(expected_checks)
-            probe_matched, probe_detail = _run_agent_probes(client, case, inspection_id, body)
+            probe_matched, probe_detail = _run_agent_probes(
+                client, case, inspection_id, body, stage_detail
+            )
             if probe_detail:
                 row["follow_up"].update(probe_detail)
             matched = matched and probe_matched

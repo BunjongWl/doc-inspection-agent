@@ -468,6 +468,77 @@
         "confirm": true
       },
       "expect_in_csv": true
+    },
+    {
+      "test_id": "EVAL-AGT-09",
+      "mode": "AGENT_ROOT_CAUSE",
+      "media_format": "pdf",
+      "scenario": "thai_freight_root_cause_and_memo",
+      "fixture_id": "freight_note_mismatch",
+      "documents": ["billing_note", "invoice", "purchase_order"],
+      "inspection_locale": "th",
+      "expected_http_status": 200,
+      "expected_overall_status": "NEEDS_REVIEW",
+      "expected_check_statuses": {
+        "billing_total_match": "PASS",
+        "total_match": "FAIL"
+      },
+      "agent_probes": {
+        "expect_step_tool": "investigate_root_causes_tool",
+        "expect_anomaly_code": "cross_doc_root_cause",
+        "expect_anomaly_detail_contains": ["450.00"],
+        "expect_remediation": true,
+        "expect_risk_level": "HIGH",
+        "expect_brief_lines": 3,
+        "expect_brief_line_contains": {
+          "1": "450.00"
+        },
+        "expect_thai_brief": true,
+        "expect_thai_anomalies": true,
+        "expect_thai_agent_steps": true,
+        "expect_thai_checklist_reasons": true,
+        "draft_memo": true,
+        "draft_memo_locale": "th",
+        "expect_memo_thai": true,
+        "forbid_memo_contains": ["Risk HIGH:", "Primary finding:"],
+        "copilot": true,
+        "copilot_locale": "th",
+        "expect_copilot_thai": true,
+        "forbid_copilot_contains": ["Risk HIGH:", "Primary finding:"]
+      },
+      "follow_up_review": null,
+      "expect_in_csv": false
+    },
+    {
+      "test_id": "EVAL-AGT-10",
+      "mode": "AGENT_SYNTHESIS",
+      "media_format": "png",
+      "scenario": "thai_prompt_to_profile_generator",
+      "fixture_id": "IMAGE_TO_RECORD",
+      "use_temp_profiles": true,
+      "synthesis_profile_id": "IMAGE_TO_RECORD",
+      "synthesis_locale": "th",
+      "stage_locale": "th",
+      "synthesis_prompt": "การเบิกค่าเดินทางและทางด่วนต้องแนบใบเสร็จทุกครั้ง ห้ามลงวันที่วันเสาร์หรือวันอาทิตย์ และยอดรวมต้องไม่เกิน 2,000 บาท",
+      "expected_http_status": 200,
+      "expected_overall_status": "NEEDS_REVIEW",
+      "expected_check_statuses": {
+        "ai_policy_1": "FAIL",
+        "ai_policy_2": "FAIL",
+        "ai_policy_3": "PASS"
+      },
+      "agent_probes": {
+        "expect_risk_level": "HIGH",
+        "expect_brief_lines": 3,
+        "expect_thai_brief": true,
+        "expect_thai_agent_steps": true,
+        "expect_thai_checklist_reasons": true,
+        "expect_synthesis_policies_thai": true
+      },
+      "follow_up_review": {
+        "premature_confirm": true
+      },
+      "expect_in_csv": false
     }
   ]
 }

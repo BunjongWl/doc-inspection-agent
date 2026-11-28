@@ -20,9 +20,9 @@ company-internal hostname.
 | `backend/tests/` | The pytest suite, including the Phase 3 evaluation and public-document checks |
 | `frontend/src/app/` | Next.js pages, including the `/` workspace and `/profiles` Profile Studio |
 | `frontend/src/components/` | Intake, review, export, recent-inspections and profile-editor components |
-| `frontend/src/lib/` | API client and the `TH` / `EN` dictionary |
+| `frontend/src/lib/` | API client and the `TH` / `EN` dictionary, with Thai as the default UI language |
 | `frontend/src/styles/` | Shared design tokens and global styles |
-| `DEMO_PORTFOLIO.md` | Demo Day script and the reproducible 12-case benchmark table |
+| `DEMO_PORTFOLIO.md` | Demo Day script and the reproducible 22-case benchmark table |
 | `README.md`, `README.th.md` | English and Thai setup and integration guides |
 
 ## Fixed ports
@@ -77,6 +77,12 @@ hand:
 ```bash
 backend\.venv\Scripts\python.exe -c "from backend.app.services.evaluation import run_phase3_evaluation, format_evaluation_markdown; print(format_evaluation_markdown(run_phase3_evaluation()))"
 ```
+
+The suite holds 22 cases. The last two (`EVAL-AGT-09` and `EVAL-AGT-10`) call the same Agentic
+routes with `locale="th"` and prove Thai briefs, anomalies, remediation, checklist reasons, Agent
+step summaries, vendor memos, Copilot answers and synthesized `ai_policies`. The web workspace
+defaults to Thai and offers an `EN` toggle; both languages must keep working when a page or a
+message changes.
 
 ## Add a sample profile or a synthetic fixture safely
 

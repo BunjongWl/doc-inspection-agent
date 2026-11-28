@@ -51,9 +51,9 @@ and mock services only.
 - **Profiles** — JSON files under `backend/data/profiles/`, editable through the Profile Studio at
   `/profiles` or the profile API. A profile may also carry natural-language `ai_policies`, which the
   review service evaluates as extra checklist items.
-- **Evaluation** — a 20-case synthetic benchmark that drives every work mode and the eight agentic
+- **Evaluation** — a 22-case synthetic benchmark that drives every work mode and the eight agentic
   flows through the real HTTP routes with `TestClient` and asserts the match, the CSV membership and
-  the human-confirmation guard.
+  the human-confirmation guard, including two Thai-first (`locale="th"`) Agentic cases.
 
 ```text
 backend/
@@ -397,15 +397,18 @@ Run the Phase 3 evaluation benchmark on its own:
 backend\.venv\Scripts\python.exe -m pytest -p no:cacheprovider backend/tests/test_phase3_evaluation.py -q
 ```
 
-The benchmark generates its own synthetic documents, runs all 20 cases through the real HTTP
-routes against a temporary database, and asserts `matched 20/20`, 9 confirmed CSV rows and 0
-unconfirmed CSV rows. The eight `EVAL-AGT-*` cases also prove Smart Auto-Triage with the automatic PO
+The benchmark generates its own synthetic documents, runs all 22 cases through the real HTTP
+routes against a temporary database, and asserts `matched 22/22`, 9 confirmed CSV rows and 0
+unconfirmed CSV rows. The ten `EVAL-AGT-*` cases also prove Smart Auto-Triage with the automatic PO
 lookup, a natural-language `ai_policies` violation with its `409` guard, duplicate-history anomaly
 discovery with vendor memo drafting, a Copilot question and answer round trip, the `+450.00` freight
 root-cause trace with its auto-drafted vendor email, the backdated-invoice `chronological_order_violation`,
 Prompt-to-Profile synthesis saved to a temporary profile copy, and audit-trail alias learning that
-turns a repeated correction into an `item_aliases` entry. It also asserts that premature confirmation
-returns `409` and that a corrupt PDF returns `400` without staging a record.
+turns a repeated correction into an `item_aliases` entry. `EVAL-AGT-09` and `EVAL-AGT-10` repeat the
+root-cause and synthesis flows in Thai: the brief, the anomalies and their remediation, the Agent
+step summaries, every checklist reason, the memo and the Copilot answer are Thai, and a Thai prompt
+synthesizes Thai `ai_policies` that fail a Saturday over-cap receipt. It also asserts that premature
+confirmation returns `409` and that a corrupt PDF returns `400` without staging a record.
 
 Run the frontend checks:
 
@@ -439,7 +442,7 @@ npm --prefix frontend run build
 ## Demo and portfolio
 
 See [DEMO_PORTFOLIO.md](DEMO_PORTFOLIO.md) for the 7-step Demo Day walkthrough, the architecture and
-human-in-the-loop diagrams, the reproduced `matched 20/20` benchmark table, the component boundary
+human-in-the-loop diagrams, the reproduced `matched 22/22` benchmark table, the component boundary
 inventory and the known prototype limitations.
 
 ## Roadmap

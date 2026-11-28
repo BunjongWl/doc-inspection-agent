@@ -279,37 +279,40 @@ is visible in the trace and appended to the audit trail for the reviewer.
 
 ---
 
-## 3. Reproducible Evaluation Results (`matched 20/20`)
+## 3. Reproducible Evaluation Results (`matched 22/22`)
 
 The benchmark drives three work modes and eight agentic flows through the real HTTP routes with
 `TestClient`, against a temporary database, and asserts match, CSV and JSON membership and the
-confirmation guard. The table below is the exact Markdown produced by
-`format_evaluation_markdown()` in a fresh run on 2026-11-28.
+confirmation guard. The two Thai-first cases prove the same Agentic flows in `locale="th"`. The
+table below is the exact Markdown produced by `format_evaluation_markdown()` in a fresh run on
+2026-11-28.
 
 | Test ID | Mode | Scenario | Expected HTTP | Actual HTTP | Expected status | Actual status | Checks matched | Latency (s) | In CSV |
 |---|---|---|---|---|---|---|---|---|---|
-| EVAL-BILL-01 | IMAGE_VS_IMAGE | synthetic_set_1 | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 10/10 | 0.7789 | yes |
-| EVAL-BILL-02 | IMAGE_VS_IMAGE | synthetic_set_2 | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 10/10 | 0.4912 | no |
-| EVAL-BILL-03 | IMAGE_VS_IMAGE | synthetic_set_3 | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 10/10 | 0.8142 | yes |
-| EVAL-BILL-04 | IMAGE_VS_IMAGE | mismatch | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 4/4 | 0.1264 | no |
-| EVAL-BILL-05 | IMAGE_VS_IMAGE | po_etl_lookup | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 10/10 | 0.5568 | yes |
-| EVAL-BILL-06 | IMAGE_VS_IMAGE | po_etl_not_found | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 1/1 | 0.3642 | no |
-| EVAL-API-01 | IMAGE_VS_API | matching | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 2/2 | 0.2836 | yes |
-| EVAL-API-02 | IMAGE_VS_API | quantity_mismatch | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 2/2 | 0.1303 | no |
-| EVAL-API-03 | IMAGE_VS_API | unavailable_reference | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 2/2 | 0.123 | no |
-| EVAL-REC-01 | IMAGE_TO_RECORD | default_sample | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 6/6 | 0.2848 | yes |
-| EVAL-REC-02 | IMAGE_TO_RECORD | missing_field | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 6/6 | 0.4481 | yes |
-| EVAL-ERR-01 | IMAGE_TO_RECORD | corrupt_pdf | 400 | 400 | n/a | n/a | 0/0 | 0.0994 | no |
-| EVAL-AGT-01 | AGENT_TRIAGE | auto_billing_2doc_po_lookup | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 10/10 | 0.4844 | yes |
-| EVAL-AGT-02 | AGENT_POLICY | custom_ai_policy_violation | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 2/2 | 0.1936 | no |
-| EVAL-AGT-03 | AGENT_ANOMALY | duplicate_history_and_memo | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 10/10 | 0.7139 | no |
-| EVAL-AGT-04 | AGENT_COPILOT | copilot_qa_roundtrip | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 6/6 | 0.3463 | yes |
-| EVAL-AGT-05 | AGENT_ROOT_CAUSE | freight_note_mismatch | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 2/2 | 0.2793 | no |
-| EVAL-AGT-06 | AGENT_CHRONO | backdated_invoice | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 1/1 | 0.1339 | no |
-| EVAL-AGT-07 | AGENT_SYNTHESIS | prompt_to_profile_generator | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 3/3 | 0.2083 | no |
-| EVAL-AGT-08 | AGENT_LEARN | learn_from_audit_corrections | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 4/4 | 0.5124 | yes |
+| EVAL-BILL-01 | IMAGE_VS_IMAGE | synthetic_set_1 | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 10/10 | 0.8971 | yes |
+| EVAL-BILL-02 | IMAGE_VS_IMAGE | synthetic_set_2 | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 10/10 | 0.3638 | no |
+| EVAL-BILL-03 | IMAGE_VS_IMAGE | synthetic_set_3 | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 10/10 | 0.9464 | yes |
+| EVAL-BILL-04 | IMAGE_VS_IMAGE | mismatch | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 4/4 | 0.1153 | no |
+| EVAL-BILL-05 | IMAGE_VS_IMAGE | po_etl_lookup | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 10/10 | 0.5391 | yes |
+| EVAL-BILL-06 | IMAGE_VS_IMAGE | po_etl_not_found | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 1/1 | 0.4662 | no |
+| EVAL-API-01 | IMAGE_VS_API | matching | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 2/2 | 0.3045 | yes |
+| EVAL-API-02 | IMAGE_VS_API | quantity_mismatch | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 2/2 | 0.1442 | no |
+| EVAL-API-03 | IMAGE_VS_API | unavailable_reference | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 2/2 | 0.1125 | no |
+| EVAL-REC-01 | IMAGE_TO_RECORD | default_sample | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 6/6 | 0.2844 | yes |
+| EVAL-REC-02 | IMAGE_TO_RECORD | missing_field | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 6/6 | 0.4502 | yes |
+| EVAL-ERR-01 | IMAGE_TO_RECORD | corrupt_pdf | 400 | 400 | n/a | n/a | 0/0 | 0.0967 | no |
+| EVAL-AGT-01 | AGENT_TRIAGE | auto_billing_2doc_po_lookup | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 10/10 | 0.5236 | yes |
+| EVAL-AGT-02 | AGENT_POLICY | custom_ai_policy_violation | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 2/2 | 0.1985 | no |
+| EVAL-AGT-03 | AGENT_ANOMALY | duplicate_history_and_memo | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 10/10 | 0.6228 | no |
+| EVAL-AGT-04 | AGENT_COPILOT | copilot_qa_roundtrip | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 6/6 | 0.333 | yes |
+| EVAL-AGT-05 | AGENT_ROOT_CAUSE | freight_note_mismatch | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 2/2 | 0.2485 | no |
+| EVAL-AGT-06 | AGENT_CHRONO | backdated_invoice | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 1/1 | 0.1458 | no |
+| EVAL-AGT-07 | AGENT_SYNTHESIS | prompt_to_profile_generator | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 3/3 | 0.2163 | no |
+| EVAL-AGT-08 | AGENT_LEARN | learn_from_audit_corrections | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 4/4 | 0.5186 | yes |
+| EVAL-AGT-09 | AGENT_ROOT_CAUSE | thai_freight_root_cause_and_memo | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 2/2 | 0.3047 | no |
+| EVAL-AGT-10 | AGENT_SYNTHESIS | thai_prompt_to_profile_generator | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 3/3 | 0.2234 | no |
 
-`matched 20/20`; confirmed CSV rows `9`; unconfirmed CSV rows `0`. The same run reported `9`
+`matched 22/22`; confirmed CSV rows `9`; unconfirmed CSV rows `0`. The same run reported `9`
 confirmed JSON records and `0` unconfirmed JSON records, so `GET /api/exports/confirmed.json` matches
 the CSV export row for row (`confirmed_json_rows == confirmed_csv_rows == 9`).
 
@@ -325,7 +328,7 @@ backend\.venv\Scripts\python.exe -c "from backend.app.services.evaluation import
 backend\.venv\Scripts\python.exe -m pytest -p no:cacheprovider backend/tests/test_phase3_evaluation.py -q
 ```
 
-**Verification method.** The suite reads the same 20 cases from
+**Verification method.** The suite reads the same 22 cases from
 `backend/data/fixtures/phase3_eval_cases.json`, runs each through the real route, and compares the
 HTTP status, the overall status, every expected checklist status, the follow-up guard behavior and
 the CSV and JSON membership. Latency is measured per case with `time.perf_counter()` and is expected
@@ -368,6 +371,16 @@ to change between runs; it is reported as measured, not as a target. The row-by-
   /api/profiles/IMAGE_VS_IMAGE/learn-corrections` for an `item_alias` suggestion, saves the learned
   `item_aliases` to the temporary profile, stages the abbreviated-item billing set at
   `READY_TO_APPROVE`, and confirms it, raising the confirmed export to `9` rows.
+- `EVAL-AGT-09` repeats the freight root-cause flow with `locale="th"`: the three documents are
+  staged in Thai, the three-line brief, the `cross_doc_root_cause` anomaly and its remediation, the
+  Agent step summaries and every checklist reason carry Thai text, `450.00` appears on brief line
+  two, and `draft-memo` plus `copilot` answer in Thai with no `Risk HIGH:` or `Primary finding:`
+  English prefix.
+- `EVAL-AGT-10` posts a Thai travel, toll, weekend and 2,000 THB instruction with `locale="th"` to
+  `POST /api/profiles/IMAGE_TO_RECORD/synthesize`; every synthesized `ai_policies` entry is Thai and
+  is saved to a temporary profile copy. A Saturday `2500.00` receipt staged in Thai then fails
+  `ai_policy_1` with a Thai reason, stays at `NEEDS_REVIEW`, and a premature confirmation returns
+  `409`.
 
 **How to reproduce the JSON parity check.** The same run reads both export routes:
 
