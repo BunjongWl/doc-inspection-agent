@@ -91,38 +91,45 @@ never approves anything. A person still decides.
 
 ### Step 2 — Profile Studio and three-slot PDF intake (60 seconds)
 
-1. Click **Profile Studio** in the header to open `/profiles`.
+1. Click **Profile Studio** in the top main menu, beside **Document inspection** and **Exports**,
+   to open `/profiles`.
 2. Click each of the three profile cards: `Sample Invoice versus Purchase Order`,
    `Sample Equipment Return`, `Sample Material Request`.
-3. Point at the read-only schema preview and the metadata, field, rule and warning groups. State
-   that a profile is a JSON document edited here or through `PUT /api/profiles/{profile_id}`, and
-   that every save is validated before it replaces the stored profile.
-4. In the focus-check group, toggle one rule off and on again, and point at the boolean signature
+3. Move between the four sub-menus and point at what each holds: `General & Fields` for the
+   metadata and fields, `Rules & Focus` for the rule list and focus toggles, `Warnings & API` for
+   warning conditions and integration endpoints, and `Schema & Status Guide` for the read-only
+   schema preview, the `Available profiles` summary and the `Status key`. State that a profile is a
+   JSON document edited here or through `PUT /api/profiles/{profile_id}`, and that every save is
+   validated before it replaces the stored profile.
+4. On `Rules & Focus`, toggle one rule off and on again, and point at the boolean signature
    controls: `invoice.is_tax_invoice`, `purchase_order.approver_signed` and `billing_note.signed`.
    A disabled focus check disappears from the printed checklist on the next inspection.
-5. Open the `Integration endpoints` group and read the two optional paths: `lookup_api`
+5. On `Warnings & API`, read the two optional paths: `lookup_api`
    (`/api/mock-etl/purchase-orders`, the Mock PO ETL) and `export_endpoint`
    (`/api/exports/confirmed.json`, the confirmed feed).
 6. Switch the header toggle from `EN` to `TH` and back: every title, helper text, status word and
    error message stays in the chosen language, with the Thai vowels and tone marks legible.
-7. Click **Document inspection** to return to `/`.
+7. Click **Document inspection** in the top main menu to return to `/`; the workspace opens on the
+   `Document intake` sub-menu.
 8. Choose the profile `Sample Invoice versus Purchase Order`. The intake shows three document slots:
    `Billing note — Bill (optional)`, `Tax invoice — Inv` and `Purchase order — PO`, plus the
    `Purchase order source` choice between `Upload PO document` and `Look up PO from Mock ETL`.
 
-Talking point: the same intake accepts a two-document invoice/PO set or a full three-document
-billing set, as PDF or PNG, and the PO can come from a file or from the Mock PO ETL lookup. Nothing
-is uploaded to a third party in mock mode.
+Talking point: the top main menu separates `Document inspection`, `Exports` and `Profile Studio`,
+and each page carries its own horizontal sub-menus. The same intake accepts a two-document
+invoice/PO set or a full three-document billing set, as PDF or PNG, and the PO can come from a file
+or from the Mock PO ETL lookup. Nothing is uploaded to a third party in mock mode.
 
 ### Step 3 — Stage 1 OCR and Stage 2 reasoning on the normal set (90 seconds)
 
-1. In `Sample scenario`, choose
+1. On the `Document intake` sub-menu, in `Sample scenario`, choose
    `3-doc billing set 1 (clean tax invoice and signed PO)`.
 2. Click **Load 3-doc demo PDF set**. Three PDF previews appear in the Bill, Inv and PO slots.
 3. Click **Run inspection**.
-4. In the `Inspection review` card, read the summary: `AI result` is `READY_TO_APPROVE`,
-   `Processing node` shows the mock provider, `Latency` shows the measured seconds, and
-   `Checks passing` shows `10 of 10`.
+4. When the run finishes the workspace moves automatically to the `Review & Confirm` sub-menu, and
+   its tab shows the `10/10` ratio. In the `Inspection review` card, read the summary: `AI result` is
+   `READY_TO_APPROVE`, `Processing node` shows the mock provider, `Latency` shows the measured
+   seconds, and `Checks passing` shows `10 of 10`.
 5. Scroll the checklist table and read one row aloud: rule name, document value, reference value,
    status and reason.
 
@@ -148,6 +155,8 @@ record the value they see instead of typing raw JSON.
 
 ### Step 5 — The 409 guard, a dot-path edit, recheck and confirmation (120 seconds)
 
+Stay on the `Review & Confirm` sub-menu of `/`.
+
 1. In `Reviewer`, type `Sample Reviewer`.
 2. In `Reason for confirmation`, type `Checked every value against the document`.
 3. Press **Review invoice match** while the three warnings are still open. The red
@@ -161,7 +170,8 @@ record the value they see instead of typing raw JSON.
 7. Press **Recheck checklist**. The checklist recalculates, the counts become `10 of 10`, and the
    status becomes `READY_TO_APPROVE`.
 8. Press **Review invoice match** again with the same actor and reason. The record becomes
-   `CONFIRMED` and the notice says it is ready for the confirmed-only export.
+   `CONFIRMED`, the notice says it is ready for the confirmed-only export, and **Open Exports**
+   leads to `/exports`.
 
 Talking point: the edit is a dot-path into nested billing data, so a presenter can correct one
 value without replacing the whole record. The original AI value stays visible beside the current
@@ -169,23 +179,25 @@ value, and all three edits are in the audit trail. The 409 is the human-in-the-l
 action: the system refused to let the presenter confirm an unresolved record, including on the
 presenter's own first click.
 
-### Step 6 — Append-only audit trail and confirmed-only CSV (60 seconds)
+### Step 6 — Append-only audit trail and confirmed-only exports (60 seconds)
 
-1. Scroll to `Audit trail` and press **Append-only history**. Read the ordered events: two
-   `Field edited`, one `Checklist rechecked`, one `Decision recorded`, each with actor and time.
-2. Scroll to `Recent inspections`. The bounded list shows the staged and confirmed records from this
-   session with their status, passing-check count and update time, and `Open` restores one of them
-   without re-uploading a document.
-3. Scroll to `Confirmed-only CSV export`. The preview lists exactly the confirmed rows and the chip
-   shows the row count.
+1. Still on `Review & Confirm`, scroll to `Audit trail` and press **Append-only history**. Read the
+   ordered events: two `Field edited`, one `Checklist rechecked`, one `Decision recorded`, each with
+   actor and time.
+2. Switch to the `Recent History` sub-menu. The bounded list shows the staged and confirmed records
+   from this session with their status, passing-check count and update time, and `Open` restores one
+   of them to `Review & Confirm` without re-uploading a document.
+3. Click **Exports** in the top main menu to open `/exports`. The `CSV Table` sub-menu shows the
+   confirmed-only preview, and the chip shows the row count.
 4. Press **Download confirmed.csv**. Open the file and show that only `CONFIRMED` rows are present.
-5. Press **Preview confirmed.json API payload** and then **Download confirmed.json**. The feed carries the same
-   confirmed records with their ids, values, decision time and confirmation actor; the row count
-   matches the CSV export.
+5. Switch to the `JSON API Feed` sub-menu. Press **Preview confirmed.json API payload** and then
+   **Download confirmed.json**. The feed carries the same confirmed records with their ids, values,
+   decision time and confirmation actor; the row count matches the CSV table.
 
 Talking point: every edit, recheck and decision is appended, never overwritten, and both exports are
-generated on request from confirmed rows only. A record still under review never leaves the system,
-and the `Recent inspections` switcher makes a reloaded record reachable without a new upload.
+generated on request from confirmed rows only. A record still under review never leaves the system.
+The `Recent History` sub-menu makes a reloaded record reachable without a new upload, and the top
+main menu keeps inspection, exports and profile editing on separate routes.
 
 ### Step 7 — Provider outage, offline fallback and the 3-node roadmap (60 seconds)
 

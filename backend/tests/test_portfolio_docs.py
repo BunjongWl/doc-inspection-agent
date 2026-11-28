@@ -103,6 +103,13 @@ def test_public_markdown_documents_state_the_12_case_benchmark():
         assert "matched 10/10" not in text
 
 
+def test_public_documents_document_the_exports_route():
+    for path in (README_PATH, README_TH_PATH, PORTFOLIO_PATH):
+        text = _read(path)
+
+        assert "/exports" in text
+
+
 def test_public_documents_hold_no_private_markers():
     for path in (
         README_PATH,

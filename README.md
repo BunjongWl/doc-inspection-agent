@@ -60,8 +60,9 @@ backend/
   data/           profiles, fixtures and the local SQLite database (database is gitignored)
   tests/          pytest suites, including the Phase 3 evaluation benchmark
 frontend/
-  src/app/        Next.js pages: / (intake + review) and /profiles (Profile Studio)
-  src/components/ intake, review, export and profile-editing components
+  src/app/        Next.js pages: / (Document intake, Review & Confirm, Recent History),
+                  /exports (CSV Table, JSON API Feed) and /profiles (Profile Studio)
+  src/components/ intake, review, export, shared sub-menu and profile-editing components
   src/lib/        typed backend client and document helpers
   src/styles/     shared design tokens
 ```
@@ -134,7 +135,8 @@ curl http://127.0.0.1:8098/api/runtime
 
 `/health` returns `{"status":"ok"}`. `/api/runtime` reports the active provider mode and whether an
 OCR endpoint and an LLM endpoint are configured. Open `http://localhost:3098` for the inspection
-workspace and `http://localhost:3098/profiles` for the Profile Studio.
+workspace, `http://localhost:3098/exports` for the confirmed CSV and JSON exports, and
+`http://localhost:3098/profiles` for the Profile Studio.
 
 ## Configuration — mock vs live providers
 
@@ -251,23 +253,37 @@ allowed); only the tracked `frontend/.env.example` template is committed.
 
 ## Using the app
 
-The header on every page carries a `TH` / `EN` language toggle that switches the interface language
-at once and remembers the choice in the browser.
+The top main menu has three categories:
 
-1. Pick one of the three sample profiles on the home page. The runtime badge shows whether the
-   backend is in `mock` or `live` mode.
+| Main menu | Route | What it holds |
+|---|---|---|
+| `Document inspection` | `/` | `Document intake`, `Review & Confirm` and `Recent History` sub-menus |
+| `Exports` | `/exports` | `CSV Table` and `JSON API Feed` sub-menus |
+| `Profile Studio` | `/profiles` | `General & Fields`, `Rules & Focus`, `Warnings & API` and `Schema & Status Guide` sub-menus |
+
+Each page shows its sub-menus as a horizontal tab bar, so one page holds one task-focused view at a
+time. The header on every page also carries a `TH` / `EN` language toggle that switches the interface
+language at once and remembers the choice in the browser.
+
+1. Open `Document inspection` (`/`) and pick one of the three sample profiles on the `Document intake`
+   sub-menu. The runtime badge shows whether the backend is in `mock` or `live` mode.
 2. Add the required documents as PDF or PNG files, or take a camera shot for a PNG. The
    `IMAGE_VS_IMAGE` profile also accepts the optional third `Bill`/`Inv`/`PO` document for a
    three-document billing set.
-3. Run the inspection. The result lists each rule with `PASS`, `FAIL` or `WARNING`, the extracted
-   values and the reason behind every check.
+3. Run the inspection. The workspace moves to the `Review & Confirm` sub-menu; its tab shows the
+   passing ratio. The result lists each rule with `PASS`, `FAIL` or `WARNING`, the extracted values
+   and the reason behind every check.
 4. Review the inspection, edit any field with an actor and a reason, and recheck. Edits and rechecks
    are appended to the audit trail.
 5. Confirm only when the review is complete. A premature confirmation is refused with `409` while
    required values or checklist items are unresolved.
-6. Export confirmed records from the CSV panel. The export contains only `CONFIRMED` rows.
-7. Open `/profiles` to review or edit a profile's metadata, fields, rules and warning conditions.
-   Every save is validated by the backend before it replaces the stored profile.
+6. Open the `Recent History` sub-menu to reopen a staged or confirmed record without uploading the
+   document again.
+7. Open `Exports` (`/exports`) and use the `CSV Table` or `JSON API Feed` sub-menu. Both exports
+   contain only `CONFIRMED` rows.
+8. Open `Profile Studio` (`/profiles`) and move between `General & Fields`, `Rules & Focus`,
+   `Warnings & API` and `Schema & Status Guide`; unsaved edits stay in the shared draft. Every save
+   is validated by the backend before it replaces the stored profile.
 
 ## API reference
 
