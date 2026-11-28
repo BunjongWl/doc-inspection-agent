@@ -217,7 +217,7 @@ LLM_MODEL=your-reasoning-model
 |---|---|---|
 | `Document inspection` | `/` | `Document intake`, `Review & Confirm` และ `Recent History` |
 | `Exports` | `/exports` | `CSV Table` และ `JSON API Feed` |
-| `Profile Studio` | `/profiles` | `General & Fields`, `Rules & Focus`, `Warnings & API` และ `Schema & Status Guide` |
+| `Profile Studio` | `/profiles` | `General & Fields`, `Rules & Focus`, `Warnings & API`, `Schema & Status Guide` และ `AI Rule Assistant` |
 
 แต่ละหน้าแสดงเมนูย่อยเป็นแถบแท็บแนวนอน จึงเห็นงานทีละส่วนอย่างชัดเจน
 
@@ -228,7 +228,7 @@ LLM_MODEL=your-reasoning-model
 5. ยืนยันเมื่อการตรวจทานครบถ้วนแล้วเท่านั้น การยืนยันก่อนกำหนดจะถูกปฏิเสธด้วย `409` ตราบใดที่ยังมีค่าบังคับหรือรายการตรวจที่ยังไม่ผ่าน
 6. เปิดเมนูย่อย `Recent History` เพื่อเปิดผลตรวจที่จัดเก็บไว้หรือยืนยันแล้วอีกครั้งโดยไม่ต้องอัปโหลดเอกสารใหม่
 7. เปิด `Exports` (`/exports`) แล้วใช้เมนูย่อย `CSV Table` หรือ `JSON API Feed` การส่งออกทั้งสองแบบมีเฉพาะแถว `CONFIRMED`
-8. เปิด `Profile Studio` (`/profiles`) แล้วสลับระหว่าง `General & Fields`, `Rules & Focus`, `Warnings & API` และ `Schema & Status Guide` การแก้ไขที่ยังไม่บันทึกจะอยู่ใน draft ร่วมกัน และทุกการบันทึกจะถูกตรวจสอบโดยแบ็กเอนด์ก่อนแทนที่โปรไฟล์เดิม รวมถึงสวิตช์ตรวจทีละกฎ (per-rule focus checks), การตรวจลายเซ็น (signature presence) และ integration endpoint เช่น `export_endpoint` กับ `lookup_api`
+8. เปิด `Profile Studio` (`/profiles`) แล้วสลับระหว่าง `General & Fields`, `Rules & Focus`, `Warnings & API`, `Schema & Status Guide` และ `AI Rule Assistant` การแก้ไขที่ยังไม่บันทึกจะอยู่ใน draft ร่วมกัน และทุกการบันทึกจะถูกตรวจสอบโดยแบ็กเอนด์ก่อนแทนที่โปรไฟล์เดิม รวมถึงสวิตช์ตรวจทีละกฎ (per-rule focus checks), การตรวจลายเซ็น (signature presence) และ integration endpoint เช่น `export_endpoint` กับ `lookup_api`
 
 ### งานเอเจนต์ (Agentic workflows)
 
@@ -237,6 +237,12 @@ LLM_MODEL=your-reasoning-model
 - **นโยบาย AI ภาษาธรรมชาติ** (`Profile Studio`, `Rules & Focus`): โปรไฟล์ประกาศรายการ `ai_policies` ได้ แต่ละข้อกลายเป็นรายการตรวจ `ai_policy_<n>` ที่ผ่าน เตือน หรือไม่ผ่าน และนโยบายที่ไม่ผ่านจะบล็อกการยืนยันด้วย `409`
 - **ร่างบันทึกถึงผู้ขาย** (`Review & Confirm`): `POST /api/inspections/{id}/draft-memo` เปลี่ยนข้อค้นพบเป็นบันทึกขอแก้ไขถึงผู้ขายหรือบันทึกส่งต่อภายใน เป็นภาษาไทยหรืออังกฤษ และเพิ่มเหตุการณ์ `memo_drafted` ใน audit trail
 - **Agent Copilot** (`Review & Confirm`): `POST /api/inspections/{id}/copilot` ตอบคำถามของผู้ตรวจจากค่าที่จัดเก็บ checklist และผลจากเครื่องมือ และเพิ่มเหตุการณ์ `agent_copilot` ทั้งบันทึกและ Copilot ยืนยันหรือส่งออกเรกคอร์ดเองไม่ได้
+
+ชั้นเอเจนต์แบ่งเป็นสามเสาหลัก:
+
+- **Cross-Document Root-Cause Analyst + Auto-Draft Vendor Email** — เมื่อ `total_match` หรือ `billing_total_match` ไม่ผ่าน `investigate_root_causes_tool` จะคำนวณส่วนต่างเป็นตัวเลขและตามรอยไปยังบันทึกบนเอกสาร เช่นค่าขนส่ง `+450.00` บาทบนใบวางบิล แล้วบันทึก `anomalies` ชนิด `cross_doc_root_cause` พร้อม `remediation` ที่ลงมือได้ `POST /api/inspections/{id}/draft-memo` เปลี่ยนข้อค้นพบนั้นเป็นอีเมลขอแก้ไขหรือปฏิเสธถึงผู้ขายพร้อมหัวเรื่องที่คนกดคัดลอกไปส่งเอง ระบบไม่ส่งอีเมลเอง
+- **AI Rule Assistant: Prompt-to-Profile Generator + Learn from Past Corrections** — ที่ `Profile Studio` เมนูย่อย `AI Rule Assistant` ส่งคำสั่งภาษาธรรมชาติไปที่ `POST /api/profiles/{profile_id}/synthesize` แล้วได้ `draft_profile` ที่ผ่านการตรวจสอบ โดย `ai_policies` กลายเป็นรายการตรวจ `ai_policy_<n>` และคนต้องตรวจการเปลี่ยนแปลงก่อนกดบันทึก ส่วน `GET /api/profiles/{profile_id}/learn-corrections` ขุดเหตุการณ์ `field_edited` ใน audit trail แล้วเสนอ `item_aliases`, นโยบาย AI และเงื่อนไขเตือน ซึ่งคนเป็นผู้เลือกใช้
+- **Chronological Anomaly Reasoning + 3-Line Executive Risk Brief** — ใบแจ้งหนี้ที่ลงวันที่ย้อนหลังทำให้เกิด `anomalies` ชนิด `chronological_order_violation` ที่ระบุทั้งสองวันที่ แม้ checklist ปกติจะผ่านทั้งหมด ผลตรวจทุกครั้งยังมี `risk_level` (`LOW`, `MEDIUM` หรือ `HIGH`) และ `executive_brief_lines` สามบรรทัดพอดี ได้แก่ความเสี่ยงและเอกสาร ข้อค้นพบหลัก และสิ่งที่ผู้อนุมัติต้องทำต่อ
 
 **สลับภาษาไทย / อังกฤษ:** ที่มุมขวาบนของทุกหน้าในเว็บมีปุ่ม `TH` / `EN` อยู่ในแถบ header ใช้สลับภาษาของหน้าจอทันทีโดยไม่ต้องโหลดใหม่
 ตัวเลือกจะถูกจำไว้ในเบราว์เซอร์ และใช้กับทั้งหน้าตรวจสอบเอกสาร หน้า `Exports` และ Profile Studio
@@ -267,6 +273,8 @@ LLM_MODEL=your-reasoning-model
 | `GET` | `/api/profiles` | แสดงโปรไฟล์ทั้งหมด |
 | `GET` | `/api/profiles/{profile_id}` | อ่านโปรไฟล์หนึ่งรายการ |
 | `PUT` | `/api/profiles/{profile_id}` | ตรวจสอบและบันทึกโปรไฟล์หนึ่งรายการ |
+| `POST` | `/api/profiles/{profile_id}/synthesize` | แปลงคำสั่งภาษาธรรมชาติเป็น `draft_profile` ที่ผ่านการตรวจสอบ |
+| `GET` | `/api/profiles/{profile_id}/learn-corrections` | ขุดเหตุการณ์ `field_edited` เดิมเพื่อเสนอการปรับโปรไฟล์ |
 
 `IMAGE_TO_RECORD` รับไฟล์เป็น raw request body พร้อม `Content-Type: image/png` หรือ `application/pdf`
 ส่วน `IMAGE_VS_IMAGE` และ `IMAGE_VS_API` รับ JSON ที่มีฟิลด์เอกสารแบบ base64 (`invoice_image_base64`, `purchase_order_image_base64` แบบไม่บังคับ, `billing_note_image_base64` แบบไม่บังคับ, `image_base64`, `contract_no` แบบไม่บังคับ และ `fixture_id`)
@@ -301,8 +309,8 @@ backend\.venv\Scripts\python.exe -m pytest -p no:cacheprovider backend/tests -q
 backend\.venv\Scripts\python.exe -m pytest -p no:cacheprovider backend/tests/test_phase3_evaluation.py -q
 ```
 
-benchmark สร้างเอกสารสังเคราะห์เอง รันทั้ง 16 เคสผ่าน HTTP route จริงกับฐานข้อมูลชั่วคราว และตรวจว่าได้ `matched 16/16`
-มีแถว CSV ที่ยืนยันแล้ว 8 แถว และไม่มีแถวที่ยังไม่ยืนยัน 0 แถว สี่เคส `EVAL-AGT-*` ยังพิสูจน์ Smart Auto-Triage พร้อม PO lookup อัตโนมัติ การละเมิด `ai_policies` ภาษาธรรมชาติพร้อมแนวกัน `409` การพบ `anomalies` เอกสารซ้ำพร้อมการร่างบันทึกถึงผู้ขาย และการถามตอบกับ Copilot รวมถึงตรวจว่าการยืนยันก่อนกำหนดตอบ `409` และ PDF ที่เสียหายตอบ `400` โดยไม่บันทึกเรกคอร์ด
+benchmark สร้างเอกสารสังเคราะห์เอง รันทั้ง 20 เคสผ่าน HTTP route จริงกับฐานข้อมูลชั่วคราว และตรวจว่าได้ `matched 20/20`
+มีแถว CSV ที่ยืนยันแล้ว 9 แถว และไม่มีแถวที่ยังไม่ยืนยัน 0 แถว แปดเคส `EVAL-AGT-*` ยังพิสูจน์ Smart Auto-Triage พร้อม PO lookup อัตโนมัติ การละเมิด `ai_policies` ภาษาธรรมชาติพร้อมแนวกัน `409` การพบ `anomalies` เอกสารซ้ำพร้อมการร่างบันทึกถึงผู้ขาย การถามตอบกับ Copilot การตามรอยค่าขนส่ง `+450.00` พร้อมอีเมลถึงผู้ขาย วันที่ย้อนหลังแบบ `chronological_order_violation` การสังเคราะห์โปรไฟล์จากคำสั่งภาษาธรรมชาติที่บันทึกลงสำเนาโปรไฟล์ชั่วคราว และการเรียนรู้จาก audit trail ที่เปลี่ยนการแก้ซ้ำให้เป็น `item_aliases` รวมถึงตรวจว่าการยืนยันก่อนกำหนดตอบ `409` และ PDF ที่เสียหายตอบ `400` โดยไม่บันทึกเรกคอร์ด
 
 รันการตรวจฝั่ง frontend
 
@@ -325,7 +333,7 @@ npm --prefix frontend run build
 
 ## เดโมและพอร์ตโฟลิโอ
 
-ดู [DEMO_PORTFOLIO.md](DEMO_PORTFOLIO.md) สำหรับสคริปต์เดินชม 7 ขั้นตอนใน Demo Day ไดอะแกรมสถาปัตยกรรมและ Human-in-the-Loop ตาราง benchmark `matched 16/16` ที่ทำซ้ำได้ รายการขอบเขตคอมโพเนนต์ และข้อจำกัดที่รู้ของต้นแบบ
+ดู [DEMO_PORTFOLIO.md](DEMO_PORTFOLIO.md) สำหรับสคริปต์เดินชม 7 ขั้นตอนใน Demo Day ไดอะแกรมสถาปัตยกรรมและ Human-in-the-Loop ตาราง benchmark `matched 20/20` ที่ทำซ้ำได้ รายการขอบเขตคอมโพเนนต์ และข้อจำกัดที่รู้ของต้นแบบ
 
 ## แผนงาน
 

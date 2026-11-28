@@ -57,10 +57,10 @@ def test_portfolio_document_lists_every_evaluation_case_and_the_match_summary():
     cases = json.loads(DEFAULT_CASES_PATH.read_text(encoding="utf-8"))["cases"]
     portfolio = _read(PORTFOLIO_PATH)
 
-    assert len(cases) == 16
+    assert len(cases) == 20
     for case in cases:
         assert case["test_id"] in portfolio
-    assert "matched 16/16" in portfolio
+    assert "matched 20/20" in portfolio
 
 
 def test_portfolio_document_quotes_the_reproducible_benchmark_table():
@@ -76,10 +76,10 @@ def test_portfolio_document_matches_the_live_evaluation_summary():
     summary = run_phase3_evaluation()
     portfolio = _read(PORTFOLIO_PATH)
 
-    assert summary["matched_count"] == 16
-    assert summary["total_cases"] == 16
-    assert summary["confirmed_csv_rows"] == 8
-    assert summary["confirmed_json_rows"] == 8
+    assert summary["matched_count"] == 20
+    assert summary["total_cases"] == 20
+    assert summary["confirmed_csv_rows"] == 9
+    assert summary["confirmed_json_rows"] == 9
     assert summary["unconfirmed_csv_rows"] == 0
     assert summary["unconfirmed_json_rows"] == 0
     assert f"matched {summary['matched_count']}/{summary['total_cases']}" in portfolio
@@ -95,11 +95,12 @@ def test_contributing_guide_covers_setup_verification_and_data_safety():
         assert token in contributing
 
 
-def test_public_markdown_documents_state_the_16_case_benchmark():
+def test_public_markdown_documents_state_the_20_case_benchmark():
     for path in (README_PATH, README_TH_PATH, PORTFOLIO_PATH):
         text = _read(path)
 
-        assert "matched 16/16" in text
+        assert "matched 20/20" in text
+        assert "matched 16/16" not in text
         assert "matched 12/12" not in text
         assert "matched 10/10" not in text
 
@@ -109,10 +110,17 @@ def test_public_documents_document_the_agentic_routes_and_workflows():
         "/api/agent/triage",
         "/api/inspections/{id}/copilot",
         "/api/inspections/{id}/draft-memo",
+        "/api/profiles/{profile_id}/synthesize",
+        "/api/profiles/{profile_id}/learn-corrections",
         "ai_policies",
         "Smart Agent Dropzone",
         "Agent Step Trace",
         "anomalies",
+        "Cross-Document Root-Cause Analyst",
+        "Prompt-to-Profile Generator",
+        "Learn from Past Corrections",
+        "Chronological Anomaly Reasoning",
+        "3-Line Executive Risk Brief",
     )
     for path in (README_PATH, README_TH_PATH, PORTFOLIO_PATH):
         text = _read(path)

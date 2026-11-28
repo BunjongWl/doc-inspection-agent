@@ -27,11 +27,40 @@ DEFAULT_CASES_PATH = Path(__file__).resolve().parents[2] / "data" / "fixtures" /
 DEFAULT_PROFILES_PATH = Path(__file__).resolve().parents[2] / "data" / "profiles"
 PNG_BYTES = b"\x89PNG\r\n\x1a\nsynthetic-evaluation-image"
 CORRUPT_PDF_BYTES = b"%PDF-1.7\nbroken"
-AGENT_MODES = ("AGENT_TRIAGE", "AGENT_POLICY", "AGENT_ANOMALY", "AGENT_COPILOT")
+AGENT_MODES = (
+    "AGENT_TRIAGE",
+    "AGENT_POLICY",
+    "AGENT_ANOMALY",
+    "AGENT_COPILOT",
+    "AGENT_ROOT_CAUSE",
+    "AGENT_CHRONO",
+    "AGENT_SYNTHESIS",
+    "AGENT_LEARN",
+)
 AI_POLICY_STATEMENTS = (
     "Every invoice must carry the tax invoice header",
     "Every invoice must be signed by the vendor",
 )
+ABBREVIATED_INVOICE = {
+    "invoice_number": "SYN-INV-501",
+    "purchase_order_number": "SYN-PO-4500501",
+    "items": [
+        {"name": "CLNR-IND", "quantity": 2, "unit_price": "250.00", "line_total": "500.00"}
+    ],
+    "total": "535.00",
+}
+ABBREVIATED_PURCHASE_ORDER = {
+    "purchase_order_number": "SYN-PO-4500501",
+    "items": [
+        {
+            "name": "Spray Cleaner Industrial",
+            "quantity": 2,
+            "unit_price": "250.00",
+            "line_total": "500.00",
+        }
+    ],
+    "total": "535.00",
+}
 
 
 class MissingRequesterOCRProvider:
@@ -50,6 +79,43 @@ class MissingRequesterOCRProvider:
                 "signature_present": True,
             },
             provider="mock-ocr-missing-field",
+        )
+
+
+class WeekendOverLimitReceiptOCRProvider:
+    def extract(self, image_bytes: bytes, profile, fixture_id: str | None = None) -> OCRResult:
+        if not image_bytes:
+            raise ValueError("image input is empty")
+        return OCRResult(
+            profile_id=profile.profile_id,
+            raw_text="Synthetic weekend travel receipt above the policy cap",
+            extracted_data={
+                "date": "2026-11-28",
+                "requester": "Sample Requester",
+                "items": ["Taxi fare"],
+                "quantity": [1],
+                "unit": ["trip"],
+                "total": "2500.00",
+                "signature_present": True,
+            },
+            provider="mock-ocr-weekend-over-limit",
+        )
+
+
+class AbbreviatedItemsOCRProvider:
+    def extract(self, image_bytes: bytes, profile, fixture_id: str | None = None) -> OCRResult:
+        if not image_bytes:
+            raise ValueError("image input is empty")
+        source = (
+            ABBREVIATED_INVOICE
+            if str(fixture_id or "").endswith("_invoice")
+            else ABBREVIATED_PURCHASE_ORDER
+        )
+        return OCRResult(
+            profile_id=profile.profile_id,
+            raw_text="Synthetic abbreviated billing set",
+            extracted_data=json.loads(json.dumps(source)),
+            provider="mock-ocr-abbreviated-items",
         )
 
 
@@ -78,11 +144,30 @@ def _build_app(settings: Settings, case: dict[str, Any]):
             provider_mode=settings.provider_mode,
         )
         return create_app(settings=settings, image_to_record_service=image_to_record_service)
+    if case.get("scenario") == "prompt_to_profile_generator":
+        image_to_record_service = ImageToRecordService(
+            repository=SQLiteRepository(settings.database_path),
+            profile_registry=ProfileRegistry(settings.profile_directory),
+            ocr_provider=WeekendOverLimitReceiptOCRProvider(),
+            reasoning_provider=MockReasoningProvider(),
+            provider_mode=settings.provider_mode,
+        )
+        return create_app(settings=settings, image_to_record_service=image_to_record_service)
     return create_app(settings=settings)
 
 
 def _stage_image_vs_image(client: TestClient, case: dict[str, Any]):
     scenario = case["scenario"]
+    if case.get("documents"):
+        media = create_blank_pdf_bytes() if case["media_format"] == "pdf" else _valid_png()
+        documents = set(case["documents"])
+        payload: dict[str, Any] = {"fixture_id": case["fixture_id"]}
+        if "billing_note" in documents:
+            payload["billing_note_image_base64"] = _encode_payload(media)
+        payload["invoice_image_base64"] = _encode_payload(media)
+        if "purchase_order" in documents:
+            payload["purchase_order_image_base64"] = _encode_payload(media)
+        return client.post("/api/inspections/image-vs-image", json=payload)
     if case.get("omit_purchase_order_image"):
         files = generate_synthetic_billing_set(case["fixture_id"], case["media_format"])
         payload: dict[str, Any] = {
@@ -166,16 +251,107 @@ def _stage_agent_triage(client: TestClient, case: dict[str, Any]):
     return client.post("/api/agent/triage", json=payload)
 
 
-def _stage_agent_case(client: TestClient, case: dict[str, Any]):
-    if case["mode"] == "AGENT_POLICY":
+def _stage_agent_case(client: TestClient, case: dict[str, Any], detail: dict[str, Any]):
+    mode = case["mode"]
+    if mode == "AGENT_POLICY":
         return _stage_image_vs_image(client, case)
+    if mode in {"AGENT_ROOT_CAUSE", "AGENT_CHRONO"}:
+        return _stage_image_vs_image(client, case)
+    if mode == "AGENT_SYNTHESIS":
+        return _stage_agent_synthesis(client, case, detail)
+    if mode == "AGENT_LEARN":
+        return _stage_agent_learn(client, case, detail)
     return _stage_agent_triage(client, case)
 
 
-def _stage_case(client: TestClient, case: dict[str, Any]):
+def _stage_agent_synthesis(client: TestClient, case: dict[str, Any], detail: dict[str, Any]):
+    profile_id = case.get("synthesis_profile_id") or "IMAGE_TO_RECORD"
+    response = client.post(
+        f"/api/profiles/{profile_id}/synthesize",
+        json={
+            "prompt": case["synthesis_prompt"],
+            "locale": case.get("synthesis_locale", "en"),
+        },
+    )
+    detail["synthesis_status"] = response.status_code
+    if response.status_code == 200:
+        body = response.json()
+        draft = body.get("draft_profile") or {}
+        detail["synthesis_policy_count"] = len(draft.get("ai_policies") or [])
+        detail["synthesis_change_count"] = len(body.get("applied_changes") or [])
+        saved = client.put(f"/api/profiles/{profile_id}", json=draft)
+        detail["synthesis_save_status"] = saved.status_code
+    if case["media_format"] == "pdf":
+        return client.post(
+            "/api/inspections/image-to-record",
+            content=create_blank_pdf_bytes(),
+            headers={"content-type": "application/pdf"},
+        )
+    return client.post(
+        "/api/inspections/image-to-record",
+        content=_valid_png(),
+        headers={"content-type": "image/png"},
+    )
+
+
+def _stage_abbreviated_inspection(client: TestClient, case: dict[str, Any]):
+    media = create_blank_pdf_bytes() if case["media_format"] == "pdf" else _valid_png()
+    return client.post(
+        "/api/inspections/image-vs-image",
+        json={
+            "fixture_id": case["fixture_id"],
+            "invoice_image_base64": _encode_payload(media),
+            "purchase_order_image_base64": _encode_payload(media),
+        },
+    )
+
+
+def _stage_agent_learn(client: TestClient, case: dict[str, Any], detail: dict[str, Any]):
+    service = client.app.state.image_vs_image_service
+    original_provider = service.ocr_provider
+    service.ocr_provider = AbbreviatedItemsOCRProvider()
+    try:
+        seeded = _stage_abbreviated_inspection(client, case)
+        seeded_body = seeded.json() if seeded.status_code == 200 else {}
+        detail["learning_seed_status"] = seeded_body.get("overall_status")
+        inspection_id = seeded_body.get("inspection_id")
+        edit_statuses = []
+        for _ in range(int(case.get("learning_edit_repeats", 2))):
+            response = client.patch(
+                f"/api/inspections/{inspection_id}/fields",
+                json={
+                    "field": "invoice.items",
+                    "value": case["learning_edits"],
+                    "actor": f"eval-{case['test_id']}",
+                    "reason": "Evaluation alias correction",
+                },
+            )
+            edit_statuses.append(response.status_code)
+        detail["learning_edit_statuses"] = edit_statuses
+        learned = client.get("/api/profiles/IMAGE_VS_IMAGE/learn-corrections?locale=en")
+        learned_body = learned.json() if learned.status_code == 200 else {}
+        suggestions = learned_body.get("suggestions") or []
+        detail["learning_status"] = learned.status_code
+        detail["learning_edit_count"] = learned_body.get("total_field_edits")
+        detail["learning_suggestion_count"] = len(suggestions)
+        aliases: dict[str, list[str]] = {}
+        for suggestion in suggestions:
+            if suggestion.get("kind") == "item_alias":
+                aliases.setdefault(suggestion["canonical_item"], []).append(suggestion["alias_value"])
+        detail["learning_alias_count"] = sum(len(values) for values in aliases.values())
+        profile = client.get("/api/profiles/IMAGE_VS_IMAGE").json()
+        profile["item_aliases"] = aliases
+        saved = client.put("/api/profiles/IMAGE_VS_IMAGE", json=profile)
+        detail["learning_profile_save_status"] = saved.status_code
+        return _stage_abbreviated_inspection(client, case)
+    finally:
+        service.ocr_provider = original_provider
+
+
+def _stage_case(client: TestClient, case: dict[str, Any], detail: dict[str, Any]):
     mode = case["mode"]
     if mode in AGENT_MODES:
-        return _stage_agent_case(client, case)
+        return _stage_agent_case(client, case, detail)
     if mode == "IMAGE_VS_IMAGE":
         return _stage_image_vs_image(client, case)
     if mode == "IMAGE_VS_API":
@@ -252,6 +428,31 @@ def _run_agent_probes(
         anomaly_codes = [item.get("code") for item in body.get("anomalies") or []]
         detail["anomaly_codes"] = anomaly_codes
         matched = matched and probes["expect_anomaly_code"] in anomaly_codes
+    if probes.get("expect_anomaly_detail_contains") or probes.get("expect_remediation"):
+        anomaly = next(
+            (
+                item
+                for item in body.get("anomalies") or []
+                if item.get("code") == probes.get("expect_anomaly_code")
+            ),
+            None,
+        )
+        detail["anomaly_detail"] = anomaly.get("detail") if anomaly else None
+        for token in probes.get("expect_anomaly_detail_contains") or []:
+            matched = matched and anomaly is not None and token in (anomaly.get("detail") or "")
+        if probes.get("expect_remediation"):
+            matched = matched and anomaly is not None and bool(
+                (anomaly.get("remediation") or "").strip()
+            )
+    if probes.get("expect_risk_level"):
+        detail["risk_level"] = body.get("risk_level")
+        matched = matched and body.get("risk_level") == probes["expect_risk_level"]
+    if probes.get("expect_brief_lines"):
+        brief = body.get("executive_brief_lines") or []
+        detail["executive_brief_line_count"] = len(brief)
+        detail["executive_brief_lines"] = brief
+        matched = matched and len(brief) == int(probes["expect_brief_lines"])
+        matched = matched and all(str(line).strip() for line in brief)
     if probes.get("draft_memo"):
         response = client.post(
             f"/api/inspections/{inspection_id}/draft-memo",
@@ -285,13 +486,21 @@ def _run_agent_probes(
     return matched, detail
 
 
-def _run_case(case: dict[str, Any], settings: Settings, policy_profile_directory: Path | None = None) -> dict[str, Any]:
+def _run_case(
+    case: dict[str, Any],
+    settings: Settings,
+    policy_profile_directory: Path | None = None,
+    temp_profile_directory: Path | None = None,
+) -> dict[str, Any]:
     started = time.perf_counter()
     case_settings = settings
-    if case.get("use_policy_profile") and policy_profile_directory is not None:
+    if temp_profile_directory is not None:
+        case_settings = replace(settings, profile_directory=str(temp_profile_directory))
+    elif case.get("use_policy_profile") and policy_profile_directory is not None:
         case_settings = replace(settings, profile_directory=str(policy_profile_directory))
     with TestClient(_build_app(case_settings, case)) as client:
-        response = _stage_case(client, case)
+        stage_detail: dict[str, Any] = {}
+        response = _stage_case(client, case, stage_detail)
         inspection_id = response.json().get("inspection_id") if response.status_code == 200 else None
         row: dict[str, Any] = {
             "test_id": case["test_id"],
@@ -304,7 +513,7 @@ def _run_case(case: dict[str, Any], settings: Settings, policy_profile_directory
             "actual_overall_status": None,
             "check_matches": "0/0",
             "checks": {},
-            "follow_up": {},
+            "follow_up": dict(stage_detail),
             "inspection_id": inspection_id,
             "expect_in_csv": case["expect_in_csv"],
             "in_csv": False,
@@ -351,13 +560,18 @@ def _read_confirmed_json(settings: Settings) -> list[dict[str, Any]]:
         return list(response.json()["records"])
 
 
-def _prepare_policy_profile_directory(workspace: Path) -> Path:
-    target = workspace / "profiles-policy"
+def _prepare_profile_directory(workspace: Path, name: str) -> Path:
+    target = workspace / name
     target.mkdir(parents=True, exist_ok=True)
     for source_path in DEFAULT_PROFILES_PATH.glob("*.json"):
         target.joinpath(source_path.name).write_text(
             source_path.read_text(encoding="utf-8"), encoding="utf-8"
         )
+    return target
+
+
+def _prepare_policy_profile_directory(workspace: Path) -> Path:
+    target = _prepare_profile_directory(workspace, "profiles-policy")
     profile_path = target / "image_vs_image.json"
     profile = json.loads(profile_path.read_text(encoding="utf-8"))
     profile["ai_policies"] = list(AI_POLICY_STATEMENTS)
@@ -378,7 +592,22 @@ def run_phase3_evaluation(cases_path: str | Path | None = None) -> dict[str, Any
             if any(case.get("use_policy_profile") for case in cases)
             else None
         )
-        rows = [_run_case(case, settings, policy_profile_directory) for case in cases]
+        temp_profile_directories = {
+            case["test_id"]: _prepare_profile_directory(
+                Path(workspace), f"profiles-{case['test_id'].lower()}"
+            )
+            for case in cases
+            if case.get("use_temp_profiles")
+        }
+        rows = [
+            _run_case(
+                case,
+                settings,
+                policy_profile_directory,
+                temp_profile_directories.get(case["test_id"]),
+            )
+            for case in cases
+        ]
         csv_rows = _read_confirmed_csv(settings)
         json_rows = _read_confirmed_json(settings)
         csv_actors = {row["confirmation_actor"] for row in csv_rows}

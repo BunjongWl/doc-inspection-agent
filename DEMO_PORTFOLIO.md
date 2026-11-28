@@ -95,12 +95,13 @@ never approves anything. A person still decides.
    to open `/profiles`.
 2. Click each of the three profile cards: `Sample Invoice versus Purchase Order`,
    `Sample Equipment Return`, `Sample Material Request`.
-3. Move between the four sub-menus and point at what each holds: `General & Fields` for the
+3. Move between the five sub-menus and point at what each holds: `General & Fields` for the
    metadata and fields, `Rules & Focus` for the rule list and focus toggles, `Warnings & API` for
-   warning conditions and integration endpoints, and `Schema & Status Guide` for the read-only
-   schema preview, the `Available profiles` summary and the `Status key`. State that a profile is a
-   JSON document edited here or through `PUT /api/profiles/{profile_id}`, and that every save is
-   validated before it replaces the stored profile.
+   warning conditions and integration endpoints, `Schema & Status Guide` for the read-only
+   schema preview, the `Available profiles` summary and the `Status key`, and `AI Rule Assistant`
+   for the prompt-to-profile generator, the audit-learning panel and the item-alias editor. State
+   that a profile is a JSON document edited here or through `PUT /api/profiles/{profile_id}`, and
+   that every save is validated before it replaces the stored profile.
 4. On `Rules & Focus`, toggle one rule off and on again, and point at the boolean signature
    controls: `invoice.is_tax_invoice`, `purchase_order.approver_signed` and `billing_note.signed`.
    A disabled focus check disappears from the printed checklist on the next inspection.
@@ -222,27 +223,55 @@ main menu keeps inspection, exports and profile editing on separate routes.
 
 ## 2b. Agentic Layer (inside Steps 2, 3 and 5)
 
-The same seven steps carry the agentic layer; no extra step is needed on Demo Day.
+The same seven steps carry the agentic layer; no extra step is needed on Demo Day. The layer has
+three pillars, and each pillar appears inside those steps.
+
+**Pillar 1 — Cross-Document Root-Cause Analyst + Auto-Draft Vendor Email.**
 
 1. **Smart Agent Dropzone** — on `Document intake`, drop one to five unlabelled PDF or PNG files
    into the dropzone. The page calls `POST /api/agent/triage`, shows the classified roles and the
    detected profile, and moves to `Review & Confirm` with the staged record.
 2. **Agent Step Trace** — on `Review & Confirm`, open the agent insights panel. The trace lists the
    ordered `agent_steps`: classify, PO or contract lookup, duplicate-history scan, line-math check,
-   policy checks and memo synthesis, each with its tool name and a one-line result.
+   `investigate_root_causes_tool`, policy checks and memo synthesis, each with its tool name and a
+   one-line result.
 3. **Contextual `anomalies`** — the same panel lists what those tools found beyond the fixed
-   checklist, such as `duplicate_document_history`, `line_math_discrepancy`,
-   `unsigned_document` and `invoice_before_po_date`. They are reporting only; the checklist and the
-   person still decide.
-4. **Natural-language `ai_policies`** — on `Profile Studio`, `Rules & Focus`, add a statement such as
-   "Every invoice must carry the tax invoice header". Each statement becomes an `ai_policy_<n>`
-   checklist item that can pass, warn or fail; a failing policy blocks confirmation with `409`.
-5. **Vendor memo drafting** — press **Draft vendor memo** to call
+   checklist, such as `duplicate_document_history`, `line_math_discrepancy`, `unsigned_document`,
+   `cross_doc_root_cause` and `chronological_order_violation`. On `freight_note_mismatch` the
+   `cross_doc_root_cause` anomaly traces the `450.00` THB difference to the freight note and carries
+   a concrete `remediation`.
+4. **Vendor memo drafting** — press **Draft vendor memo** to call
    `POST /api/inspections/{id}/draft-memo`; the panel shows the subject, the body and the
-   recommended action in `TH` or `EN`, and the memo is never sent by the system.
-6. **Agent Copilot** — type a question in the Copilot box to call
-   `POST /api/inspections/{id}/copilot`; the answer cites the stored values, the failing checks and
-   the tool findings, and suggests follow-up questions.
+   recommended action in `TH` or `EN`, and `Copy email` puts the subject and body on the clipboard.
+   The memo is never sent by the system.
+
+**Pillar 2 — AI Rule Assistant: Prompt-to-Profile Generator + Learn from Past Corrections.**
+
+5. **Prompt-to-Profile Generator** — in `Profile Studio`, `AI Rule Assistant`, type a plain-language
+   rule such as "Travel and toll receipts must be attached; reject weekend dates and cap the total at
+   2,000 THB" and press **Generate draft with AI**. The page calls `POST
+   /api/profiles/{profile_id}/synthesize`, shows the changed fields and the new `ai_policies`, and
+   keeps the draft in memory until a person presses `Save profile`.
+6. **Learn from Past Corrections** — on the same tab press **Learn from audit trail**. `GET
+   /api/profiles/{profile_id}/learn-corrections` mines the repeated `field_edited` events, shows an
+   `item_alias` suggestion and lets a person apply it; the alias then appears in the
+   `Item aliases` editor under `Rules & Focus`.
+
+**Pillar 3 — Chronological Anomaly Reasoning + 3-Line Executive Risk Brief.**
+
+7. **Chronological anomaly** — stage the `backdated_invoice` demo: its invoice date `2026-11-05`
+   precedes its purchase-order date `2026-11-12`, so a `chronological_order_violation` anomaly appears
+   even though the four fixed checks pass.
+8. **Risk level and 3-line brief** — the `Inspection review` summary shows `Risk level` (`HIGH` for
+   both new demos), and the agent panel shows exactly three `executive_brief_lines`: the risk,
+   `Primary finding` and the approver's next action. Neither the badge nor the brief can confirm or
+   export anything.
+9. **Natural-language `ai_policies`** — under `Rules & Focus`, add a statement such as "Every invoice
+   must carry the tax invoice header". Each statement becomes an `ai_policy_<n>` checklist item that
+   can pass, warn or fail; a failing policy blocks confirmation with `409`.
+10. **Agent Copilot** — type a question in the Copilot box to call
+    `POST /api/inspections/{id}/copilot`; the answer cites the stored values, the failing checks and
+    the tool findings, and suggests follow-up questions.
 
 Talking point: the agent layer removes the manual classification and investigation work, but it
 cannot confirm, export or overwrite a record. Every tool finding, policy decision, memo and answer
@@ -250,35 +279,39 @@ is visible in the trace and appended to the audit trail for the reviewer.
 
 ---
 
-## 3. Reproducible Evaluation Results (`matched 16/16`)
+## 3. Reproducible Evaluation Results (`matched 20/20`)
 
-The benchmark drives three work modes and four agentic flows through the real HTTP routes with
+The benchmark drives three work modes and eight agentic flows through the real HTTP routes with
 `TestClient`, against a temporary database, and asserts match, CSV and JSON membership and the
 confirmation guard. The table below is the exact Markdown produced by
 `format_evaluation_markdown()` in a fresh run on 2026-11-28.
 
 | Test ID | Mode | Scenario | Expected HTTP | Actual HTTP | Expected status | Actual status | Checks matched | Latency (s) | In CSV |
 |---|---|---|---|---|---|---|---|---|---|
-| EVAL-BILL-01 | IMAGE_VS_IMAGE | synthetic_set_1 | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 10/10 | 0.8718 | yes |
-| EVAL-BILL-02 | IMAGE_VS_IMAGE | synthetic_set_2 | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 10/10 | 0.4247 | no |
-| EVAL-BILL-03 | IMAGE_VS_IMAGE | synthetic_set_3 | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 10/10 | 0.8486 | yes |
-| EVAL-BILL-04 | IMAGE_VS_IMAGE | mismatch | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 4/4 | 0.1095 | no |
-| EVAL-BILL-05 | IMAGE_VS_IMAGE | po_etl_lookup | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 10/10 | 0.4571 | yes |
-| EVAL-BILL-06 | IMAGE_VS_IMAGE | po_etl_not_found | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 1/1 | 0.4605 | no |
-| EVAL-API-01 | IMAGE_VS_API | matching | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 2/2 | 0.2886 | yes |
-| EVAL-API-02 | IMAGE_VS_API | quantity_mismatch | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 2/2 | 0.1116 | no |
-| EVAL-API-03 | IMAGE_VS_API | unavailable_reference | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 2/2 | 0.1211 | no |
-| EVAL-REC-01 | IMAGE_TO_RECORD | default_sample | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 6/6 | 0.268 | yes |
-| EVAL-REC-02 | IMAGE_TO_RECORD | missing_field | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 6/6 | 0.4573 | yes |
-| EVAL-ERR-01 | IMAGE_TO_RECORD | corrupt_pdf | 400 | 400 | n/a | n/a | 0/0 | 0.0965 | no |
-| EVAL-AGT-01 | AGENT_TRIAGE | auto_billing_2doc_po_lookup | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 10/10 | 0.4802 | yes |
-| EVAL-AGT-02 | AGENT_POLICY | custom_ai_policy_violation | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 2/2 | 0.1836 | no |
-| EVAL-AGT-03 | AGENT_ANOMALY | duplicate_history_and_memo | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 10/10 | 0.626 | no |
-| EVAL-AGT-04 | AGENT_COPILOT | copilot_qa_roundtrip | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 6/6 | 0.3399 | yes |
+| EVAL-BILL-01 | IMAGE_VS_IMAGE | synthetic_set_1 | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 10/10 | 0.7789 | yes |
+| EVAL-BILL-02 | IMAGE_VS_IMAGE | synthetic_set_2 | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 10/10 | 0.4912 | no |
+| EVAL-BILL-03 | IMAGE_VS_IMAGE | synthetic_set_3 | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 10/10 | 0.8142 | yes |
+| EVAL-BILL-04 | IMAGE_VS_IMAGE | mismatch | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 4/4 | 0.1264 | no |
+| EVAL-BILL-05 | IMAGE_VS_IMAGE | po_etl_lookup | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 10/10 | 0.5568 | yes |
+| EVAL-BILL-06 | IMAGE_VS_IMAGE | po_etl_not_found | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 1/1 | 0.3642 | no |
+| EVAL-API-01 | IMAGE_VS_API | matching | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 2/2 | 0.2836 | yes |
+| EVAL-API-02 | IMAGE_VS_API | quantity_mismatch | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 2/2 | 0.1303 | no |
+| EVAL-API-03 | IMAGE_VS_API | unavailable_reference | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 2/2 | 0.123 | no |
+| EVAL-REC-01 | IMAGE_TO_RECORD | default_sample | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 6/6 | 0.2848 | yes |
+| EVAL-REC-02 | IMAGE_TO_RECORD | missing_field | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 6/6 | 0.4481 | yes |
+| EVAL-ERR-01 | IMAGE_TO_RECORD | corrupt_pdf | 400 | 400 | n/a | n/a | 0/0 | 0.0994 | no |
+| EVAL-AGT-01 | AGENT_TRIAGE | auto_billing_2doc_po_lookup | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 10/10 | 0.4844 | yes |
+| EVAL-AGT-02 | AGENT_POLICY | custom_ai_policy_violation | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 2/2 | 0.1936 | no |
+| EVAL-AGT-03 | AGENT_ANOMALY | duplicate_history_and_memo | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 10/10 | 0.7139 | no |
+| EVAL-AGT-04 | AGENT_COPILOT | copilot_qa_roundtrip | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 6/6 | 0.3463 | yes |
+| EVAL-AGT-05 | AGENT_ROOT_CAUSE | freight_note_mismatch | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 2/2 | 0.2793 | no |
+| EVAL-AGT-06 | AGENT_CHRONO | backdated_invoice | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 1/1 | 0.1339 | no |
+| EVAL-AGT-07 | AGENT_SYNTHESIS | prompt_to_profile_generator | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 3/3 | 0.2083 | no |
+| EVAL-AGT-08 | AGENT_LEARN | learn_from_audit_corrections | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 4/4 | 0.5124 | yes |
 
-`matched 16/16`; confirmed CSV rows `8`; unconfirmed CSV rows `0`. The same run reported `8`
+`matched 20/20`; confirmed CSV rows `9`; unconfirmed CSV rows `0`. The same run reported `9`
 confirmed JSON records and `0` unconfirmed JSON records, so `GET /api/exports/confirmed.json` matches
-the CSV export row for row (`confirmed_json_rows == confirmed_csv_rows == 8`).
+the CSV export row for row (`confirmed_json_rows == confirmed_csv_rows == 9`).
 
 **How to reproduce the table.** From the repository root:
 
@@ -292,7 +325,7 @@ backend\.venv\Scripts\python.exe -c "from backend.app.services.evaluation import
 backend\.venv\Scripts\python.exe -m pytest -p no:cacheprovider backend/tests/test_phase3_evaluation.py -q
 ```
 
-**Verification method.** The suite reads the same 16 cases from
+**Verification method.** The suite reads the same 20 cases from
 `backend/data/fixtures/phase3_eval_cases.json`, runs each through the real route, and compares the
 HTTP status, the overall status, every expected checklist status, the follow-up guard behavior and
 the CSV and JSON membership. Latency is measured per case with `time.perf_counter()` and is expected
@@ -319,7 +352,22 @@ to change between runs; it is reported as measured, not as a target. The row-by-
   `POST /api/inspections/{id}/draft-memo` and keeps the record out of the exports.
 - `EVAL-AGT-04` stages a material request through `POST /api/agent/triage`, asks
   `POST /api/inspections/{id}/copilot` a question, checks the `agent_copilot` audit event and the
-  tool list, then confirms the record, which raises the confirmed export to `8` rows.
+  tool list, then confirms the record, which raises the confirmed export to `9` rows.
+- `EVAL-AGT-05` stages the three-document `freight_note_mismatch` set. `investigate_root_causes_tool`
+  turns the `total_match` failure into a `cross_doc_root_cause` anomaly that names the `450.00` THB
+  freight charge, the risk is `HIGH`, the brief has exactly three lines, and
+  `POST /api/inspections/{id}/draft-memo` returns the vendor email body.
+- `EVAL-AGT-06` stages the two-document `backdated_invoice` set. All four fixed checks pass, yet the
+  `chronological_order_violation` anomaly names `2026-11-05` and `2026-11-12`, the risk is `HIGH` and
+  the brief has three lines.
+- `EVAL-AGT-07` posts the travel-receipt policy to `POST /api/profiles/IMAGE_TO_RECORD/synthesize`,
+  saves the validated `draft_profile` into a temporary profile copy, and inspects a Saturday receipt
+  over the 2,000 THB cap. The two synthesized policies fail, the record stays at `NEEDS_REVIEW`, and a
+  premature confirmation returns `409`.
+- `EVAL-AGT-08` records two identical `field_edited` events, reads `GET
+  /api/profiles/IMAGE_VS_IMAGE/learn-corrections` for an `item_alias` suggestion, saves the learned
+  `item_aliases` to the temporary profile, stages the abbreviated-item billing set at
+  `READY_TO_APPROVE`, and confirms it, raising the confirmed export to `9` rows.
 
 **How to reproduce the JSON parity check.** The same run reads both export routes:
 

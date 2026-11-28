@@ -366,6 +366,108 @@
         "confirm": true
       },
       "expect_in_csv": true
+    },
+    {
+      "test_id": "EVAL-AGT-05",
+      "mode": "AGENT_ROOT_CAUSE",
+      "media_format": "pdf",
+      "scenario": "freight_note_mismatch",
+      "fixture_id": "freight_note_mismatch",
+      "documents": ["billing_note", "invoice", "purchase_order"],
+      "expected_http_status": 200,
+      "expected_overall_status": "NEEDS_REVIEW",
+      "expected_check_statuses": {
+        "billing_total_match": "PASS",
+        "total_match": "FAIL"
+      },
+      "agent_probes": {
+        "expect_step_tool": "investigate_root_causes_tool",
+        "expect_anomaly_code": "cross_doc_root_cause",
+        "expect_anomaly_detail_contains": ["450.00"],
+        "expect_remediation": true,
+        "expect_risk_level": "HIGH",
+        "expect_brief_lines": 3,
+        "draft_memo": true
+      },
+      "follow_up_review": null,
+      "expect_in_csv": false
+    },
+    {
+      "test_id": "EVAL-AGT-06",
+      "mode": "AGENT_CHRONO",
+      "media_format": "pdf",
+      "scenario": "backdated_invoice",
+      "fixture_id": "backdated_invoice",
+      "expected_http_status": 200,
+      "expected_overall_status": "READY_TO_APPROVE",
+      "expected_check_statuses": {
+        "total_match": "PASS"
+      },
+      "agent_probes": {
+        "expect_anomaly_code": "chronological_order_violation",
+        "expect_anomaly_detail_contains": ["2026-11-05", "2026-11-12"],
+        "expect_remediation": true,
+        "expect_risk_level": "HIGH",
+        "expect_brief_lines": 3
+      },
+      "follow_up_review": null,
+      "expect_in_csv": false
+    },
+    {
+      "test_id": "EVAL-AGT-07",
+      "mode": "AGENT_SYNTHESIS",
+      "media_format": "png",
+      "scenario": "prompt_to_profile_generator",
+      "fixture_id": "IMAGE_TO_RECORD",
+      "use_temp_profiles": true,
+      "synthesis_profile_id": "IMAGE_TO_RECORD",
+      "synthesis_locale": "en",
+      "synthesis_prompt": "Travel and toll receipts must be attached; reject weekend dates and cap the total at 2,000 THB.",
+      "expected_http_status": 200,
+      "expected_overall_status": "NEEDS_REVIEW",
+      "expected_check_statuses": {
+        "ai_policy_1": "FAIL",
+        "ai_policy_2": "FAIL",
+        "ai_policy_3": "PASS"
+      },
+      "agent_probes": {
+        "expect_risk_level": "HIGH",
+        "expect_brief_lines": 3
+      },
+      "follow_up_review": {
+        "premature_confirm": true
+      },
+      "expect_in_csv": false
+    },
+    {
+      "test_id": "EVAL-AGT-08",
+      "mode": "AGENT_LEARN",
+      "media_format": "png",
+      "scenario": "learn_from_audit_corrections",
+      "fixture_id": "abbreviated_items",
+      "use_temp_profiles": true,
+      "learning_edit_repeats": 2,
+      "learning_edits": [
+        {
+          "name": "Spray Cleaner Industrial",
+          "quantity": 2,
+          "unit_price": "250.00",
+          "line_total": "500.00"
+        }
+      ],
+      "expected_http_status": 200,
+      "expected_overall_status": "READY_TO_APPROVE",
+      "expected_check_statuses": {
+        "purchase_order_number_match": "PASS",
+        "item_identity_match": "PASS",
+        "quantity_match": "PASS",
+        "total_match": "PASS"
+      },
+      "agent_probes": {},
+      "follow_up_review": {
+        "confirm": true
+      },
+      "expect_in_csv": true
     }
   ]
 }

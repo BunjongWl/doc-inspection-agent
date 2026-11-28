@@ -51,7 +51,7 @@ and mock services only.
 - **Profiles** — JSON files under `backend/data/profiles/`, editable through the Profile Studio at
   `/profiles` or the profile API. A profile may also carry natural-language `ai_policies`, which the
   review service evaluates as extra checklist items.
-- **Evaluation** — a 16-case synthetic benchmark that drives every work mode and the four agentic
+- **Evaluation** — a 20-case synthetic benchmark that drives every work mode and the eight agentic
   flows through the real HTTP routes with `TestClient` and asserts the match, the CSV membership and
   the human-confirmation guard.
 
@@ -283,8 +283,8 @@ language at once and remembers the choice in the browser.
 7. Open `Exports` (`/exports`) and use the `CSV Table` or `JSON API Feed` sub-menu. Both exports
    contain only `CONFIRMED` rows.
 8. Open `Profile Studio` (`/profiles`) and move between `General & Fields`, `Rules & Focus`,
-   `Warnings & API` and `Schema & Status Guide`; unsaved edits stay in the shared draft. Every save
-   is validated by the backend before it replaces the stored profile.
+   `Warnings & API`, `Schema & Status Guide` and `AI Rule Assistant`; unsaved edits stay in the shared
+   draft. Every save is validated by the backend before it replaces the stored profile.
 
 ### Agentic workflows
 
@@ -307,6 +307,27 @@ language at once and remembers the choice in the browser.
 - **Agent Copilot** (`Review & Confirm`): `POST /api/inspections/{id}/copilot` answers a reviewer's
   question from the stored values, the checklist and the tool findings, and appends an
   `agent_copilot` audit event. Neither the memo nor the copilot can confirm or export a record.
+
+The agentic layer is grouped into three pillars:
+
+- **Cross-Document Root-Cause Analyst + Auto-Draft Vendor Email.** When `total_match` or
+  `billing_total_match` fails, `investigate_root_causes_tool` back-calculates the monetary delta and
+  traces it to a document note, such as the `+450.00 THB` freight charge on the billing note, and
+  records a `cross_doc_root_cause` anomaly with a concrete `remediation`. `POST
+  /api/inspections/{id}/draft-memo` turns that finding into a vendor clarification or rejection email
+  with a subject line that a person can copy and send; the system never sends it.
+- **AI Rule Assistant: Prompt-to-Profile Generator + Learn from Past Corrections.** On `Profile
+  Studio`, `AI Rule Assistant` posts a plain-language rule to `POST
+  /api/profiles/{profile_id}/synthesize` and receives a validated `draft_profile` whose
+  `ai_policies` become `ai_policy_<n>` checklist items; a person reviews the applied changes before
+  saving. `GET /api/profiles/{profile_id}/learn-corrections` mines the stored `field_edited` audit
+  events and proposes `item_aliases`, AI policies and warning conditions, which a person applies by
+  hand.
+- **Chronological Anomaly Reasoning + 3-Line Executive Risk Brief.** A backdated invoice raises a
+  `chronological_order_violation` anomaly that names both dates, after the fixed checklist has already
+  passed. Every inspection also carries `risk_level` (`LOW`, `MEDIUM` or `HIGH`) and exactly three
+  `executive_brief_lines`: the risk and the documents, the primary finding, and the approver's next
+  action.
 
 ## API reference
 
@@ -335,6 +356,8 @@ All routes are served by the backend on `8098` and proxied under the same paths 
 | `GET` | `/api/profiles` | List every profile |
 | `GET` | `/api/profiles/{profile_id}` | Read one profile |
 | `PUT` | `/api/profiles/{profile_id}` | Validate and save one profile |
+| `POST` | `/api/profiles/{profile_id}/synthesize` | Turn a plain-language rule into a validated `draft_profile` |
+| `GET` | `/api/profiles/{profile_id}/learn-corrections` | Mine past `field_edited` events into profile suggestions |
 
 `IMAGE_TO_RECORD` takes the file as the raw request body with `Content-Type: image/png` or
 `application/pdf`. `IMAGE_VS_IMAGE` and `IMAGE_VS_API` take JSON with base64 document fields
@@ -374,13 +397,15 @@ Run the Phase 3 evaluation benchmark on its own:
 backend\.venv\Scripts\python.exe -m pytest -p no:cacheprovider backend/tests/test_phase3_evaluation.py -q
 ```
 
-The benchmark generates its own synthetic documents, runs all 16 cases through the real HTTP
-routes against a temporary database, and asserts `matched 16/16`, 8 confirmed CSV rows and 0
-unconfirmed CSV rows. The four `EVAL-AGT-*` cases also prove Smart Auto-Triage with the automatic PO
+The benchmark generates its own synthetic documents, runs all 20 cases through the real HTTP
+routes against a temporary database, and asserts `matched 20/20`, 9 confirmed CSV rows and 0
+unconfirmed CSV rows. The eight `EVAL-AGT-*` cases also prove Smart Auto-Triage with the automatic PO
 lookup, a natural-language `ai_policies` violation with its `409` guard, duplicate-history anomaly
-discovery with vendor memo drafting, and a Copilot question and answer round trip. It also asserts
-that premature confirmation returns `409` and that a corrupt PDF returns `400` without staging a
-record.
+discovery with vendor memo drafting, a Copilot question and answer round trip, the `+450.00` freight
+root-cause trace with its auto-drafted vendor email, the backdated-invoice `chronological_order_violation`,
+Prompt-to-Profile synthesis saved to a temporary profile copy, and audit-trail alias learning that
+turns a repeated correction into an `item_aliases` entry. It also asserts that premature confirmation
+returns `409` and that a corrupt PDF returns `400` without staging a record.
 
 Run the frontend checks:
 
@@ -414,7 +439,7 @@ npm --prefix frontend run build
 ## Demo and portfolio
 
 See [DEMO_PORTFOLIO.md](DEMO_PORTFOLIO.md) for the 7-step Demo Day walkthrough, the architecture and
-human-in-the-loop diagrams, the reproduced `matched 16/16` benchmark table, the component boundary
+human-in-the-loop diagrams, the reproduced `matched 20/20` benchmark table, the component boundary
 inventory and the known prototype limitations.
 
 ## Roadmap
