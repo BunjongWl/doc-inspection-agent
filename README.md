@@ -49,10 +49,11 @@ and mock services only.
   Reasoning LLM endpoint. The adapter is configured entirely from environment variables and behaves
   the same way for both providers.
 - **Profiles** — JSON files under `backend/data/profiles/`, editable through the Profile Studio at
-  `/profiles` or the profile API.
-- **Evaluation** — a 12-case synthetic benchmark that drives every mode through the real HTTP
-  routes with `TestClient` and asserts the match, the CSV membership and the human-confirmation
-  guard.
+  `/profiles` or the profile API. A profile may also carry natural-language `ai_policies`, which the
+  review service evaluates as extra checklist items.
+- **Evaluation** — a 16-case synthetic benchmark that drives every work mode and the four agentic
+  flows through the real HTTP routes with `TestClient` and asserts the match, the CSV membership and
+  the human-confirmation guard.
 
 ```text
 backend/
@@ -285,6 +286,28 @@ language at once and remembers the choice in the browser.
    `Warnings & API` and `Schema & Status Guide`; unsaved edits stay in the shared draft. Every save
    is validated by the backend before it replaces the stored profile.
 
+### Agentic workflows
+
+- **Smart Agent Dropzone** (on `/`, `Document intake`): drop one to five unlabelled PDF or PNG files.
+  `POST /api/agent/triage` classifies each document, routes the bundle to `IMAGE_VS_IMAGE`,
+  `IMAGE_VS_API` or `IMAGE_TO_RECORD`, fetches a missing purchase order from the Mock PO ETL lookup,
+  and stages the inspection. The staged record still stops at `NEEDS_REVIEW` or `READY_TO_APPROVE`;
+  a person confirms it.
+- **Agent Step Trace and anomalies** (`Review & Confirm`): every staged inspection keeps its ordered
+  `agent_steps` — classify, PO or contract lookup, duplicate-history scan, line-math check, policy
+  checks and memo synthesis — together with the `anomalies` those tools found, such as
+  `duplicate_document_history`, `line_math_discrepancy` and `unsigned_document`. Tools only report;
+  the checklist and the human confirmation gate still decide the status.
+- **Natural-language AI policies** (`Profile Studio`, `Rules & Focus`): a profile may carry an
+  `ai_policies` list. Each statement becomes an `ai_policy_<n>` checklist item that can pass, warn or
+  fail, and a failing policy blocks confirmation with `409`.
+- **Vendor memo draft** (`Review & Confirm`): `POST /api/inspections/{id}/draft-memo` turns the
+  current findings into a polite vendor correction or an internal escalation memo, in Thai or
+  English, and appends a `memo_drafted` audit event.
+- **Agent Copilot** (`Review & Confirm`): `POST /api/inspections/{id}/copilot` answers a reviewer's
+  question from the stored values, the checklist and the tool findings, and appends an
+  `agent_copilot` audit event. Neither the memo nor the copilot can confirm or export a record.
+
 ## API reference
 
 All routes are served by the backend on `8098` and proxied under the same paths by the frontend on
@@ -302,6 +325,9 @@ All routes are served by the backend on `8098` and proxied under the same paths 
 | `PATCH` | `/api/inspections/{inspection_id}/fields` | Edit one field with `field`, `value`, `actor`, `reason` |
 | `POST` | `/api/inspections/{inspection_id}/recheck` | Recompute the checklist and overall status |
 | `POST` | `/api/inspections/{inspection_id}/confirm` | Confirm with `action`, `actor`, `reason` |
+| `POST` | `/api/agent/triage` | Classify one to five unlabelled documents, route and stage an inspection |
+| `POST` | `/api/inspections/{id}/copilot` | Ask the Agent Copilot a question about one inspection |
+| `POST` | `/api/inspections/{id}/draft-memo` | Draft a vendor correction or internal escalation memo |
 | `GET` | `/api/exports/confirmed.csv` | CSV export of confirmed records only |
 | `GET` | `/api/exports/confirmed.json` | JSON pull feed of confirmed records only |
 | `GET` | `/api/mock-etl/purchase-orders` | List the synthetic purchase-order reference records |
@@ -327,6 +353,13 @@ nested JSON, `decision_time`, `confirmation_actor` and `confirmation_reason`. A 
 `/api/mock-etl/purchase-orders/{purchase_order_number}`; the Mock PO ETL routes read the synthetic
 `backend/data/fixtures/mock_po_etl.json` and are read-only, so no outbound call leaves the process.
 
+`POST /api/agent/triage` takes `{"documents": [{"filename", "content_type", "data_base64"}], "hint_text",
+"fixture_id"}` with one to five documents and returns the staged inspection plus `triage`
+(`detected_profile_id`, `classified_documents`, `auto_lookup_used`, `routing_reason`) and
+`agent_steps`. A bad base64 payload, a corrupt document or more than five files returns `400` and
+stages nothing. `POST /api/inspections/{id}/copilot` takes `actor`, `message` and `locale`; the
+`/draft-memo` route takes `actor`, `tone` (`polite_vendor` or `internal_escalation`) and `locale`.
+
 ## Tests and evaluation
 
 Run the backend suite from the repository root with the project virtual environment:
@@ -341,10 +374,13 @@ Run the Phase 3 evaluation benchmark on its own:
 backend\.venv\Scripts\python.exe -m pytest -p no:cacheprovider backend/tests/test_phase3_evaluation.py -q
 ```
 
-The benchmark generates its own synthetic documents, runs all 12 cases through the real HTTP
-routes against a temporary database, and asserts `matched 12/12`, 6 confirmed CSV rows and 0
-unconfirmed CSV rows. It also asserts that premature confirmation returns `409` and that a corrupt
-PDF returns `400` without staging a record.
+The benchmark generates its own synthetic documents, runs all 16 cases through the real HTTP
+routes against a temporary database, and asserts `matched 16/16`, 8 confirmed CSV rows and 0
+unconfirmed CSV rows. The four `EVAL-AGT-*` cases also prove Smart Auto-Triage with the automatic PO
+lookup, a natural-language `ai_policies` violation with its `409` guard, duplicate-history anomaly
+discovery with vendor memo drafting, and a Copilot question and answer round trip. It also asserts
+that premature confirmation returns `409` and that a corrupt PDF returns `400` without staging a
+record.
 
 Run the frontend checks:
 
@@ -378,7 +414,7 @@ npm --prefix frontend run build
 ## Demo and portfolio
 
 See [DEMO_PORTFOLIO.md](DEMO_PORTFOLIO.md) for the 7-step Demo Day walkthrough, the architecture and
-human-in-the-loop diagrams, the reproduced `matched 12/12` benchmark table, the component boundary
+human-in-the-loop diagrams, the reproduced `matched 16/16` benchmark table, the component boundary
 inventory and the known prototype limitations.
 
 ## Roadmap

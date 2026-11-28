@@ -220,30 +220,65 @@ main menu keeps inspection, exports and profile editing on separate routes.
 
 ---
 
-## 3. Reproducible Evaluation Results (`matched 12/12`)
+## 2b. Agentic Layer (inside Steps 2, 3 and 5)
 
-The benchmark drives all three work modes through the real HTTP routes with `TestClient`, against a
-temporary database, and asserts match, CSV and JSON membership and the confirmation guard. The table
-below is the exact Markdown produced by `format_evaluation_markdown()` in a fresh run on 2026-11-27.
+The same seven steps carry the agentic layer; no extra step is needed on Demo Day.
+
+1. **Smart Agent Dropzone** — on `Document intake`, drop one to five unlabelled PDF or PNG files
+   into the dropzone. The page calls `POST /api/agent/triage`, shows the classified roles and the
+   detected profile, and moves to `Review & Confirm` with the staged record.
+2. **Agent Step Trace** — on `Review & Confirm`, open the agent insights panel. The trace lists the
+   ordered `agent_steps`: classify, PO or contract lookup, duplicate-history scan, line-math check,
+   policy checks and memo synthesis, each with its tool name and a one-line result.
+3. **Contextual `anomalies`** — the same panel lists what those tools found beyond the fixed
+   checklist, such as `duplicate_document_history`, `line_math_discrepancy`,
+   `unsigned_document` and `invoice_before_po_date`. They are reporting only; the checklist and the
+   person still decide.
+4. **Natural-language `ai_policies`** — on `Profile Studio`, `Rules & Focus`, add a statement such as
+   "Every invoice must carry the tax invoice header". Each statement becomes an `ai_policy_<n>`
+   checklist item that can pass, warn or fail; a failing policy blocks confirmation with `409`.
+5. **Vendor memo drafting** — press **Draft vendor memo** to call
+   `POST /api/inspections/{id}/draft-memo`; the panel shows the subject, the body and the
+   recommended action in `TH` or `EN`, and the memo is never sent by the system.
+6. **Agent Copilot** — type a question in the Copilot box to call
+   `POST /api/inspections/{id}/copilot`; the answer cites the stored values, the failing checks and
+   the tool findings, and suggests follow-up questions.
+
+Talking point: the agent layer removes the manual classification and investigation work, but it
+cannot confirm, export or overwrite a record. Every tool finding, policy decision, memo and answer
+is visible in the trace and appended to the audit trail for the reviewer.
+
+---
+
+## 3. Reproducible Evaluation Results (`matched 16/16`)
+
+The benchmark drives three work modes and four agentic flows through the real HTTP routes with
+`TestClient`, against a temporary database, and asserts match, CSV and JSON membership and the
+confirmation guard. The table below is the exact Markdown produced by
+`format_evaluation_markdown()` in a fresh run on 2026-11-28.
 
 | Test ID | Mode | Scenario | Expected HTTP | Actual HTTP | Expected status | Actual status | Checks matched | Latency (s) | In CSV |
 |---|---|---|---|---|---|---|---|---|---|
-| EVAL-BILL-01 | IMAGE_VS_IMAGE | synthetic_set_1 | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 10/10 | 0.8564 | yes |
-| EVAL-BILL-02 | IMAGE_VS_IMAGE | synthetic_set_2 | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 10/10 | 0.408 | no |
-| EVAL-BILL-03 | IMAGE_VS_IMAGE | synthetic_set_3 | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 10/10 | 0.7205 | yes |
-| EVAL-BILL-04 | IMAGE_VS_IMAGE | mismatch | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 4/4 | 0.1148 | no |
-| EVAL-BILL-05 | IMAGE_VS_IMAGE | po_etl_lookup | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 10/10 | 0.3798 | yes |
-| EVAL-BILL-06 | IMAGE_VS_IMAGE | po_etl_not_found | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 1/1 | 0.3767 | no |
-| EVAL-API-01 | IMAGE_VS_API | matching | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 2/2 | 0.2235 | yes |
-| EVAL-API-02 | IMAGE_VS_API | quantity_mismatch | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 2/2 | 0.0683 | no |
-| EVAL-API-03 | IMAGE_VS_API | unavailable_reference | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 2/2 | 0.103 | no |
-| EVAL-REC-01 | IMAGE_TO_RECORD | default_sample | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 6/6 | 0.2285 | yes |
-| EVAL-REC-02 | IMAGE_TO_RECORD | missing_field | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 6/6 | 0.4124 | yes |
-| EVAL-ERR-01 | IMAGE_TO_RECORD | corrupt_pdf | 400 | 400 | n/a | n/a | 0/0 | 0.0659 | no |
+| EVAL-BILL-01 | IMAGE_VS_IMAGE | synthetic_set_1 | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 10/10 | 0.8718 | yes |
+| EVAL-BILL-02 | IMAGE_VS_IMAGE | synthetic_set_2 | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 10/10 | 0.4247 | no |
+| EVAL-BILL-03 | IMAGE_VS_IMAGE | synthetic_set_3 | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 10/10 | 0.8486 | yes |
+| EVAL-BILL-04 | IMAGE_VS_IMAGE | mismatch | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 4/4 | 0.1095 | no |
+| EVAL-BILL-05 | IMAGE_VS_IMAGE | po_etl_lookup | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 10/10 | 0.4571 | yes |
+| EVAL-BILL-06 | IMAGE_VS_IMAGE | po_etl_not_found | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 1/1 | 0.4605 | no |
+| EVAL-API-01 | IMAGE_VS_API | matching | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 2/2 | 0.2886 | yes |
+| EVAL-API-02 | IMAGE_VS_API | quantity_mismatch | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 2/2 | 0.1116 | no |
+| EVAL-API-03 | IMAGE_VS_API | unavailable_reference | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 2/2 | 0.1211 | no |
+| EVAL-REC-01 | IMAGE_TO_RECORD | default_sample | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 6/6 | 0.268 | yes |
+| EVAL-REC-02 | IMAGE_TO_RECORD | missing_field | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 6/6 | 0.4573 | yes |
+| EVAL-ERR-01 | IMAGE_TO_RECORD | corrupt_pdf | 400 | 400 | n/a | n/a | 0/0 | 0.0965 | no |
+| EVAL-AGT-01 | AGENT_TRIAGE | auto_billing_2doc_po_lookup | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 10/10 | 0.4802 | yes |
+| EVAL-AGT-02 | AGENT_POLICY | custom_ai_policy_violation | 200 | 200 | NEEDS_REVIEW | NEEDS_REVIEW | 2/2 | 0.1836 | no |
+| EVAL-AGT-03 | AGENT_ANOMALY | duplicate_history_and_memo | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 10/10 | 0.626 | no |
+| EVAL-AGT-04 | AGENT_COPILOT | copilot_qa_roundtrip | 200 | 200 | READY_TO_APPROVE | READY_TO_APPROVE | 6/6 | 0.3399 | yes |
 
-`matched 12/12`; confirmed CSV rows `6`; unconfirmed CSV rows `0`. The same run reported `6`
+`matched 16/16`; confirmed CSV rows `8`; unconfirmed CSV rows `0`. The same run reported `8`
 confirmed JSON records and `0` unconfirmed JSON records, so `GET /api/exports/confirmed.json` matches
-the CSV export row for row (`confirmed_json_rows == confirmed_csv_rows == 6`).
+the CSV export row for row (`confirmed_json_rows == confirmed_csv_rows == 8`).
 
 **How to reproduce the table.** From the repository root:
 
@@ -257,7 +292,7 @@ backend\.venv\Scripts\python.exe -c "from backend.app.services.evaluation import
 backend\.venv\Scripts\python.exe -m pytest -p no:cacheprovider backend/tests/test_phase3_evaluation.py -q
 ```
 
-**Verification method.** The suite reads the same 12 cases from
+**Verification method.** The suite reads the same 16 cases from
 `backend/data/fixtures/phase3_eval_cases.json`, runs each through the real route, and compares the
 HTTP status, the overall status, every expected checklist status, the follow-up guard behavior and
 the CSV and JSON membership. Latency is measured per case with `time.perf_counter()` and is expected
@@ -273,6 +308,18 @@ to change between runs; it is reported as measured, not as a target. The row-by-
 - `EVAL-BILL-03` and `EVAL-REC-02` also prove the `409 Conflict` guard, the edit, the recheck and
   the confirmation that follows.
 - `EVAL-ERR-01` proves a corrupt PDF returns `400` and stages no record.
+- `EVAL-AGT-01` posts two unlabelled PDFs to `POST /api/agent/triage`; the Smart Agent layer detects
+  `IMAGE_VS_IMAGE`, fetches the missing purchase order from the Mock PO ETL lookup, reaches
+  `READY_TO_APPROVE` with `10/10` checks, and the confirmed record joins both exports.
+- `EVAL-AGT-02` runs a temporary profile copy whose natural-language `ai_policies` require a signed
+  tax invoice. On `synthetic_set_2` the tax-invoice policy fails while the signature policy passes,
+  the status stays `NEEDS_REVIEW`, and a premature confirmation returns `409`.
+- `EVAL-AGT-03` stages a repeated invoice, so the `check_duplicate_history_tool` step and the
+  `duplicate_document_history` anomaly appear in the trace, then drafts a vendor memo through
+  `POST /api/inspections/{id}/draft-memo` and keeps the record out of the exports.
+- `EVAL-AGT-04` stages a material request through `POST /api/agent/triage`, asks
+  `POST /api/inspections/{id}/copilot` a question, checks the `agent_copilot` audit event and the
+  tool list, then confirms the record, which raises the confirmed export to `8` rows.
 
 **How to reproduce the JSON parity check.** The same run reads both export routes:
 
@@ -293,6 +340,8 @@ backend\.venv\Scripts\python.exe -c "from backend.app.services.evaluation import
 | Inspection modes | `IMAGE_VS_IMAGE`, `IMAGE_VS_API`, `IMAGE_TO_RECORD` | Same services | Additional modes and company-specific rule packs |
 | Reference data | In-repo mock reference fixtures plus the in-repo `mock_po_etl.json` Mock PO ETL lookup selected through `lookup_api` | Same interface, endpoint configured by environment | Live ERP / contract system lookup |
 | Review and confirmation | Human edit, recheck, `409` guard, explicit confirm, append-only audit, and a `Recent inspections` switcher that reopens a staged or confirmed record | Same flow | RBAC, SSO, per-user identity and four-eyes policy |
+| Smart auto-triage | `POST /api/agent/triage` classifies one to five unlabelled documents, routes the bundle and fetches a missing PO from the Mock PO ETL lookup | Same interface, live classification through the reasoning model | Learned routing from real document history |
+| Agentic review tools | `agent_steps` trace, contextual `anomalies`, natural-language `ai_policies`, vendor memo drafting and the read-only Agent Copilot | Same flow, optional live model for classification, policies and prose | Larger tool library and company-specific policy packs |
 | Export | Confirmed-only CSV and the matching `confirmed.json` feed, both generated on request, with an in-page preview | Same endpoints | Scheduled export and write-back to company systems |
 | Presentation language | `TH` / `EN` toggle for every label, status word and error message | Same UI | Per-user locale and translated company vocabulary |
 | AI runtime topology | `Preset A` mock defaults, `Preset B` one local model, `Preset C` cloud keys, reported by `/api/runtime` | Same topology switch | Managed model routing and capacity behind the same OpenAI-compatible interface |

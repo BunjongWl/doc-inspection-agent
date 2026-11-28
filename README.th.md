@@ -36,8 +36,8 @@ AI ไม่เคยอนุมัติสิ่งใดด้วยตั�
 - **Backend** — FastAPI + Pydantic ให้บริการที่พอร์ต `8098` ดูแล inspection services, profile registry, review service, export service และ provider adapter
 - **Storage** — SQLite จัดเก็บ inspection ที่รอตรวจในตารางหนึ่ง และทุกการกระทำของมนุษย์ในตาราง `audit_events` ไฟล์ฐานข้อมูลอยู่ที่ `backend/data/inspection.sqlite3` ตามค่าเริ่มต้น
 - **Providers** — ค่าเริ่มต้นเป็น `mock` หรือใช้ `live` ผ่าน endpoint แบบ OpenAI-compatible ทั้ง Vision OCR และ Reasoning LLM โดยตั้งค่าจาก environment variable ทั้งหมด
-- **Profiles** — ไฟล์ JSON ใต้ `backend/data/profiles/` แก้ไขได้ผ่าน Profile Studio ที่ `/profiles` หรือผ่าน profile API
-- **Evaluation** — ชุดทดสอบสังเคราะห์ 12 เคส ที่วิ่งผ่าน HTTP route จริงด้วย `TestClient` และตรวจผลการจับคู่ สมาชิกใน CSV และการป้องกันการยืนยันก่อนกำหนด
+- **Profiles** — ไฟล์ JSON ใต้ `backend/data/profiles/` แก้ไขได้ผ่าน Profile Studio ที่ `/profiles` หรือผ่าน profile API และโปรไฟล์ยังประกาศนโยบายภาษาธรรมชาติ `ai_policies` ได้ ซึ่ง review service จะประเมินเป็นรายการตรวจเพิ่มเติม
+- **Evaluation** — ชุดทดสอบสังเคราะห์ 16 เคส ที่วิ่งทั้งโหมดการทำงานและสี่ agentic flow ผ่าน HTTP route จริงด้วย `TestClient` และตรวจผลการจับคู่ สมาชิกใน CSV และการป้องกันการยืนยันก่อนกำหนด
 
 ```text
 backend/
@@ -230,6 +230,14 @@ LLM_MODEL=your-reasoning-model
 7. เปิด `Exports` (`/exports`) แล้วใช้เมนูย่อย `CSV Table` หรือ `JSON API Feed` การส่งออกทั้งสองแบบมีเฉพาะแถว `CONFIRMED`
 8. เปิด `Profile Studio` (`/profiles`) แล้วสลับระหว่าง `General & Fields`, `Rules & Focus`, `Warnings & API` และ `Schema & Status Guide` การแก้ไขที่ยังไม่บันทึกจะอยู่ใน draft ร่วมกัน และทุกการบันทึกจะถูกตรวจสอบโดยแบ็กเอนด์ก่อนแทนที่โปรไฟล์เดิม รวมถึงสวิตช์ตรวจทีละกฎ (per-rule focus checks), การตรวจลายเซ็น (signature presence) และ integration endpoint เช่น `export_endpoint` กับ `lookup_api`
 
+### งานเอเจนต์ (Agentic workflows)
+
+- **Smart Agent Dropzone** (ที่ `/` เมนูย่อย `Document intake`): ลากไฟล์ PDF หรือ PNG ที่ยังไม่ติดป้าย 1–5 ไฟล์ แล้ว `POST /api/agent/triage` จะจำแนกบทบาทของแต่ละเอกสาร เลือกโปรไฟล์ `IMAGE_VS_IMAGE`, `IMAGE_VS_API` หรือ `IMAGE_TO_RECORD` ดึงใบสั่งซื้อที่ขาดจาก Mock PO ETL lookup และจัดเก็บผลตรวจ ผลที่จัดเก็บยังหยุดที่ `NEEDS_REVIEW` หรือ `READY_TO_APPROVE` และต้องมีคนกดยืนยัน
+- **Agent Step Trace และ `anomalies`** (ที่ `Review & Confirm`): ผลตรวจทุกครั้งเก็บลำดับ `agent_steps` ได้แก่ classify, ค้นหา PO หรือสัญญา, สแกนเลขเอกสารซ้ำ, ตรวจคณิตศาสตร์ของบรรทัด, ตรวจ `ai_policies` และสังเคราะห์บันทึก พร้อม `anomalies` ที่เครื่องมือพบ เช่น `duplicate_document_history`, `line_math_discrepancy` และ `unsigned_document` เครื่องมือเพียงรายงาน ผลการยืนยันยังขึ้นกับ checklist และคนตรวจ
+- **นโยบาย AI ภาษาธรรมชาติ** (`Profile Studio`, `Rules & Focus`): โปรไฟล์ประกาศรายการ `ai_policies` ได้ แต่ละข้อกลายเป็นรายการตรวจ `ai_policy_<n>` ที่ผ่าน เตือน หรือไม่ผ่าน และนโยบายที่ไม่ผ่านจะบล็อกการยืนยันด้วย `409`
+- **ร่างบันทึกถึงผู้ขาย** (`Review & Confirm`): `POST /api/inspections/{id}/draft-memo` เปลี่ยนข้อค้นพบเป็นบันทึกขอแก้ไขถึงผู้ขายหรือบันทึกส่งต่อภายใน เป็นภาษาไทยหรืออังกฤษ และเพิ่มเหตุการณ์ `memo_drafted` ใน audit trail
+- **Agent Copilot** (`Review & Confirm`): `POST /api/inspections/{id}/copilot` ตอบคำถามของผู้ตรวจจากค่าที่จัดเก็บ checklist และผลจากเครื่องมือ และเพิ่มเหตุการณ์ `agent_copilot` ทั้งบันทึกและ Copilot ยืนยันหรือส่งออกเรกคอร์ดเองไม่ได้
+
 **สลับภาษาไทย / อังกฤษ:** ที่มุมขวาบนของทุกหน้าในเว็บมีปุ่ม `TH` / `EN` อยู่ในแถบ header ใช้สลับภาษาของหน้าจอทันทีโดยไม่ต้องโหลดใหม่
 ตัวเลือกจะถูกจำไว้ในเบราว์เซอร์ และใช้กับทั้งหน้าตรวจสอบเอกสาร หน้า `Exports` และ Profile Studio
 
@@ -249,6 +257,9 @@ LLM_MODEL=your-reasoning-model
 | `PATCH` | `/api/inspections/{inspection_id}/fields` | แก้ไขหนึ่งฟิลด์ด้วย `field`, `value`, `actor`, `reason` |
 | `POST` | `/api/inspections/{inspection_id}/recheck` | คำนวณ checklist และสถานะรวมใหม่ |
 | `POST` | `/api/inspections/{inspection_id}/confirm` | ยืนยันด้วย `action`, `actor`, `reason` |
+| `POST` | `/api/agent/triage` | จำแนกเอกสารที่ยังไม่ติดป้าย 1–5 ไฟล์ เลือกโปรไฟล์ และจัดเก็บผลตรวจ |
+| `POST` | `/api/inspections/{id}/copilot` | ถาม Agent Copilot เกี่ยวกับผลตรวจหนึ่งรายการ |
+| `POST` | `/api/inspections/{id}/draft-memo` | ร่างบันทึกขอแก้ไขถึงผู้ขายหรือบันทึกส่งต่อภายใน |
 | `GET` | `/api/exports/confirmed.csv` | ส่งออก CSV ของเรกคอร์ดที่ยืนยันแล้วเท่านั้น |
 | `GET` | `/api/exports/confirmed.json` | JSON pull feed ของเรกคอร์ดที่ยืนยันแล้วเท่านั้น |
 | `GET` | `/api/mock-etl/purchase-orders` | แสดงรายการใบสั่งซื้ออ้างอิงสังเคราะห์ทั้งหมด |
@@ -265,6 +276,9 @@ LLM_MODEL=your-reasoning-model
 `GET /api/exports/confirmed.json` ตอบ `{"count": <n>, "records": [...]}` และใช้การป้องกันการยืนยันชุดเดียวกับ CSV ดังนั้นเรกคอร์ดที่ยังเป็น `NEEDS_REVIEW` หรือ `READY_TO_APPROVE` จะไม่ปรากฏ
 แต่ละเรกคอร์ดมี `inspection_id`, `profile_id`, `mode`, `confirmed_values` ที่แก้ไขแล้วในรูป JSON ซ้อน, `decision_time`, `confirmation_actor` และ `confirmation_reason`
 โปรไฟล์สามารถประกาศ `export_endpoint` (เช่น `/api/exports/confirmed.json`) และ `lookup_api` แบบ template เช่น `/api/mock-etl/purchase-orders/{purchase_order_number}` ได้ โดย route Mock PO ETL อ่านไฟล์สังเคราะห์ `backend/data/fixtures/mock_po_etl.json` และเป็นแบบอ่านอย่างเดียว ไม่มีการเรียกออกนอกโปรเซส
+
+`POST /api/agent/triage` รับ `{"documents": [{"filename", "content_type", "data_base64"}], "hint_text", "fixture_id"}` หนึ่งถึงห้าไฟล์ และตอบผลตรวจที่จัดเก็บพร้อม `triage` (`detected_profile_id`, `classified_documents`, `auto_lookup_used`, `routing_reason`) และ `agent_steps` base64 ที่ผิด เอกสารเสียหาย หรือไฟล์เกินห้าฉบับตอบ `400` และไม่จัดเก็บอะไร
+`POST /api/inspections/{id}/copilot` รับ `actor`, `message`, `locale` ส่วน `/draft-memo` รับ `actor`, `tone` (`polite_vendor` หรือ `internal_escalation`) และ `locale`
 
 ตัวอย่างการเชื่อมต่อระบบภายนอก (ใช้ค่าตัวอย่างเท่านั้น):
 
@@ -287,8 +301,8 @@ backend\.venv\Scripts\python.exe -m pytest -p no:cacheprovider backend/tests -q
 backend\.venv\Scripts\python.exe -m pytest -p no:cacheprovider backend/tests/test_phase3_evaluation.py -q
 ```
 
-benchmark สร้างเอกสารสังเคราะห์เอง รันทั้ง 12 เคสผ่าน HTTP route จริงกับฐานข้อมูลชั่วคราว และตรวจว่าได้ `matched 12/12`
-มีแถว CSV ที่ยืนยันแล้ว 6 แถว และไม่มีแถวที่ยังไม่ยืนยัน 0 แถว รวมถึงตรวจว่าการยืนยันก่อนกำหนดตอบ `409` และ PDF ที่เสียหายตอบ `400` โดยไม่บันทึกเรกคอร์ด
+benchmark สร้างเอกสารสังเคราะห์เอง รันทั้ง 16 เคสผ่าน HTTP route จริงกับฐานข้อมูลชั่วคราว และตรวจว่าได้ `matched 16/16`
+มีแถว CSV ที่ยืนยันแล้ว 8 แถว และไม่มีแถวที่ยังไม่ยืนยัน 0 แถว สี่เคส `EVAL-AGT-*` ยังพิสูจน์ Smart Auto-Triage พร้อม PO lookup อัตโนมัติ การละเมิด `ai_policies` ภาษาธรรมชาติพร้อมแนวกัน `409` การพบ `anomalies` เอกสารซ้ำพร้อมการร่างบันทึกถึงผู้ขาย และการถามตอบกับ Copilot รวมถึงตรวจว่าการยืนยันก่อนกำหนดตอบ `409` และ PDF ที่เสียหายตอบ `400` โดยไม่บันทึกเรกคอร์ด
 
 รันการตรวจฝั่ง frontend
 
@@ -311,7 +325,7 @@ npm --prefix frontend run build
 
 ## เดโมและพอร์ตโฟลิโอ
 
-ดู [DEMO_PORTFOLIO.md](DEMO_PORTFOLIO.md) สำหรับสคริปต์เดินชม 7 ขั้นตอนใน Demo Day ไดอะแกรมสถาปัตยกรรมและ Human-in-the-Loop ตาราง benchmark `matched 12/12` ที่ทำซ้ำได้ รายการขอบเขตคอมโพเนนต์ และข้อจำกัดที่รู้ของต้นแบบ
+ดู [DEMO_PORTFOLIO.md](DEMO_PORTFOLIO.md) สำหรับสคริปต์เดินชม 7 ขั้นตอนใน Demo Day ไดอะแกรมสถาปัตยกรรมและ Human-in-the-Loop ตาราง benchmark `matched 16/16` ที่ทำซ้ำได้ รายการขอบเขตคอมโพเนนต์ และข้อจำกัดที่รู้ของต้นแบบ
 
 ## แผนงาน
 

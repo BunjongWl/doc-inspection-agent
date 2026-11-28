@@ -6,6 +6,7 @@ import json
 import struct
 import time
 import zlib
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -23,8 +24,14 @@ from backend.app.services.image_to_record import ImageToRecordService
 from backend.app.services.synthetic_samples import generate_synthetic_billing_set
 
 DEFAULT_CASES_PATH = Path(__file__).resolve().parents[2] / "data" / "fixtures" / "phase3_eval_cases.json"
+DEFAULT_PROFILES_PATH = Path(__file__).resolve().parents[2] / "data" / "profiles"
 PNG_BYTES = b"\x89PNG\r\n\x1a\nsynthetic-evaluation-image"
 CORRUPT_PDF_BYTES = b"%PDF-1.7\nbroken"
+AGENT_MODES = ("AGENT_TRIAGE", "AGENT_POLICY", "AGENT_ANOMALY", "AGENT_COPILOT")
+AI_POLICY_STATEMENTS = (
+    "Every invoice must carry the tax invoice header",
+    "Every invoice must be signed by the vendor",
+)
 
 
 class MissingRequesterOCRProvider:
@@ -137,8 +144,38 @@ def _stage_image_to_record(client: TestClient, case: dict[str, Any]):
     )
 
 
+def _stage_agent_triage(client: TestClient, case: dict[str, Any]):
+    media_format = case["media_format"]
+    extension = "pdf" if media_format == "pdf" else "png"
+    content_type = "application/pdf" if media_format == "pdf" else "image/png"
+    fixture_id = case.get("fixture_id")
+    files = generate_synthetic_billing_set(fixture_id, media_format) if fixture_id else {}
+    documents = []
+    for index, role in enumerate(case["documents"], start=1):
+        content = files[role] if role in files else _valid_png()
+        documents.append(
+            {
+                "filename": f"scan-{index}.{extension}",
+                "content_type": content_type,
+                "data_base64": _encode_payload(content),
+            }
+        )
+    payload: dict[str, Any] = {"documents": documents}
+    if case.get("triage_fixture_id"):
+        payload["fixture_id"] = case["triage_fixture_id"]
+    return client.post("/api/agent/triage", json=payload)
+
+
+def _stage_agent_case(client: TestClient, case: dict[str, Any]):
+    if case["mode"] == "AGENT_POLICY":
+        return _stage_image_vs_image(client, case)
+    return _stage_agent_triage(client, case)
+
+
 def _stage_case(client: TestClient, case: dict[str, Any]):
     mode = case["mode"]
+    if mode in AGENT_MODES:
+        return _stage_agent_case(client, case)
     if mode == "IMAGE_VS_IMAGE":
         return _stage_image_vs_image(client, case)
     if mode == "IMAGE_VS_API":
@@ -193,9 +230,67 @@ def _run_follow_up(client: TestClient, case: dict[str, Any], inspection_id: str)
     return matched, detail
 
 
-def _run_case(case: dict[str, Any], settings: Settings) -> dict[str, Any]:
+def _run_agent_probes(
+    client: TestClient, case: dict[str, Any], inspection_id: str, body: dict[str, Any]
+) -> tuple[bool, dict[str, Any]]:
+    probes = case.get("agent_probes") or {}
+    detail: dict[str, Any] = {}
+    matched = True
+    if probes.get("expect_profile_id"):
+        profile_id = (body.get("triage") or {}).get("detected_profile_id")
+        detail["detected_profile_id"] = profile_id
+        matched = matched and profile_id == probes["expect_profile_id"]
+    if probes.get("expect_auto_lookup"):
+        auto_lookup = (body.get("triage") or {}).get("auto_lookup_used")
+        detail["auto_lookup_used"] = auto_lookup
+        matched = matched and auto_lookup is True
+    if probes.get("expect_step_tool"):
+        tool_names = [step.get("tool_name") for step in body.get("agent_steps") or []]
+        detail["agent_step_tools"] = tool_names
+        matched = matched and probes["expect_step_tool"] in tool_names
+    if probes.get("expect_anomaly_code"):
+        anomaly_codes = [item.get("code") for item in body.get("anomalies") or []]
+        detail["anomaly_codes"] = anomaly_codes
+        matched = matched and probes["expect_anomaly_code"] in anomaly_codes
+    if probes.get("draft_memo"):
+        response = client.post(
+            f"/api/inspections/{inspection_id}/draft-memo",
+            json={"actor": f"eval-{case['test_id']}", "tone": "polite_vendor", "locale": "en"},
+        )
+        memo = response.json() if response.status_code == 200 else {}
+        detail["draft_memo_status"] = response.status_code
+        detail["draft_memo_body_chars"] = len(memo.get("body") or "")
+        matched = matched and response.status_code == 200 and bool((memo.get("body") or "").strip())
+    if probes.get("copilot"):
+        response = client.post(
+            f"/api/inspections/{inspection_id}/copilot",
+            json={
+                "actor": f"eval-{case['test_id']}",
+                "message": probes.get("message") or "Why did this record need review?",
+                "locale": "en",
+            },
+        )
+        answer = response.json() if response.status_code == 200 else {}
+        events = answer.get("audit_events") or []
+        last_event = events[-1] if events else {}
+        tools_used = answer.get("tools_used") or []
+        detail["copilot_status"] = response.status_code
+        detail["copilot_answer_chars"] = len(answer.get("answer") or "")
+        detail["copilot_tools_used"] = tools_used
+        detail["copilot_last_event"] = last_event.get("event_type")
+        matched = matched and response.status_code == 200 and bool((answer.get("answer") or "").strip())
+        matched = matched and last_event.get("event_type") == "agent_copilot"
+        for tool_name in probes.get("expect_tools") or []:
+            matched = matched and tool_name in tools_used
+    return matched, detail
+
+
+def _run_case(case: dict[str, Any], settings: Settings, policy_profile_directory: Path | None = None) -> dict[str, Any]:
     started = time.perf_counter()
-    with TestClient(_build_app(settings, case)) as client:
+    case_settings = settings
+    if case.get("use_policy_profile") and policy_profile_directory is not None:
+        case_settings = replace(settings, profile_directory=str(policy_profile_directory))
+    with TestClient(_build_app(case_settings, case)) as client:
         response = _stage_case(client, case)
         inspection_id = response.json().get("inspection_id") if response.status_code == 200 else None
         row: dict[str, Any] = {
@@ -226,10 +321,14 @@ def _run_case(case: dict[str, Any], settings: Settings) -> dict[str, Any]:
             matched_checks = sum(1 for name, status in expected_checks.items() if actual_checks.get(name) == status)
             row["check_matches"] = f"{matched_checks}/{len(expected_checks)}"
             matched = matched and matched_checks == len(expected_checks)
+            probe_matched, probe_detail = _run_agent_probes(client, case, inspection_id, body)
+            if probe_detail:
+                row["follow_up"].update(probe_detail)
+            matched = matched and probe_matched
             follow_up = case.get("follow_up_review")
             if follow_up:
                 follow_up_matched, follow_up_detail = _run_follow_up(client, case, inspection_id)
-                row["follow_up"] = follow_up_detail
+                row["follow_up"].update(follow_up_detail)
                 matched = matched and follow_up_matched
         row["matched"] = matched
         row["latency_sec"] = round(time.perf_counter() - started, 4)
@@ -252,13 +351,34 @@ def _read_confirmed_json(settings: Settings) -> list[dict[str, Any]]:
         return list(response.json()["records"])
 
 
+def _prepare_policy_profile_directory(workspace: Path) -> Path:
+    target = workspace / "profiles-policy"
+    target.mkdir(parents=True, exist_ok=True)
+    for source_path in DEFAULT_PROFILES_PATH.glob("*.json"):
+        target.joinpath(source_path.name).write_text(
+            source_path.read_text(encoding="utf-8"), encoding="utf-8"
+        )
+    profile_path = target / "image_vs_image.json"
+    profile = json.loads(profile_path.read_text(encoding="utf-8"))
+    profile["ai_policies"] = list(AI_POLICY_STATEMENTS)
+    profile_path.write_text(
+        json.dumps(profile, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+    return target
+
+
 def run_phase3_evaluation(cases_path: str | Path | None = None) -> dict[str, Any]:
     cases_file = Path(cases_path) if cases_path is not None else DEFAULT_CASES_PATH
     cases = json.loads(cases_file.read_text(encoding="utf-8"))["cases"]
     started = time.perf_counter()
     with TemporaryDirectory(prefix="phase3-eval-") as workspace:
         settings = Settings(database_path=str(Path(workspace) / "inspection.sqlite3"), provider_mode="mock")
-        rows = [_run_case(case, settings) for case in cases]
+        policy_profile_directory = (
+            _prepare_policy_profile_directory(Path(workspace))
+            if any(case.get("use_policy_profile") for case in cases)
+            else None
+        )
+        rows = [_run_case(case, settings, policy_profile_directory) for case in cases]
         csv_rows = _read_confirmed_csv(settings)
         json_rows = _read_confirmed_json(settings)
         csv_actors = {row["confirmation_actor"] for row in csv_rows}

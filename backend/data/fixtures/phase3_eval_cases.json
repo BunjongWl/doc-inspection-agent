@@ -260,6 +260,112 @@
       "expected_check_statuses": {},
       "follow_up_review": null,
       "expect_in_csv": false
+    },
+    {
+      "test_id": "EVAL-AGT-01",
+      "mode": "AGENT_TRIAGE",
+      "media_format": "pdf",
+      "scenario": "auto_billing_2doc_po_lookup",
+      "fixture_id": "synthetic_set_1",
+      "documents": ["billing_note", "invoice"],
+      "triage_fixture_id": "auto_billing_2doc_po_lookup",
+      "expected_http_status": 200,
+      "expected_overall_status": "READY_TO_APPROVE",
+      "expected_check_statuses": {
+        "billing_invoice_number_match": "PASS",
+        "billing_total_match": "PASS",
+        "purchase_order_number_match": "PASS",
+        "item_identity_match": "PASS",
+        "quantity_match": "PASS",
+        "total_match": "PASS",
+        "tax_invoice_header_check": "PASS",
+        "po_approver_signature_check": "PASS",
+        "billing_note_signature_check": "PASS",
+        "invoice_signature_check": "PASS"
+      },
+      "agent_probes": {
+        "expect_profile_id": "IMAGE_VS_IMAGE",
+        "expect_auto_lookup": true
+      },
+      "follow_up_review": {
+        "confirm": true
+      },
+      "expect_in_csv": true
+    },
+    {
+      "test_id": "EVAL-AGT-02",
+      "mode": "AGENT_POLICY",
+      "media_format": "pdf",
+      "scenario": "custom_ai_policy_violation",
+      "fixture_id": "synthetic_set_2",
+      "use_policy_profile": true,
+      "expected_http_status": 200,
+      "expected_overall_status": "NEEDS_REVIEW",
+      "expected_check_statuses": {
+        "ai_policy_1": "FAIL",
+        "ai_policy_2": "PASS"
+      },
+      "agent_probes": {},
+      "follow_up_review": {
+        "premature_confirm": true
+      },
+      "expect_in_csv": false
+    },
+    {
+      "test_id": "EVAL-AGT-03",
+      "mode": "AGENT_ANOMALY",
+      "media_format": "pdf",
+      "scenario": "duplicate_history_and_memo",
+      "fixture_id": "synthetic_set_1",
+      "documents": ["billing_note", "invoice", "purchase_order"],
+      "triage_fixture_id": "auto_billing_3doc",
+      "expected_http_status": 200,
+      "expected_overall_status": "READY_TO_APPROVE",
+      "expected_check_statuses": {
+        "billing_invoice_number_match": "PASS",
+        "billing_total_match": "PASS",
+        "purchase_order_number_match": "PASS",
+        "item_identity_match": "PASS",
+        "quantity_match": "PASS",
+        "total_match": "PASS",
+        "tax_invoice_header_check": "PASS",
+        "po_approver_signature_check": "PASS",
+        "billing_note_signature_check": "PASS",
+        "invoice_signature_check": "PASS"
+      },
+      "agent_probes": {
+        "expect_step_tool": "check_duplicate_history_tool",
+        "expect_anomaly_code": "duplicate_document_history",
+        "draft_memo": true
+      },
+      "follow_up_review": null,
+      "expect_in_csv": false
+    },
+    {
+      "test_id": "EVAL-AGT-04",
+      "mode": "AGENT_COPILOT",
+      "media_format": "png",
+      "scenario": "copilot_qa_roundtrip",
+      "documents": ["material_request"],
+      "triage_fixture_id": "auto_material_request",
+      "expected_http_status": 200,
+      "expected_overall_status": "READY_TO_APPROVE",
+      "expected_check_statuses": {
+        "date_required": "PASS",
+        "requester_required": "PASS",
+        "items_required": "PASS",
+        "quantity_required": "PASS",
+        "unit_required": "PASS",
+        "signature_review": "PASS"
+      },
+      "agent_probes": {
+        "copilot": true,
+        "expect_tools": ["check_duplicate_history_tool", "verify_line_math_tool"]
+      },
+      "follow_up_review": {
+        "confirm": true
+      },
+      "expect_in_csv": true
     }
   ]
 }
