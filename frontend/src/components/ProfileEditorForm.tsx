@@ -23,11 +23,17 @@ type ProfileEditorFormProps = {
 
 type LoadState = "loading" | "ready" | "error";
 type SaveState = "idle" | "saving" | "saved";
-type ListKey = "input_types" | "fields" | "warning_conditions" | "lookup_api";
+type ListKey = "input_types" | "fields" | "warning_conditions" | "lookup_api" | "ai_policies";
 type PendingSwitch = { id: string; name: string };
 type StudioTabId = "general" | "rules" | "integrations" | "schema";
 
 const studioTabOrder: StudioTabId[] = ["general", "rules", "integrations", "schema"];
+
+const policyExamples = [
+  "The purchase order number on the invoice must match the purchase order.",
+  "Flag the record when the vendor name differs across the bill, invoice, and purchase order.",
+  "Mark the record for review when a signature is missing on any document.",
+];
 
 const statusKey: StatusKind[] = [
   "PASS",
@@ -41,7 +47,7 @@ const statusKey: StatusKind[] = [
 ];
 
 function tabOfErrorKey(key: string): StudioTabId {
-  if (key === "rules" || key.startsWith("rule.")) {
+  if (key === "rules" || key.startsWith("rule.") || key === "ai_policies") {
     return "rules";
   }
   if (key === "warning_conditions" || key === "lookup_api") {
@@ -398,6 +404,7 @@ function cloneProfile(profile: ProfileDefinition): ProfileDefinition {
     fields: [...profile.fields],
     lookup_api: [...profile.lookup_api],
     warning_conditions: [...profile.warning_conditions],
+    ai_policies: [...(profile.ai_policies ?? [])],
     rules: profile.rules.map((rule) => {
       const required = requiredFieldsOf(rule);
       const base = required ? { ...rule, required_fields: [...required] } : { ...rule };
@@ -416,6 +423,7 @@ function normalizeProfile(draft: ProfileDefinition): ProfileDefinition {
     fields: draft.fields.map((value) => value.trim()),
     warning_conditions: draft.warning_conditions.map((value) => value.trim()),
     lookup_api: draft.lookup_api.map((value) => value.trim()),
+    ai_policies: (draft.ai_policies ?? []).map((value) => value.trim()),
     export_endpoint: draft.export_endpoint?.trim() ? draft.export_endpoint.trim() : null,
     rules: draft.rules.map((rule) => {
       const required = requiredFieldsOf(rule);
@@ -494,6 +502,18 @@ function validateProfile(draft: ProfileDefinition, t: Translate): Record<string,
     const repeated = duplicateValue(draft.lookup_api);
     if (repeated) {
       errors.lookup_api = t("Duplicate lookup endpoint: {value}. Each endpoint is listed once.", {
+        value: repeated,
+      });
+    }
+  }
+
+  const aiPolicies = draft.ai_policies ?? [];
+  if (aiPolicies.some((value) => !value)) {
+    errors.ai_policies = t("Every AI policy needs a sentence. Write one or remove the blank row.");
+  } else {
+    const repeated = duplicateValue(aiPolicies);
+    if (repeated) {
+      errors.ai_policies = t("Duplicate AI policy: {value}. Each policy is listed once.", {
         value: repeated,
       });
     }
@@ -669,7 +689,8 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
     if (!draft) {
       return;
     }
-    const next = draft[listKey].map((item, itemIndex) => (itemIndex === index ? value : item));
+    const values = draft[listKey] ?? [];
+    const next = values.map((item, itemIndex) => (itemIndex === index ? value : item));
     updateDraft({ [listKey]: next } as Partial<ProfileDefinition>);
   };
 
@@ -677,7 +698,7 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
     if (!draft) {
       return;
     }
-    updateDraft({ [listKey]: [...draft[listKey], ""] } as Partial<ProfileDefinition>);
+    updateDraft({ [listKey]: [...(draft[listKey] ?? []), ""] } as Partial<ProfileDefinition>);
   };
 
   const removeFromList = (listKey: ListKey, index: number) => {
@@ -685,8 +706,19 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
       return;
     }
     updateDraft({
-      [listKey]: draft[listKey].filter((_item, itemIndex) => itemIndex !== index),
+      [listKey]: (draft[listKey] ?? []).filter((_item, itemIndex) => itemIndex !== index),
     } as Partial<ProfileDefinition>);
+  };
+
+  const addPolicyExample = (example: string) => {
+    if (!draft) {
+      return;
+    }
+    const current = draft.ai_policies ?? [];
+    if (current.includes(example)) {
+      return;
+    }
+    updateDraft({ ai_policies: [...current, example] });
   };
 
   const updateRuleName = (ruleIndex: number, value: string) => {
@@ -1367,6 +1399,58 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                   >
                     {t("Add rule")}
                   </button>
+                </div>
+              </div>
+
+              <div className="card-section" style={groupStackStyle}>
+                <div style={rulesHeaderStyle}>
+                  <div>
+                    <h3 style={groupTitleStyle}>{t("AI natural-language policies")}</h3>
+                    <p style={helpStyle}>
+                      {t(
+                        "Plain-language instructions the AI evaluates alongside the deterministic rules. Each policy is one sentence, in Thai or English.",
+                      )}
+                    </p>
+                  </div>
+                  <span className="meta-chip">
+                    {t(
+                      (draft.ai_policies ?? []).length === 1
+                        ? "{count} AI policy"
+                        : "{count} AI policies",
+                      { count: (draft.ai_policies ?? []).length },
+                    )}
+                  </span>
+                </div>
+                <ListEditor
+                  idPrefix="profile-ai-policy"
+                  addLabel={t("Add AI policy")}
+                  label={t("AI natural-language policies")}
+                  help={t(
+                    "0 or more policies. A blank or repeated policy is stopped before the profile is saved.",
+                  )}
+                  values={draft.ai_policies ?? []}
+                  error={fieldErrors.ai_policies}
+                  disabled={saveState === "saving"}
+                  showLabel={false}
+                  onChange={(index, value) => updateList("ai_policies", index, value)}
+                  onAdd={() => addToList("ai_policies")}
+                  onRemove={(index) => removeFromList("ai_policies", index)}
+                />
+                <div style={groupStackStyle}>
+                  <p style={helpStyle}>{t("Quick insert an example policy, then edit it.")}</p>
+                  <div className="action-row">
+                    {policyExamples.map((example) => (
+                      <button
+                        key={example}
+                        type="button"
+                        className="button-secondary button-small"
+                        onClick={() => addPolicyExample(example)}
+                        disabled={saveState === "saving"}
+                      >
+                        {t(example)}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
                 </div>

@@ -7,12 +7,14 @@ import { AppShell } from "@/components/AppShell";
 import { DocumentIntake } from "@/components/DocumentIntake";
 import { InspectionReviewPanel } from "@/components/InspectionReviewPanel";
 import { ProfileSelector } from "@/components/ProfileSelector";
+import { SmartAgentIntake } from "@/components/SmartAgentIntake";
 import { StatusBadge } from "@/components/StatusBadge";
 import { SubMenuBar, type SubMenuTab } from "@/components/SubMenuBar";
 import {
   fetchProfiles,
   fetchRecentInspections,
   getReview,
+  type AgentTriageResult,
   type ChecklistItem,
   type InspectionResult,
   type InspectionSummary,
@@ -25,6 +27,8 @@ import { tokens } from "@/styles/tokens";
 type LoadState = "loading" | "ready" | "error";
 
 type HomeTab = "intake" | "review" | "history";
+
+type IntakeMode = "agent" | "manual";
 
 const resultGrid: CSSProperties = {
   display: "grid",
@@ -85,6 +89,129 @@ const recentActions: CSSProperties = {
   gap: tokens.space.x2,
   marginLeft: "auto",
 };
+
+const intakeModeGroup: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: tokens.space.x2,
+  margin: `${tokens.space.x4} 0 0`,
+  padding: 0,
+  border: 0,
+  minWidth: 0,
+};
+
+const intakeModeLegend: CSSProperties = {
+  padding: 0,
+  fontSize: tokens.type.caption.size,
+  fontWeight: 600,
+  lineHeight: tokens.type.caption.lineHeight,
+  color: tokens.color.ink,
+};
+
+const intakeModeOptions: CSSProperties = {
+  display: "flex",
+  flexWrap: "wrap",
+  gap: tokens.space.x2,
+  minWidth: 0,
+};
+
+const intakeModeOption: CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: tokens.space.x2,
+  minHeight: tokens.control.compactHeight,
+  padding: `${tokens.space.x1} ${tokens.space.x3}`,
+  border: `1px solid ${tokens.color.border}`,
+  borderRadius: tokens.radius.control,
+  background: tokens.color.surface,
+  cursor: "pointer",
+  fontSize: tokens.type.caption.size,
+  fontWeight: tokens.type.caption.weight,
+  lineHeight: tokens.type.caption.lineHeight,
+  color: tokens.color.ink,
+};
+
+const intakeModeOptionSelected: CSSProperties = {
+  border: `1px solid ${tokens.color.ink}`,
+  boxShadow: `inset 0 0 0 1px ${tokens.color.ink}`,
+};
+
+const intakeModeRadio: CSSProperties = {
+  flex: "none",
+  width: tokens.size.iconSmall,
+  height: tokens.size.iconSmall,
+  margin: 0,
+  accentColor: tokens.color.ink,
+};
+
+function roleLabel(role: string) {
+  if (role === "billing_note") {
+    return "Billing note";
+  }
+  if (role === "invoice") {
+    return "Invoice";
+  }
+  if (role === "purchase_order") {
+    return "Purchase order";
+  }
+  if (role === "equipment_return") {
+    return "Equipment return";
+  }
+  if (role === "material_request") {
+    return "Material request";
+  }
+  return role;
+}
+
+function IntakeModeSelector({
+  mode,
+  disabled,
+  onChange,
+}: {
+  mode: IntakeMode;
+  disabled: boolean;
+  onChange: (next: IntakeMode) => void;
+}) {
+  const { t } = useLanguage();
+  return (
+    <fieldset style={intakeModeGroup} disabled={disabled} data-intake-mode>
+      <legend style={intakeModeLegend}>{t("Intake mode")}</legend>
+      <p className="section-note">
+        {t(
+          "Let the AI Agent read unlabelled documents, or choose a profile and fill each slot yourself.",
+        )}
+      </p>
+      <div style={intakeModeOptions}>
+        <label
+          style={{ ...intakeModeOption, ...(mode === "agent" ? intakeModeOptionSelected : {}) }}
+        >
+          <input
+            type="radio"
+            name="intake-mode"
+            value="agent"
+            checked={mode === "agent"}
+            onChange={() => onChange("agent")}
+            style={intakeModeRadio}
+          />
+          <span>{t("Smart Agent Dropzone (Auto-detect)")}</span>
+        </label>
+        <label
+          style={{ ...intakeModeOption, ...(mode === "manual" ? intakeModeOptionSelected : {}) }}
+        >
+          <input
+            type="radio"
+            name="intake-mode"
+            value="manual"
+            checked={mode === "manual"}
+            onChange={() => onChange("manual")}
+            style={intakeModeRadio}
+          />
+          <span>{t("Manual Profile & Slots")}</span>
+        </label>
+      </div>
+    </fieldset>
+  );
+}
 
 function DocumentIcon() {
   return (
@@ -154,6 +281,39 @@ function ResultCard({ result, reviewStatus }: { result: InspectionResult | null;
           </div>
           <StatusBadge status={shownStatus} />
         </div>
+        {result.triage ? (
+          <div className="card-section" data-triage-summary>
+            <div className="chip-row" style={{ alignItems: "center" }}>
+              <span className="badge badge--neutral">{t("Smart triage")}</span>
+              <span className="badge badge--neutral">
+                {t("Detected profile: {profile}", { profile: result.triage.detected_profile_id })}
+              </span>
+              {result.triage.auto_lookup_used ? (
+                <span className="badge badge--neutral">
+                  {t("Missing purchase order fetched from Mock PO ETL")}
+                </span>
+              ) : null}
+            </div>
+            <p className="section-note" style={{ marginTop: tokens.space.x2 }}>
+              {result.triage.routing_reason}
+            </p>
+            <ul
+              className="chip-row"
+              style={{ listStyle: "none", margin: `${tokens.space.x2} 0 0`, padding: 0 }}
+            >
+              {result.triage.classified_documents.map((document) => (
+                <li key={`${document.filename}-${document.detected_role}`}>
+                  <span
+                    className="badge badge--neutral"
+                    style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}
+                  >
+                    {document.filename} · {t(roleLabel(document.detected_role))}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         <dl style={resultGrid}>
           <div>
             <dt className="detail-label">{t("Inspection ID")}</dt>
@@ -330,6 +490,7 @@ function RecentInspectionsCard({
 export default function InspectionPage() {
   const { t } = useLanguage();
   const [tab, setTab] = useState<HomeTab>("intake");
+  const [intakeMode, setIntakeMode] = useState<IntakeMode>("agent");
   const [profiles, setProfiles] = useState<ProfileDefinition[]>([]);
   const [state, setState] = useState<LoadState>("loading");
   const [attempt, setAttempt] = useState(0);
@@ -403,6 +564,11 @@ export default function InspectionPage() {
     setRecentNotice(null);
     refreshRecent();
     setTab("review");
+  };
+
+  const handleAgentInspection = (next: AgentTriageResult) => {
+    setSelectedProfileId(next.profile_id);
+    handleInspection(next);
   };
 
   const handleReviewStatus = (status: ReviewStatus | null) => {
@@ -496,12 +662,23 @@ export default function InspectionPage() {
 
                 {state === "ready" && profiles.length > 0 ? (
                   <>
-                    <ProfileSelector
-                      profiles={profiles}
-                      selectedId={selectedProfileId}
-                      onChange={selectProfile}
+                    <IntakeModeSelector
+                      mode={intakeMode}
+                      disabled={false}
+                      onChange={setIntakeMode}
                     />
-                    <DocumentIntake profile={selectedProfile} onInspection={handleInspection} />
+                    {intakeMode === "agent" ? (
+                      <SmartAgentIntake onInspection={handleAgentInspection} />
+                    ) : (
+                      <>
+                        <ProfileSelector
+                          profiles={profiles}
+                          selectedId={selectedProfileId}
+                          onChange={selectProfile}
+                        />
+                        <DocumentIntake profile={selectedProfile} onInspection={handleInspection} />
+                      </>
+                    )}
                   </>
                 ) : null}
 

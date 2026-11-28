@@ -560,6 +560,87 @@ const thaiMessages: Record<string, string> = {
     "ไม่สามารถบันทึกโปรไฟล์นี้ได้ ตรวจสอบแบ็กเอนด์จำลองแล้วลองอีกครั้ง",
   "This profile could not be loaded. Check the mock backend and retry.":
     "ไม่สามารถโหลดโปรไฟล์นี้ได้ ตรวจสอบแบ็กเอนด์จำลองแล้วลองอีกครั้ง",
+
+  "Intake mode": "รูปแบบการรับเอกสาร",
+  "Let the AI Agent read unlabelled documents, or choose a profile and fill each slot yourself.":
+    "ให้เอเจนต์ AI อ่านเอกสารที่ยังไม่ได้ระบุประเภท หรือเลือกโปรไฟล์และกรอกแต่ละช่องด้วยตนเอง",
+  "Smart Agent Dropzone (Auto-detect)": "โซนวางเอกสารเอเจนต์อัจฉริยะ (ตรวจจับอัตโนมัติ)",
+  "Manual Profile & Slots": "โปรไฟล์และช่องเอกสารแบบกำหนดเอง",
+  "Smart triage": "การคัดแยกอัจฉริยะ",
+  "Detected profile: {profile}": "โปรไฟล์ที่ตรวจพบ: {profile}",
+  "Missing purchase order fetched from Mock PO ETL":
+    "ดึงใบสั่งซื้อที่ขาดหายจาก Mock PO ETL",
+  "Billing note": "ใบวางบิล",
+  "Invoice": "ใบแจ้งหนี้",
+  "Purchase order": "ใบสั่งซื้อ",
+  "Equipment return": "การคืนอุปกรณ์",
+  "Material request": "ใบขอเบิกวัสดุ",
+
+  "Drop 1 to 5 unlabelled PDF or PNG files. The Agent reads each file, detects its role, chooses the profile, and looks up a missing purchase order automatically.":
+    "วางไฟล์ PDF หรือ PNG ที่ยังไม่ได้ระบุประเภท 1 ถึง 5 ไฟล์ เอเจนต์จะอ่านแต่ละไฟล์ ตรวจจับบทบาท เลือกโปรไฟล์ และค้นหาใบสั่งซื้อที่ขาดหายให้อัตโนมัติ",
+  "Drop unlabelled documents here": "วางเอกสารที่ยังไม่ได้ระบุประเภทที่นี่",
+  "Each file is classified before anything is staged for review.":
+    "แต่ละไฟล์จะถูกจำแนกประเภทก่อนจัดเก็บเพื่อรอตรวจทาน",
+  "Choose documents": "เลือกเอกสาร",
+  "{count} of {total} staged": "จัดเก็บแล้ว {count} จาก {total}",
+  "Staged documents": "เอกสารที่จัดเก็บไว้",
+  "Document {number} of {total}": "เอกสารที่ {number} จาก {total}",
+  "Remove {name}": "ลบ {name}",
+  "No documents staged yet.": "ยังไม่มีเอกสารที่จัดเก็บไว้",
+  "Sample bundle": "ชุดตัวอย่าง",
+  "Choose which unlabelled sample bundle the mock services return. No real system is read.":
+    "เลือกชุดตัวอย่างที่ยังไม่ได้ระบุประเภทที่บริการจำลองจะส่งกลับ ระบบจริงจะไม่ถูกอ่าน",
+  "Load unlabelled sample bundle": "โหลดชุดตัวอย่างที่ยังไม่ได้ระบุประเภท",
+  "Agent instruction / hint": "คำสั่ง / คำใบ้สำหรับเอเจนต์",
+  "Optional. Tell the Agent what these documents are, in plain language.":
+    "ไม่บังคับ บอกเอเจนต์ว่าเอกสารเหล่านี้คืออะไรด้วยภาษาธรรมดา",
+  "Example: a supplier bill and an invoice; the purchase order is missing.":
+    "ตัวอย่าง: ใบวางบิลผู้ขายและใบแจ้งหนี้ โดยไม่มีใบสั่งซื้อ",
+  "Running AI agent triage…": "กำลังรันการคัดแยกด้วยเอเจนต์ AI…",
+  "Run AI Agent Triage": "รันการคัดแยกด้วยเอเจนต์ AI",
+  "Detecting document roles, choosing a profile, and staging the inspection…":
+    "กำลังตรวจจับบทบาทเอกสาร เลือกโปรไฟล์ และจัดเก็บผลตรวจ…",
+  "The Agent stages the inspection for a person to review; nothing is confirmed here.":
+    "เอเจนต์จะจัดเก็บผลตรวจให้บุคคลตรวจทาน ระบบจะไม่ยืนยันสิ่งใดที่นี่",
+  "The AI agent triage did not run": "การคัดแยกด้วยเอเจนต์ AI ไม่ได้ทำงาน",
+  "The AI agent triage did not run. Check the mock backend and try again.":
+    "การคัดแยกด้วยเอเจนต์ AI ไม่ได้ทำงาน ตรวจสอบแบ็กเอนด์จำลองแล้วลองอีกครั้ง",
+  "Only {total} documents can be staged. Remove one before adding another.":
+    "จัดเก็บเอกสารได้สูงสุด {total} ไฟล์ ลบหนึ่งไฟล์ก่อนเพิ่มไฟล์ใหม่",
+  "{count} files were skipped because only {total} documents can be staged.":
+    "ข้ามไป {count} ไฟล์ เนื่องจากจัดเก็บเอกสารได้สูงสุด {total} ไฟล์",
+  "The sample bundle could not be built in this browser. Choose PDF or PNG files instead.":
+    "ไม่สามารถสร้างชุดตัวอย่างในเบราว์เซอร์นี้ได้ เลือกไฟล์ PDF หรือ PNG แทน",
+  "Add 1 to 5 documents before running the AI agent triage.":
+    "เพิ่มเอกสาร 1 ถึง 5 ไฟล์ก่อนรันการคัดแยกด้วยเอเจนต์ AI",
+  "Only {total} documents can be sent at once. Remove documents until {total} or fewer remain.":
+    "ส่งเอกสารได้ครั้งละสูงสุด {total} ไฟล์ ลบเอกสารจนเหลือ {total} ไฟล์หรือน้อยกว่า",
+  "2 unlabelled billing files with an automatic PO lookup":
+    "ไฟล์วางบิลที่ยังไม่ได้ระบุประเภท 2 ไฟล์ พร้อมค้นหาใบสั่งซื้ออัตโนมัติ",
+  "3 unlabelled billing files": "ไฟล์วางบิลที่ยังไม่ได้ระบุประเภท 3 ไฟล์",
+  "1 unlabelled equipment return form": "แบบฟอร์มคืนอุปกรณ์ที่ยังไม่ได้ระบุประเภท 1 ไฟล์",
+  "1 unlabelled material request form": "แบบฟอร์มขอเบิกวัสดุที่ยังไม่ได้ระบุประเภท 1 ไฟล์",
+
+  "Every AI policy needs a sentence. Write one or remove the blank row.":
+    "นโยบาย AI ทุกแถวต้องมีประโยค เขียนประโยคหรือลบแถวว่าง",
+  "Duplicate AI policy: {value}. Each policy is listed once.":
+    "นโยบาย AI ซ้ำ: {value} แต่ละนโยบายระบุเพียงครั้งเดียว",
+  "AI natural-language policies": "นโยบาย AI ภาษาธรรมชาติ",
+  "Plain-language instructions the AI evaluates alongside the deterministic rules. Each policy is one sentence, in Thai or English.":
+    "คำสั่งภาษาธรรมชาติที่ AI ประเมินร่วมกับกฎที่แน่นอน แต่ละนโยบายเป็นหนึ่งประโยค ภาษาไทยหรืออังกฤษ",
+  "{count} AI policies": "นโยบาย AI {count} รายการ",
+  "{count} AI policy": "นโยบาย AI {count} รายการ",
+  "Add AI policy": "เพิ่มนโยบาย AI",
+  "0 or more policies. A blank or repeated policy is stopped before the profile is saved.":
+    "ไม่มีหรือมีนโยบายหลายรายการก็ได้ นโยบายว่างหรือซ้ำจะถูกหยุดก่อนบันทึกโปรไฟล์",
+  "Quick insert an example policy, then edit it.":
+    "แทรกนโยบายตัวอย่างอย่างรวดเร็ว แล้วแก้ไขได้",
+  "The purchase order number on the invoice must match the purchase order.":
+    "เลขที่ใบสั่งซื้อบนใบแจ้งหนี้ต้องตรงกับใบสั่งซื้อ",
+  "Flag the record when the vendor name differs across the bill, invoice, and purchase order.":
+    "แจ้งเตือนบันทึกเมื่อชื่อผู้ขายแตกต่างกันระหว่างใบวางบิล ใบแจ้งหนี้ และใบสั่งซื้อ",
+  "Mark the record for review when a signature is missing on any document.":
+    "ทำเครื่องหมายให้ตรวจทานเมื่อเอกสารใดขาดลายเซ็น",
 };
 
 const defaultProfileText: Record<string, string> = {

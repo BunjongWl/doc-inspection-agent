@@ -18,6 +18,7 @@ export type ProfileDefinition = {
   rules: ProfileRule[];
   action_label: string;
   warning_conditions: string[];
+  ai_policies?: string[];
 };
 
 export type BackendHealth = {
@@ -40,6 +41,43 @@ export type ChecklistItem = {
   reason: string;
 };
 
+export type AgentStepType =
+  | "classify"
+  | "plan"
+  | "tool_call"
+  | "anomaly_scan"
+  | "policy_check"
+  | "synthesize";
+
+export type AgentStep = {
+  step_index: number;
+  step_type: AgentStepType;
+  tool_name?: string | null;
+  summary: string;
+  input_summary?: string | null;
+  output_summary?: string | null;
+};
+
+export type ContextualAnomaly = {
+  code: string;
+  severity: "WARNING" | "INFO";
+  title: string;
+  detail: string;
+  evidence?: string | null;
+};
+
+export type TriageClassifiedDocument = {
+  filename: string;
+  detected_role: string;
+};
+
+export type TriageSummary = {
+  detected_profile_id: string;
+  classified_documents: TriageClassifiedDocument[];
+  auto_lookup_used: boolean;
+  routing_reason: string;
+};
+
 export type InspectionResult = {
   inspection_id: string;
   profile_id: string;
@@ -53,6 +91,17 @@ export type InspectionResult = {
   processing_source?: string;
   reference_source?: string;
   reference_status?: string;
+  agent_steps?: AgentStep[];
+  anomalies?: ContextualAnomaly[];
+  executive_summary?: string | null;
+  recommended_action?: string | null;
+  draft_vendor_memo?: string | null;
+  triage?: TriageSummary | null;
+};
+
+export type AgentTriageResult = InspectionResult & {
+  triage?: TriageSummary | null;
+  agent_steps?: AgentStep[];
 };
 
 const requestTimeoutMs = 6000;
@@ -283,6 +332,78 @@ export function inspectImageVsApi(
       fixture_id: input.fixtureId,
     }),
     "application/json",
+    signal,
+  );
+}
+
+export type TriageDocumentInput = {
+  filename: string;
+  content_type: string;
+  data_base64: string;
+};
+
+export function agentTriage(
+  input: {
+    documents: TriageDocumentInput[];
+    hintText?: string;
+    fixtureId?: string | null;
+  },
+  signal?: AbortSignal,
+) {
+  const body: Record<string, unknown> = { documents: input.documents };
+  const hint = input.hintText?.trim();
+  if (hint) {
+    body.hint_text = hint;
+  }
+  if (input.fixtureId) {
+    body.fixture_id = input.fixtureId;
+  }
+  return requestInspection<AgentTriageResult>(
+    "/api/agent/triage",
+    JSON.stringify(body),
+    "application/json",
+    signal,
+  );
+}
+
+export type CopilotAnswer = {
+  inspection_id: string;
+  answer: string;
+  tools_used: string[];
+  suggested_followups: string[];
+  audit_events: AuditEvent[];
+};
+
+export type DraftedMemo = {
+  inspection_id: string;
+  subject: string;
+  body: string;
+  recommended_action: string;
+  tone: string;
+  locale: string;
+  audit_events: AuditEvent[];
+};
+
+export function askInspectionCopilot(
+  inspectionId: string,
+  input: { actor: string; message: string; locale: "th" | "en" },
+  signal?: AbortSignal,
+) {
+  return requestReview<CopilotAnswer>(
+    `/api/inspections/${encodeURIComponent(inspectionId)}/copilot`,
+    { method: "POST", body: JSON.stringify(input) },
+    signal,
+  );
+}
+
+export function draftInspectionMemo(
+  inspectionId: string,
+  input: { actor: string; tone: "polite_vendor" | "internal_escalation"; locale: "th" | "en" },
+  signal?: AbortSignal,
+) {
+  return requestReview<DraftedMemo>(
+    `/api/inspections/${encodeURIComponent(inspectionId)}/draft-memo`,
+    { method: "POST", body: JSON.stringify(input) },
     signal,
   );
 }
