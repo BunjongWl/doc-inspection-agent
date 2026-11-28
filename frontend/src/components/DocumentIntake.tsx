@@ -37,12 +37,16 @@ type FixtureOption = {
   label: string;
 };
 
+const twoDocumentFixtures = new Set(["backdated_invoice"]);
+
 const fixtureOptions: Record<InspectionMode, FixtureOption[]> = {
   IMAGE_TO_RECORD: [],
   IMAGE_VS_IMAGE: [
     { value: "synthetic_set_1", label: "3-doc billing set 1 (clean tax invoice and signed PO)" },
     { value: "synthetic_set_2", label: "3-doc billing set 2 (non-tax invoice, discount lines)" },
     { value: "synthetic_set_3", label: "3-doc billing set 3 (unsigned PO and missing tax header)" },
+    { value: "freight_note_mismatch", label: "3-doc billing: +450 freight charge in note vs PO" },
+    { value: "backdated_invoice", label: "3-doc billing: invoice dated before PO approval" },
     { value: "matching", label: "Matching invoice and purchase order" },
     { value: "mismatch", label: "Quantity and total mismatch" },
     { value: "ambiguous", label: "Ambiguous item rows" },
@@ -741,7 +745,7 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
             invoice,
             purchaseOrder: usesPoLookup ? null : purchaseOrder,
             purchaseOrderNumber: usesPoLookup ? purchaseOrderNumber : undefined,
-            billingNote,
+            billingNote: twoDocumentFixtures.has(fixtureId) ? null : billingNote,
             fixtureId,
           },
           controller.signal,

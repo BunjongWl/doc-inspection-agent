@@ -508,6 +508,13 @@ function runtimeStatusFor(processingNode: string): StatusKind {
   return processingNode.toLowerCase().includes("mock") ? "MOCK" : "LIVE";
 }
 
+function riskStatusFor(level: "LOW" | "MEDIUM" | "HIGH"): StatusKind {
+  if (level === "HIGH") {
+    return "FAIL";
+  }
+  return level === "MEDIUM" ? "WARNING" : "PASS";
+}
+
 function evidenceFor(result: InspectionResult, field: string) {
   const root = field.split(".")[0];
   const evidence = result.field_evidence?.[field] ?? result.field_evidence?.[root];
@@ -846,6 +853,19 @@ export function InspectionReviewPanel({
             <dt style={styles.summaryLabel}>{t("AI result")}</dt>
             <dd style={styles.summaryValue}>
               <StatusBadge status={original.overall_status} />
+            </dd>
+          </div>
+          <div>
+            <dt style={styles.summaryLabel}>{t("Risk level")}</dt>
+            <dd style={styles.summaryValue}>
+              {original.risk_level ? (
+                <>
+                  <StatusBadge status={riskStatusFor(original.risk_level)} />
+                  <span className="meta-chip">{original.risk_level}</span>
+                </>
+              ) : (
+                t("not set")
+              )}
             </dd>
           </div>
           <div>

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 
 import { SubMenuBar, type SubMenuTab } from "@/components/SubMenuBar";
+import { StatusBadge, type StatusKind } from "@/components/StatusBadge";
 import {
   askInspectionCopilot,
   draftInspectionMemo,
@@ -39,6 +40,12 @@ const stepTypeLabels: Record<AgentStep["step_type"], string> = {
   anomaly_scan: "Anomaly scan",
   policy_check: "Policy check",
   synthesize: "Synthesize",
+};
+
+const riskStatus: Record<"LOW" | "MEDIUM" | "HIGH", StatusKind> = {
+  LOW: "PASS",
+  MEDIUM: "WARNING",
+  HIGH: "FAIL",
 };
 
 function stepTypeLabel(step: AgentStep, t: Translate) {
@@ -340,6 +347,40 @@ const styles = {
     lineHeight: tokens.type.caption.lineHeight,
     color: tokens.color.ink,
   },
+  riskBlock: {
+    display: "flex",
+    flexDirection: "column" as const,
+    gap: tokens.space.x1,
+    padding: tokens.space.x2,
+    border: `1px solid ${tokens.color.border}`,
+    borderRadius: tokens.radius.control,
+    background: tokens.color.surface,
+    minWidth: 0,
+  },
+  briefList: {
+    display: "flex",
+    flexDirection: "column" as const,
+    gap: tokens.space.x1,
+    margin: 0,
+    paddingLeft: tokens.space.x4,
+    minWidth: 0,
+  },
+  briefItem: {
+    margin: 0,
+    overflowWrap: "anywhere" as const,
+    fontSize: tokens.type.caption.size,
+    fontWeight: tokens.type.body.weight,
+    lineHeight: 1.35,
+    color: tokens.color.ink,
+  },
+  remediation: {
+    margin: 0,
+    overflowWrap: "anywhere" as const,
+    fontSize: tokens.type.caption.size,
+    fontWeight: tokens.type.caption.weight,
+    lineHeight: tokens.type.caption.lineHeight,
+    color: tokens.color.ink,
+  },
 } satisfies Record<string, CSSProperties>;
 
 function anomalyCountLabel(count: number, t: Translate) {
@@ -386,6 +427,8 @@ export function AgentInsightsPanel({
     (first, second) => first.step_index - second.step_index,
   );
   const anomalies = inspection.anomalies ?? [];
+  const riskLevel = inspection.risk_level ?? null;
+  const briefLines = inspection.executive_brief_lines ?? [];
 
   const copilotTurns = useMemo(
     () =>
@@ -440,14 +483,15 @@ export function AgentInsightsPanel({
     }
   };
 
-  const copyMemo = async () => {
+  const copyEmail = async () => {
     setMemoNotice(null);
     setMemoError(null);
     try {
-      await navigator.clipboard.writeText(memo);
-      setMemoNotice(t("Memo copied."));
+      const subject = memoSubject.trim();
+      await navigator.clipboard.writeText(subject ? `Subject: ${subject}\n\n${memo}` : memo);
+      setMemoNotice(t("Email copied."));
     } catch {
-      setMemoError(t("The memo could not be copied. Select the text and copy it."));
+      setMemoError(t("The email could not be copied. Select the subject and body and copy them."));
     }
   };
 
@@ -513,6 +557,31 @@ export function AgentInsightsPanel({
           aria-labelledby="agent-insights-trace-tab"
           style={styles.body}
         >
+          {riskLevel || briefLines.length > 0 || inspection.executive_summary ? (
+            <div style={styles.riskBlock} data-agent-risk>
+              <div style={styles.blockHead}>
+                <h4 style={styles.blockTitle}>{t("Risk level")}</h4>
+                {riskLevel ? <StatusBadge status={riskStatus[riskLevel]} /> : null}
+                {riskLevel ? (
+                  <span className="meta-chip" data-agent-risk-level>
+                    {riskLevel}
+                  </span>
+                ) : null}
+              </div>
+              {briefLines.length > 0 ? (
+                <ol style={styles.briefList} data-agent-brief>
+                  {briefLines.map((line, index) => (
+                    <li style={styles.briefItem} key={`${index}-${line}`}>
+                      {line}
+                    </li>
+                  ))}
+                </ol>
+              ) : inspection.executive_summary ? (
+                <p style={styles.text}>{inspection.executive_summary}</p>
+              ) : null}
+            </div>
+          ) : null}
+
           <div style={styles.summaryGrid}>
             <div style={styles.block}>
               <h4 style={styles.blockTitle}>{t("Executive summary")}</h4>
@@ -564,6 +633,11 @@ export function AgentInsightsPanel({
                       <p style={styles.text}>{anomaly.detail}</p>
                       {anomaly.evidence ? (
                         <p style={styles.muted}>{anomaly.evidence}</p>
+                      ) : null}
+                      {anomaly.remediation ? (
+                        <p style={styles.remediation} data-agent-remediation>
+                          {t("Remediation: {value}", { value: anomaly.remediation })}
+                        </p>
                       ) : null}
                     </li>
                   ))}
@@ -672,14 +746,18 @@ export function AgentInsightsPanel({
               type="button"
               className="button-secondary"
               disabled={memoBusy || memo.trim().length === 0}
-              onClick={() => void copyMemo()}
+              onClick={() => void copyEmail()}
               data-agent-memo-copy
             >
-              {t("Copy memo")}
+              {t("Copy email")}
             </button>
           </div>
 
-          {memoSubject ? <p style={styles.strongText}>{t("Subject: {value}", { value: memoSubject })}</p> : null}
+          {memoSubject ? (
+            <p style={styles.strongText} data-agent-memo-subject>
+              {t("Subject: {value}", { value: memoSubject })}
+            </p>
+          ) : null}
           <label htmlFor="agent-memo-body" style={styles.label}>
             {t("Vendor memo draft")}
           </label>

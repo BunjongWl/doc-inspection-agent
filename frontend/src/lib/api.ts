@@ -19,6 +19,7 @@ export type ProfileDefinition = {
   action_label: string;
   warning_conditions: string[];
   ai_policies?: string[];
+  item_aliases?: Record<string, string[]>;
 };
 
 export type BackendHealth = {
@@ -64,6 +65,7 @@ export type ContextualAnomaly = {
   title: string;
   detail: string;
   evidence?: string | null;
+  remediation?: string | null;
 };
 
 export type TriageClassifiedDocument = {
@@ -96,7 +98,52 @@ export type InspectionResult = {
   executive_summary?: string | null;
   recommended_action?: string | null;
   draft_vendor_memo?: string | null;
+  risk_level?: "LOW" | "MEDIUM" | "HIGH";
+  executive_brief_lines?: string[];
   triage?: TriageSummary | null;
+};
+
+export type ProfileSynthesisChange = {
+  field: string;
+  before: unknown;
+  after: unknown;
+};
+
+export type ProfileSynthesisResult = {
+  profile_id: string;
+  draft_profile: ProfileDefinition;
+  synthesis_summary: string;
+  applied_changes: ProfileSynthesisChange[];
+  source: string;
+};
+
+export type ProfileEditPattern = {
+  field: string;
+  original_value: unknown;
+  edited_value: unknown;
+  count: number;
+  inspection_ids: string[];
+};
+
+export type ProfileSuggestionKind = "item_alias" | "ai_policy" | "warning_condition";
+
+export type ProfileSuggestion = {
+  suggestion_id: string;
+  kind: ProfileSuggestionKind;
+  title: string;
+  reason: string;
+  canonical_item?: string;
+  alias_value?: string;
+  policy_text?: string;
+  warning_text?: string;
+};
+
+export type ProfileCorrections = {
+  profile_id: string;
+  total_field_edits: number;
+  edit_patterns: ProfileEditPattern[];
+  suggestions: ProfileSuggestion[];
+  summary: string;
 };
 
 export type AgentTriageResult = InspectionResult & {
@@ -217,6 +264,31 @@ export function updateProfile(
   return requestProfile<ProfileDefinition>(
     `/api/profiles/${encodeURIComponent(profileId)}`,
     { method: "PUT", body: JSON.stringify(profile) },
+    signal,
+  );
+}
+
+export function synthesizeProfileDraft(
+  profileId: string,
+  prompt: string,
+  locale: "th" | "en",
+  signal?: AbortSignal,
+) {
+  return requestProfile<ProfileSynthesisResult>(
+    `/api/profiles/${encodeURIComponent(profileId)}/synthesize`,
+    { method: "POST", body: JSON.stringify({ prompt, locale }) },
+    signal,
+  );
+}
+
+export function fetchProfileCorrections(
+  profileId: string,
+  locale: "th" | "en",
+  signal?: AbortSignal,
+) {
+  return requestProfile<ProfileCorrections>(
+    `/api/profiles/${encodeURIComponent(profileId)}/learn-corrections?locale=${locale}`,
+    { method: "GET" },
     signal,
   );
 }

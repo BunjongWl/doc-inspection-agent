@@ -200,8 +200,8 @@ const thaiMessages: Record<string, string> = {
     "มี {count} ฟิลด์ที่ต้องแก้ไขในส่วนอื่น เปิด {tab} เพื่อแก้ไข",
   "{count} fields": "{count} ฟิลด์",
   "{count} warnings": "คำเตือน {count} รายการ",
-  "Edit the three sample profiles across four sections: general and fields, rules and focus, warnings and API, and schema and status. Unsaved edits stay in memory while you move between sections, and every save is checked by the mock backend before it replaces the stored profile.":
-    "แก้ไขโปรไฟล์ตัวอย่างทั้งสามผ่านสี่ส่วน ได้แก่ ทั่วไปและฟิลด์ กฎและการตรวจ คำเตือนและ API และสคีมาและคู่มือสถานะ การแก้ไขที่ยังไม่บันทึกจะยังอยู่ในหน่วยความจำขณะสลับส่วน และทุกการบันทึกจะถูกตรวจสอบโดยแบ็กเอนด์จำลองก่อนแทนที่โปรไฟล์ที่จัดเก็บไว้",
+  "Edit the three sample profiles across five sections: general and fields, rules and focus, warnings and API, the AI rule assistant, and schema and status. Unsaved edits stay in memory while you move between sections, and every save is checked by the mock backend before it replaces the stored profile.":
+    "แก้ไขโปรไฟล์ตัวอย่างทั้งสามผ่านห้าส่วน ได้แก่ ทั่วไปและฟิลด์ กฎและการตรวจ คำเตือนและ API ผู้ช่วยกฎ AI และสคีมาและคู่มือสถานะ การแก้ไขที่ยังไม่บันทึกจะยังอยู่ในหน่วยความจำขณะสลับส่วน และทุกการบันทึกจะถูกตรวจสอบโดยแบ็กเอนด์จำลองก่อนแทนที่โปรไฟล์ที่จัดเก็บไว้",
   "Profile saved": "บันทึกโปรไฟล์แล้ว",
   "Unsaved changes": "การแก้ไขที่ยังไม่บันทึก",
   "No changes yet": "ยังไม่มีการเปลี่ยนแปลง",
@@ -705,6 +705,77 @@ const thaiMessages: Record<string, string> = {
   "Type a question before asking the Agent.": "พิมพ์คำถามก่อนถามเอเจนต์",
   "The Agent's answer could not be loaded. Check the mock backend and try again.":
     "ไม่สามารถโหลดคำตอบของเอเจนต์ได้ ตรวจสอบแบ็กเอนด์จำลองแล้วลองอีกครั้ง",
+  "AI Rule Assistant": "ผู้ช่วยกฎ AI",
+  "Item aliases": "ชื่อเรียกแทนรายการ",
+  "Canonical item names and the other names reviewers use for them. AI suggestions and manual aliases are saved with the profile.":
+    "ชื่อรายการมาตรฐานและชื่ออื่นที่ผู้ตรวจใช้เรียก รายการที่ AI แนะนำและที่เพิ่มเองจะถูกบันทึกพร้อมโปรไฟล์",
+  "{count} alias row": "{count} แถวชื่อเรียกแทน",
+  "{count} alias rows": "{count} แถวชื่อเรียกแทน",
+  "No item aliases yet. Add one when reviewers use a different name for an item.":
+    "ยังไม่มีชื่อเรียกแทนรายการ เพิ่มเมื่อผู้ตรวจใช้ชื่ออื่นเรียกสินค้า",
+  "Canonical item": "รายการมาตรฐาน",
+  "Aliases (comma separated)": "ชื่อเรียกแทน (คั่นด้วยจุลภาค)",
+  "Remove alias {number}": "ลบชื่อเรียกแทน {number}",
+  "Add alias": "เพิ่มชื่อเรียกแทน",
+  "Every alias row needs a canonical item name. Type a name or remove the blank row.":
+    "ทุกแถวชื่อเรียกแทนต้องมีชื่อรายการมาตรฐาน กรอกชื่อหรือลบแถวว่างออก",
+  "Duplicate canonical item: {value}. Each item is listed once.":
+    "ชื่อรายการมาตรฐานซ้ำ: {value} แต่ละรายการระบุเพียงครั้งเดียว",
+  "Prompt-to-Profile Generator": "ตัวสร้างโปรไฟล์จากคำสั่ง",
+  "Describe the rule in plain language. The AI drafts profile policies and warning conditions; you inspect every tab before Save profile is pressed.":
+    "อธิบายกฎด้วยภาษาธรรมดา AI จะร่างนโยบายและเงื่อนไขคำเตือนของโปรไฟล์ คุณตรวจทุกแท็บก่อนกดบันทึกโปรไฟล์",
+  "Profile instruction": "คำสั่งสำหรับโปรไฟล์",
+  "Describe the policy this profile should enforce.": "อธิบายนโยบายที่โปรไฟล์นี้ต้องบังคับใช้",
+  "Travel toll and fuel receipts must be rejected when they are dated on a weekend, and no claim may exceed a 2,000 THB cap.":
+    "ใบเสร็จทางด่วนและน้ำมันต้องถูกปฏิเสธเมื่อลงวันที่ในวันเสาร์หรืออาทิตย์ และรายการใดต้องไม่เกิน 2,000 บาท",
+  "Strict three-document billing: require signed tax invoices and purchase order totals that match the invoice before approval.":
+    "การเรียกเก็บแบบสามเอกสารเข้มงวด: ต้องมีใบกำกับภาษีที่ลงนาม และยอดใบสั่งซื้อต้องตรงกับใบแจ้งหนี้ก่อนอนุมัติ",
+  "Generate draft with AI": "สร้างร่างด้วย AI",
+  "Generating the draft…": "กำลังสร้างร่าง…",
+  "Enter a profile instruction before generating a draft.": "กรอกคำสั่งสำหรับโปรไฟล์ก่อนสร้างร่าง",
+  "The draft could not be generated. Check the mock backend and try again.":
+    "ไม่สามารถสร้างร่างได้ ตรวจสอบแบ็กเอนด์จำลองแล้วลองอีกครั้ง",
+  "Reading the instruction and drafting the profile…": "กำลังอ่านคำสั่งและร่างโปรไฟล์…",
+  "Applied changes": "การเปลี่ยนแปลงที่ใช้แล้ว",
+  "Before: {value}": "ก่อน: {value}",
+  "After: {value}": "หลัง: {value}",
+  "No fields changed for this instruction.": "ไม่มีฟิลด์ใดเปลี่ยนแปลงจากคำสั่งนี้",
+  "Learn from Past Corrections": "เรียนรู้จากการแก้ไขที่ผ่านมา",
+  "Reads the field edits reviewers already made and suggests profile updates. A suggestion changes the draft only after you apply it.":
+    "อ่านการแก้ไขฟิลด์ที่ผู้ตรวจเคยทำ และแนะนำการปรับปรุงโปรไฟล์ ข้อเสนอจะเปลี่ยนร่างเมื่อคุณกดใช้เท่านั้น",
+  "Analyze audit corrections": "วิเคราะห์การแก้ไขจากการตรวจสอบ",
+  "Analyzing corrections…": "กำลังวิเคราะห์การแก้ไข…",
+  "Reading past field edits…": "กำลังอ่านการแก้ไขฟิลด์ที่ผ่านมา…",
+  "The corrections could not be analyzed. Check the mock backend and try again.":
+    "ไม่สามารถวิเคราะห์การแก้ไขได้ ตรวจสอบแบ็กเอนด์จำลองแล้วลองอีกครั้ง",
+  "Field edit patterns": "รูปแบบการแก้ไขฟิลด์",
+  "{count} pattern": "{count} รูปแบบ",
+  "{count} patterns": "{count} รูปแบบ",
+  "No field-edit history yet. Reviewers' future corrections appear here.":
+    "ยังไม่มีประวัติการแก้ไขฟิลด์ การแก้ไขของผู้ตรวจในอนาคตจะแสดงที่นี่",
+  "{count} edits": "แก้ไข {count} ครั้ง",
+  "From {value}": "จาก {value}",
+  "To {value}": "เป็น {value}",
+  "Suggestions": "ข้อเสนอแนะ",
+  "No suggestions yet. More reviewer corrections will produce suggestions.":
+    "ยังไม่มีข้อเสนอแนะ เมื่อมีการแก้ไขของผู้ตรวจเพิ่มเติมจะเกิดข้อเสนอแนะ",
+  "Run the analysis to see recurring corrections and suggested aliases, policies, or warning conditions.":
+    "เรียกวิเคราะห์เพื่อดูการแก้ไขที่เกิดซ้ำและข้อเสนอชื่อเรียกแทน นโยบาย หรือเงื่อนไขคำเตือน",
+  "Item alias": "ชื่อเรียกแทนรายการ",
+  "AI policy": "นโยบาย AI",
+  "Warning condition": "เงื่อนไขคำเตือน",
+  "Apply to draft": "ใช้กับร่าง",
+  "Applied": "ใช้แล้ว",
+  "Risk level": "ระดับความเสี่ยง",
+  "3-line executive risk brief": "สรุปความเสี่ยงผู้บริหาร 3 บรรทัด",
+  "Remediation: {value}": "แนวทางแก้ไข: {value}",
+  "Copy email": "คัดลอกอีเมล",
+  "Email copied.": "คัดลอกอีเมลแล้ว",
+  "The email could not be copied. Select the subject and body and copy them.":
+    "ไม่สามารถคัดลอกอีเมลได้ เลือกหัวเรื่องและเนื้อหาแล้วคัดลอกเอง",
+  "3-doc billing: +450 freight charge in note vs PO": "ชุดวางบิล 3 เอกสาร: ค่าขนส่ง +450 ในใบวางบิลแต่ไม่ตรงกับใบสั่งซื้อ",
+  "3-doc billing: invoice dated before PO approval": "ชุดวางบิล 3 เอกสาร: ใบแจ้งหนี้ลงวันที่ก่อนอนุมัติใบสั่งซื้อ",
+  "not set": "ยังไม่ระบุ",
 };
 
 const defaultProfileText: Record<string, string> = {

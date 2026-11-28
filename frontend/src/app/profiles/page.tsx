@@ -105,7 +105,7 @@ export default function ProfilesPage() {
           <h1 className="page-title">{t("Inspection profiles")}</h1>
           <p className="page-lead">
             {t(
-              "Edit the three sample profiles across four sections: general and fields, rules and focus, warnings and API, and schema and status. Unsaved edits stay in memory while you move between sections, and every save is checked by the mock backend before it replaces the stored profile.",
+              "Edit the three sample profiles across five sections: general and fields, rules and focus, warnings and API, the AI rule assistant, and schema and status. Unsaved edits stay in memory while you move between sections, and every save is checked by the mock backend before it replaces the stored profile.",
             )}
           </p>
         </header>

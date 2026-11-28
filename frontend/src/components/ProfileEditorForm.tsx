@@ -3,6 +3,7 @@
 import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 
 import { SubMenuBar, type SubMenuTab } from "@/components/SubMenuBar";
+import { ProfileAiAssistantTab } from "@/components/ProfileAiAssistantTab";
 import { StatusBadge, type StatusKind } from "@/components/StatusBadge";
 import {
   ApiError,
@@ -25,9 +26,10 @@ type LoadState = "loading" | "ready" | "error";
 type SaveState = "idle" | "saving" | "saved";
 type ListKey = "input_types" | "fields" | "warning_conditions" | "lookup_api" | "ai_policies";
 type PendingSwitch = { id: string; name: string };
-type StudioTabId = "general" | "rules" | "integrations" | "schema";
+type StudioTabId = "general" | "rules" | "integrations" | "ai" | "schema";
+type AliasRow = { canonical: string; aliases: string };
 
-const studioTabOrder: StudioTabId[] = ["general", "rules", "integrations", "schema"];
+const studioTabOrder: StudioTabId[] = ["general", "rules", "integrations", "ai", "schema"];
 
 const policyExamples = [
   "The purchase order number on the invoice must match the purchase order.",
@@ -47,7 +49,7 @@ const statusKey: StatusKind[] = [
 ];
 
 function tabOfErrorKey(key: string): StudioTabId {
-  if (key === "rules" || key.startsWith("rule.") || key === "ai_policies") {
+  if (key === "rules" || key.startsWith("rule.") || key === "ai_policies" || key === "item_aliases") {
     return "rules";
   }
   if (key === "warning_conditions" || key === "lookup_api") {
@@ -291,6 +293,15 @@ const rulesScrollStyle: CSSProperties = {
   minWidth: 0,
 };
 
+const aliasListStyle: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: tokens.space.x3,
+  maxHeight: "260px",
+  overflowY: "auto",
+  minWidth: 0,
+};
+
 const saveBarStyle: CSSProperties = {
   display: "flex",
   flexWrap: "wrap",
@@ -405,12 +416,46 @@ function cloneProfile(profile: ProfileDefinition): ProfileDefinition {
     lookup_api: [...profile.lookup_api],
     warning_conditions: [...profile.warning_conditions],
     ai_policies: [...(profile.ai_policies ?? [])],
+    item_aliases: Object.fromEntries(
+      Object.entries(profile.item_aliases ?? {}).map(([canonical, aliases]) => [
+        canonical,
+        [...aliases],
+      ]),
+    ),
     rules: profile.rules.map((rule) => {
       const required = requiredFieldsOf(rule);
       const base = required ? { ...rule, required_fields: [...required] } : { ...rule };
       return { ...base, enabled: rule.enabled !== false };
     }),
   };
+}
+
+function aliasRowsFrom(aliases: Record<string, string[]>): AliasRow[] {
+  return Object.entries(aliases).map(([canonical, values]) => ({
+    canonical,
+    aliases: values.join(", "),
+  }));
+}
+
+function aliasesFromRows(rows: AliasRow[]): Record<string, string[]> {
+  const aliases: Record<string, string[]> = {};
+  rows.forEach((row) => {
+    const canonical = row.canonical.trim();
+    if (!canonical) {
+      return;
+    }
+    aliases[canonical] = row.aliases
+      .split(",")
+      .map((value) => value.trim())
+      .filter((value) => value.length > 0);
+  });
+  return aliases;
+}
+
+function normalizeAliases(
+  aliases: Record<string, string[]> | undefined,
+): Record<string, string[]> {
+  return aliasesFromRows(aliasRowsFrom(aliases ?? {}));
 }
 
 function normalizeProfile(draft: ProfileDefinition): ProfileDefinition {
@@ -424,6 +469,7 @@ function normalizeProfile(draft: ProfileDefinition): ProfileDefinition {
     warning_conditions: draft.warning_conditions.map((value) => value.trim()),
     lookup_api: draft.lookup_api.map((value) => value.trim()),
     ai_policies: (draft.ai_policies ?? []).map((value) => value.trim()),
+    item_aliases: normalizeAliases(draft.item_aliases),
     export_endpoint: draft.export_endpoint?.trim() ? draft.export_endpoint.trim() : null,
     rules: draft.rules.map((rule) => {
       const required = requiredFieldsOf(rule);
@@ -446,6 +492,23 @@ function duplicateValue(values: string[]): string | null {
     seen.add(value);
   }
   return null;
+}
+
+function validateAliasRows(rows: AliasRow[], t: Translate): Record<string, string> {
+  const errors: Record<string, string> = {};
+  if (rows.some((row) => !row.canonical.trim())) {
+    errors.item_aliases = t(
+      "Every alias row needs a canonical item name. Type a name or remove the blank row.",
+    );
+    return errors;
+  }
+  const repeated = duplicateValue(rows.map((row) => row.canonical.trim()).filter(Boolean));
+  if (repeated) {
+    errors.item_aliases = t("Duplicate canonical item: {value}. Each item is listed once.", {
+      value: repeated,
+    });
+  }
+  return errors;
 }
 
 function validateProfile(draft: ProfileDefinition, t: Translate): Record<string, string> {
@@ -639,6 +702,7 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [pendingSwitch, setPendingSwitch] = useState<PendingSwitch | null>(null);
   const [activeTab, setActiveTab] = useState<StudioTabId>("general");
+  const [aliasRows, setAliasRows] = useState<AliasRow[]>([]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -673,6 +737,13 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
       controller.abort();
     };
   }, [selectedId, loadAttempt]);
+
+  useEffect(() => {
+    const incoming = draft?.item_aliases ?? {};
+    if (JSON.stringify(aliasesFromRows(aliasRows)) !== JSON.stringify(incoming)) {
+      setAliasRows(aliasRowsFrom(incoming));
+    }
+  }, [draft?.item_aliases]);
 
   const currentProfile = profiles.find((profile) => profile.profile_id === selectedId) ?? null;
   const dirty = Boolean(draft && saved && JSON.stringify(draft) !== JSON.stringify(saved));
@@ -719,6 +790,25 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
       return;
     }
     updateDraft({ ai_policies: [...current, example] });
+  };
+
+  const updateAliasRows = (next: AliasRow[]) => {
+    setAliasRows(next);
+    updateDraft({ item_aliases: aliasesFromRows(next) });
+  };
+
+  const updateAliasRow = (index: number, patch: Partial<AliasRow>) => {
+    updateAliasRows(
+      aliasRows.map((row, rowIndex) => (rowIndex === index ? { ...row, ...patch } : row)),
+    );
+  };
+
+  const addAliasRow = () => {
+    updateAliasRows([...aliasRows, { canonical: "", aliases: "" }]);
+  };
+
+  const removeAliasRow = (index: number) => {
+    updateAliasRows(aliasRows.filter((_row, rowIndex) => rowIndex !== index));
   };
 
   const updateRuleName = (ruleIndex: number, value: string) => {
@@ -845,6 +935,7 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
     }
     const normalized = normalizeProfile(draft);
     const errors = validateProfile(normalized, t);
+    Object.assign(errors, validateAliasRows(aliasRows, t));
     setFieldErrors(errors);
     setServerError("");
     if (Object.keys(errors).length > 0) {
@@ -907,6 +998,7 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
     general: 0,
     rules: 0,
     integrations: 0,
+    ai: 0,
     schema: 0,
   };
   errorKeys.forEach((key) => {
@@ -916,6 +1008,7 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
     general: t("General & Fields"),
     rules: t("Rules & Focus"),
     integrations: t("Warnings & API"),
+    ai: t("AI Rule Assistant"),
     schema: t("Schema & Status Guide"),
   };
   const studioTabs: SubMenuTab[] = studioTabOrder.map((id) => ({
@@ -1453,6 +1546,106 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                   </div>
                 </div>
               </div>
+
+              <div className="card-section" style={groupStackStyle}>
+                <div style={rulesHeaderStyle}>
+                  <div>
+                    <h3 style={groupTitleStyle}>{t("Item aliases")}</h3>
+                    <p style={helpStyle}>
+                      {t(
+                        "Canonical item names and the other names reviewers use for them. AI suggestions and manual aliases are saved with the profile.",
+                      )}
+                    </p>
+                  </div>
+                  <span className="meta-chip">
+                    {t(aliasRows.length === 1 ? "{count} alias row" : "{count} alias rows", {
+                      count: aliasRows.length,
+                    })}
+                  </span>
+                </div>
+                {fieldErrors.item_aliases ? (
+                  <p id="profile-alias-error" style={errorTextStyle} role="alert">
+                    <AlertIcon style={errorIconStyle} />
+                    {fieldErrors.item_aliases}
+                  </p>
+                ) : null}
+                <div style={aliasListStyle} data-alias-list>
+                  {aliasRows.length === 0 ? (
+                    <p className="caption">
+                      {t("No item aliases yet. Add one when reviewers use a different name for an item.")}
+                    </p>
+                  ) : null}
+                  {aliasRows.map((row, index) => (
+                    <div key={index} style={rowStyle}>
+                      <div style={{ ...fieldStackStyle, ...growStyle }}>
+                        <label style={labelStyle} htmlFor={`profile-alias-${index}-canonical`}>
+                          {t("Canonical item")}
+                        </label>
+                        <input
+                          id={`profile-alias-${index}-canonical`}
+                          type="text"
+                          value={row.canonical}
+                          onChange={(event) =>
+                            updateAliasRow(index, { canonical: event.target.value })
+                          }
+                          aria-invalid={fieldErrors.item_aliases ? true : undefined}
+                          aria-describedby={fieldErrors.item_aliases ? "profile-alias-error" : undefined}
+                          disabled={saveState === "saving"}
+                          style={inputStyle(Boolean(fieldErrors.item_aliases))}
+                        />
+                      </div>
+                      <div style={{ ...fieldStackStyle, ...growStyle }}>
+                        <label style={labelStyle} htmlFor={`profile-alias-${index}-values`}>
+                          {t("Aliases (comma separated)")}
+                        </label>
+                        <input
+                          id={`profile-alias-${index}-values`}
+                          type="text"
+                          value={row.aliases}
+                          onChange={(event) => updateAliasRow(index, { aliases: event.target.value })}
+                          disabled={saveState === "saving"}
+                          style={inputStyle(false)}
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        className="button-secondary button-small"
+                        onClick={() => removeAliasRow(index)}
+                        aria-label={t("Remove alias {number}", { number: index + 1 })}
+                        disabled={saveState === "saving"}
+                      >
+                        {t("Remove")}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <div className="action-row">
+                  <button
+                    type="button"
+                    className="button-secondary button-small"
+                    onClick={addAliasRow}
+                    disabled={saveState === "saving"}
+                  >
+                    {t("Add alias")}
+                  </button>
+                </div>
+              </div>
+                </div>
+              ) : null}
+
+              {activeTab === "ai" ? (
+                <div
+                  id="profiles-studio-ai-panel"
+                  role="tabpanel"
+                  aria-labelledby="profiles-studio-ai-tab"
+                  data-profile-panel
+                  style={panelStackStyle}
+                >
+                  <ProfileAiAssistantTab
+                    profile={draft}
+                    disabled={saveState === "saving"}
+                    onApply={updateDraft}
+                  />
                 </div>
               ) : null}
 
