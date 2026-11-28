@@ -88,6 +88,7 @@ class AgentTriageService:
         documents: list[dict[str, Any]],
         hint_text: str | None = None,
         fixture_id: str | None = None,
+        locale: str = "en",
     ) -> dict[str, Any]:
         if not documents:
             raise ValueError("at least one document is required")
@@ -97,15 +98,24 @@ class AgentTriageService:
         classified = self._classify(documents, decoded, hint_text, fixture_id)
         roles = [item["detected_role"] for item in classified]
         profile_id = _profile_for(roles)
-        staged, auto_lookup_used, routing_reason = self._stage(profile_id, decoded, classified, fixture_id)
+        staged, auto_lookup_used, routing_reason = self._stage(profile_id, decoded, classified, fixture_id, locale)
         step = AgentStep(
             step_index=1,
             step_type="classify",
-            summary=f"Classified {len(classified)} unlabelled document(s) and routed them to {profile_id}",
+            summary=(
+                f"จัดประเภทเอกสารที่ยังไม่ระบุ {len(classified)} ฉบับและส่งต่อไปยัง {profile_id}"
+                if locale == "th"
+                else f"Classified {len(classified)} unlabelled document(s) and routed them to {profile_id}"
+            ),
             input_summary=", ".join(f"{item['filename']}={item['detected_role']}" for item in classified),
             output_summary=(
-                f"profile {profile_id}; automatic reference lookup "
-                f"{'used' if auto_lookup_used else 'not used'}; {routing_reason}"
+                f"โปรไฟล์ {profile_id}; การค้นหาข้อมูลอ้างอิงอัตโนมัติ"
+                f"{'ถูกใช้' if auto_lookup_used else 'ไม่ถูกใช้'}; {routing_reason}"
+                if locale == "th"
+                else (
+                    f"profile {profile_id}; automatic reference lookup "
+                    f"{'used' if auto_lookup_used else 'not used'}; {routing_reason}"
+                )
             ),
         )
         steps = self._prepend_classify_step(staged["inspection_id"], step)
@@ -207,18 +217,20 @@ class AgentTriageService:
         decoded: list[bytes],
         classified: list[dict[str, str]],
         fixture_id: str | None,
+        locale: str = "en",
     ) -> tuple[dict[str, Any], bool, str]:
         if profile_id == "IMAGE_VS_IMAGE":
-            return self._stage_billing(decoded, classified, fixture_id)
+            return self._stage_billing(decoded, classified, fixture_id, locale)
         if profile_id == "IMAGE_VS_API":
-            return self._stage_equipment(decoded)
-        return self._stage_material(decoded)
+            return self._stage_equipment(decoded, locale)
+        return self._stage_material(decoded, locale)
 
     def _stage_billing(
         self,
         decoded: list[bytes],
         classified: list[dict[str, str]],
         fixture_id: str | None,
+        locale: str = "en",
     ) -> tuple[dict[str, Any], bool, str]:
         if self.image_vs_image_service is None:
             raise ValueError("the IMAGE_VS_IMAGE service is unavailable")
@@ -233,30 +245,45 @@ class AgentTriageService:
             purchase_order,
             BILLING_FIXTURE,
             billing_note,
+            locale=locale,
         )
         auto_lookup_used = purchase_order is None and result.get("reference_source") == "mock_po_etl"
         roles = ", ".join(item["detected_role"] for item in classified)
-        reason = (
-            f"{len(classified)} document(s) classified as {roles} route to IMAGE_VS_IMAGE"
-            + (" with the missing purchase order fetched by the Mock PO ETL lookup" if auto_lookup_used else "")
-        )
+        if locale == "th":
+            reason = (
+                f"เอกสาร {len(classified)} ฉบับจัดประเภทเป็น {roles} และส่งต่อไปยัง IMAGE_VS_IMAGE"
+                + (" โดยค้นหาใบสั่งซื้อที่ขาดด้วย Mock PO ETL" if auto_lookup_used else "")
+            )
+        else:
+            reason = (
+                f"{len(classified)} document(s) classified as {roles} route to IMAGE_VS_IMAGE"
+                + (" with the missing purchase order fetched by the Mock PO ETL lookup" if auto_lookup_used else "")
+            )
         return result, auto_lookup_used, reason
 
-    def _stage_equipment(self, decoded: list[bytes]) -> tuple[dict[str, Any], bool, str]:
+    def _stage_equipment(self, decoded: list[bytes], locale: str = "en") -> tuple[dict[str, Any], bool, str]:
         if self.image_vs_api_service is None:
             raise ValueError("the IMAGE_VS_API service is unavailable")
-        result = self.image_vs_api_service.inspect(decoded[0], EQUIPMENT_CONTRACT, EQUIPMENT_FIXTURE)
+        result = self.image_vs_api_service.inspect(decoded[0], EQUIPMENT_CONTRACT, EQUIPMENT_FIXTURE, locale)
         return (
             result,
             False,
-            "an equipment return form routes to IMAGE_VS_API with the mock contract reference",
+            "แบบฟอร์มคืนอุปกรณ์ส่งต่อไปยัง IMAGE_VS_API พร้อมข้อมูลสัญญาจำลอง"
+            if locale == "th"
+            else "an equipment return form routes to IMAGE_VS_API with the mock contract reference",
         )
 
-    def _stage_material(self, decoded: list[bytes]) -> tuple[dict[str, Any], bool, str]:
+    def _stage_material(self, decoded: list[bytes], locale: str = "en") -> tuple[dict[str, Any], bool, str]:
         if self.image_to_record_service is None:
             raise ValueError("the IMAGE_TO_RECORD service is unavailable")
-        result = self.image_to_record_service.inspect(decoded[0])
-        return result, False, "a material request form routes to IMAGE_TO_RECORD"
+        result = self.image_to_record_service.inspect(decoded[0], locale)
+        return (
+            result,
+            False,
+            "แบบฟอร์มขอซื้อวัสดุส่งต่อไปยัง IMAGE_TO_RECORD"
+            if locale == "th"
+            else "a material request form routes to IMAGE_TO_RECORD",
+        )
 
     def _prepend_classify_step(self, inspection_id: str, step: AgentStep) -> list[dict[str, Any]]:
         record = self.repository.get_inspection(inspection_id)

@@ -615,3 +615,34 @@ def test_saved_item_alias_matches_an_abbreviated_invoice_item(tmp_path):
     quantity_check = next(item for item in after if item.rule_name == "quantity_match")
     assert item_check.status == CheckStatus.PASS
     assert quantity_check.status == CheckStatus.PASS
+
+
+def test_backdated_invoice_three_document_set_is_complete(tmp_path):
+    client, _ = profile_client(tmp_path)
+    for set_id in ("freight_note_mismatch", "backdated_invoice"):
+        files = generate_synthetic_billing_set(set_id, "png")
+        assert set(files) == {"billing_note", "invoice", "purchase_order"}
+
+    files = generate_synthetic_billing_set("backdated_invoice", "png")
+    response = post_three_document_inspection(client, "backdated_invoice", files)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["locale"] == "en"
+    assert "billing_note" in body["extracted_data"]
+    checks = {item["rule_name"]: item for item in body["checklist"]}
+    assert checks["billing_invoice_number_match"]["status"] == "PASS"
+    assert checks["billing_total_match"]["status"] == "PASS"
+    assert checks["total_match"]["status"] == "PASS"
+    anomaly = next(item for item in body["anomalies"] if item["code"] == "chronological_order_violation")
+    assert "2026-11-05" in anomaly["detail"]
+    assert "2026-11-12" in anomaly["detail"]
+
+
+def test_backdated_invoice_two_document_pair_still_works_without_a_billing_note(tmp_path):
+    client, _ = profile_client(tmp_path)
+
+    response = post_image_vs_image(client, fixture_id="backdated_invoice")
+
+    assert response.status_code == 200
+    assert "billing_note" not in response.json()["extracted_data"]

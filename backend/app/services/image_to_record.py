@@ -8,7 +8,7 @@ from backend.app.contracts import CheckStatus, ChecklistItem, InspectionResult, 
 from backend.app.profiles.registry import ProfileRegistry
 from backend.app.providers.interfaces import OCRProvider, ReasoningProvider
 from backend.app.repositories import SQLiteRepository
-from backend.app.services.agent_engine import InspectionAgentEngine
+from backend.app.services.agent_engine import InspectionAgentEngine, localize_checklist
 from backend.app.services.document_media import normalize_document_bytes
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -152,7 +152,7 @@ class ImageToRecordService:
             provider_mode=provider_mode,
         )
 
-    def inspect(self, image_bytes: bytes) -> dict[str, object]:
+    def inspect(self, image_bytes: bytes, locale: str = "en") -> dict[str, object]:
         started = time.perf_counter()
         image_bytes = normalize_document_bytes(image_bytes, "document image", strict_png_chunks=True)
         profile = self.profile_registry.load("IMAGE_TO_RECORD")
@@ -179,8 +179,8 @@ class ImageToRecordService:
                 if result.processing_node.startswith("live-ocr")
                 else "live-ocr+deterministic-checks"
             )
-        analysis = self.agent_engine.analyze(profile, result.extracted_data, checklist)
-        checklist = checklist + analysis.policy_items
+        analysis = self.agent_engine.analyze(profile, result.extracted_data, checklist, locale=locale)
+        checklist = localize_checklist(checklist, locale) + analysis.policy_items
         overall_status = OverallStatus.NEEDS_REVIEW if provider_error else result.overall_status
         if any(item.status != CheckStatus.PASS for item in analysis.policy_items):
             overall_status = OverallStatus.NEEDS_REVIEW
@@ -207,6 +207,7 @@ class ImageToRecordService:
         now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         inspection_id = str(uuid4())
         serialized_result = result.model_dump(mode="json")
+        serialized_result["locale"] = locale
         record = {
             "inspection_id": inspection_id,
             "profile_id": profile.profile_id.value,

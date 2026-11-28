@@ -152,26 +152,29 @@ def _anomaly_prompt(
     profile: ProfileDefinition,
     extracted_data: dict[str, Any],
     baseline_checklist: list[ChecklistItem],
+    locale: str = "en",
 ) -> str:
+    language = "Write every title, detail and remediation in Thai." if locale == "th" else "Write every title, detail and remediation in English."
     return (
         "Investigate one business document set for contextual anomalies that a fixed checklist "
         "would miss and return one JSON object and nothing else. The object carries anomalies, a "
         "list of objects with code, severity (WARNING or INFO), title, detail and evidence. Look for "
         "duplicate document numbers, contradictory dates, arithmetic drift, missing signatures, "
         "policy-like risks and any value that looks blurred or garbled. Do not repeat a checklist "
-        f"item that already passed. Profile fields: {', '.join(profile.fields)}. "
+        f"item that already passed. {language} Profile fields: {', '.join(profile.fields)}. "
         f"Extracted values: {json.dumps(extracted_data, ensure_ascii=False)}. "
         f"Checklist: {json.dumps([item.model_dump(mode='json') for item in baseline_checklist], ensure_ascii=False)}."
     )
 
 
-def _policy_prompt(profile: ProfileDefinition, extracted_data: dict[str, Any]) -> str:
+def _policy_prompt(profile: ProfileDefinition, extracted_data: dict[str, Any], locale: str = "en") -> str:
+    language = "Write every reason in Thai." if locale == "th" else "Write every reason in English."
     return (
         "Evaluate each natural-language inspection policy against the extracted document values "
         "and return one JSON object and nothing else. The object carries policies, a list of objects "
         "with policy_index (1-based), status (PASS, WARNING or FAIL) and reason. Use PASS only when "
         "the values clearly satisfy the policy, WARNING when the values are missing or unclear, and "
-        "FAIL when the values violate the policy. Policies: "
+        f"FAIL when the values violate the policy. {language} Policies: "
         f"{json.dumps(profile.ai_policies, ensure_ascii=False)}. "
         f"Extracted values: {json.dumps(extracted_data, ensure_ascii=False)}."
     )
@@ -182,13 +185,15 @@ def _memo_prompt(
     extracted_data: dict[str, Any],
     checklist: list[ChecklistItem],
     anomalies: list[dict[str, Any]],
+    locale: str = "en",
 ) -> str:
+    language = "Reply in Thai for every field." if locale == "th" else "Reply in English for every field."
     return (
         "Write the final investigation summary for one business document set and return one JSON "
         "object and nothing else. The object carries executive_summary, recommended_action and "
         "draft_vendor_memo. The summary names the document numbers and the specific issues, the "
         "action tells a person what to do next, and the memo is a polite vendor follow-up that a "
-        "person must review before it is sent. Never claim that the documents are approved. "
+        f"person must review before it is sent. Never claim that the documents are approved. {language} "
         f"Profile: {profile.name}. Extracted values: {json.dumps(extracted_data, ensure_ascii=False)}. "
         f"Checklist: {json.dumps([item.model_dump(mode='json') for item in checklist], ensure_ascii=False)}. "
         f"Anomalies: {json.dumps(anomalies, ensure_ascii=False)}."
@@ -661,6 +666,7 @@ class LiveOpenAIReasoningProvider(_OpenAICompatibleProvider):
         profile: ProfileDefinition,
         extracted_data: dict[str, Any],
         baseline_checklist: list[ChecklistItem],
+        locale: str = "en",
     ) -> list[dict[str, Any]]:
         if not self.configured:
             raise ValueError("the LLM endpoint is not configured")
@@ -669,7 +675,7 @@ class LiveOpenAIReasoningProvider(_OpenAICompatibleProvider):
                 "role": "system",
                 "content": "/no_think You investigate a business document set for contextual anomalies. Return only JSON.",
             },
-            {"role": "user", "content": f"/no_think {_anomaly_prompt(profile, extracted_data, baseline_checklist)}"},
+            {"role": "user", "content": f"/no_think {_anomaly_prompt(profile, extracted_data, baseline_checklist, locale)}"},
         ]
         content = self._post(
             messages,
@@ -710,6 +716,7 @@ class LiveOpenAIReasoningProvider(_OpenAICompatibleProvider):
         self,
         profile: ProfileDefinition,
         extracted_data: dict[str, Any],
+        locale: str = "en",
     ) -> list[dict[str, Any]]:
         if not profile.ai_policies:
             return []
@@ -720,7 +727,7 @@ class LiveOpenAIReasoningProvider(_OpenAICompatibleProvider):
                 "role": "system",
                 "content": "/no_think You evaluate natural-language inspection policies. Return only JSON.",
             },
-            {"role": "user", "content": f"/no_think {_policy_prompt(profile, extracted_data)}"},
+            {"role": "user", "content": f"/no_think {_policy_prompt(profile, extracted_data, locale)}"},
         ]
         content = self._post(
             messages,
@@ -756,6 +763,7 @@ class LiveOpenAIReasoningProvider(_OpenAICompatibleProvider):
         extracted_data: dict[str, Any],
         checklist: list[ChecklistItem],
         anomalies: list[dict[str, Any]],
+        locale: str = "en",
     ) -> dict[str, str]:
         if not self.configured:
             raise ValueError("the LLM endpoint is not configured")
@@ -766,7 +774,7 @@ class LiveOpenAIReasoningProvider(_OpenAICompatibleProvider):
             },
             {
                 "role": "user",
-                "content": f"/no_think {_memo_prompt(profile, extracted_data, checklist, anomalies)}",
+                "content": f"/no_think {_memo_prompt(profile, extracted_data, checklist, anomalies, locale)}",
             },
         ]
         content = self._post(

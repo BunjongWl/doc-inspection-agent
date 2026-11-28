@@ -500,3 +500,45 @@ def test_learn_corrections_on_a_cold_database_returns_empty_lists(client):
     assert body["suggestions"] == []
     assert body["summary"]
     assert client.get("/api/profiles/IMAGE_VS_IMAGE/learn-corrections?locale=fr").status_code == 422
+
+
+def test_synthesize_and_learn_corrections_in_thai_avoid_english_templates(client):
+    response = client.post(
+        "/api/profiles/IMAGE_TO_RECORD/synthesize",
+        json={
+            "prompt": "Travel and toll receipts must be attached; reject weekend dates and cap the total at 2,000 THB.",
+            "locale": "th",
+        },
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    policies = body["draft_profile"]["ai_policies"]
+    assert any("\u0e00" <= character <= "\u0e7f" for character in " ".join(policies))
+    serialized = json.dumps(body, ensure_ascii=False)
+    assert "Any document total must not exceed" not in serialized
+    assert "No weekend submission" not in serialized
+    draft = ProfileDefinition.model_validate(body["draft_profile"])
+    engine = InspectionAgentEngine(SQLiteRepository(str(client.app.state.settings.database_path)))
+    failing = engine.evaluate_policies(draft, {"date": "2026-11-28", "total": "2500.00"}, locale="th")
+    assert any(item.status == CheckStatus.FAIL for item in failing)
+    assert all(any("\u0e00" <= character <= "\u0e7f" for character in item.reason) for item in failing)
+
+    staged = stage_matching(client)
+    inspection_id = staged.json()["inspection_id"]
+    edited_items = [{"item_code": "DEMO-CABLE-001", "name": "Sample Cable Industrial", "quantity": 2}]
+    for _ in range(2):
+        edited = client.patch(
+            f"/api/inspections/{inspection_id}/fields",
+            json={"field": "invoice.items", "value": edited_items, "actor": "reviewer", "reason": "vendor naming"},
+        )
+        assert edited.status_code == 200
+    learned = client.get("/api/profiles/IMAGE_VS_IMAGE/learn-corrections?locale=th")
+
+    assert learned.status_code == 200
+    learned_body = learned.json()
+    suggestions = learned_body["suggestions"]
+    assert suggestions
+    assert all(any("\u0e00" <= character <= "\u0e7f" for character in item["title"]) for item in suggestions)
+    assert all(any("\u0e00" <= character <= "\u0e7f" for character in item["reason"]) for item in suggestions)
+    assert "correction(s) changed" not in json.dumps(learned_body, ensure_ascii=False)

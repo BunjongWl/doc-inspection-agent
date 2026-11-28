@@ -1,6 +1,6 @@
 import base64
 import binascii
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -17,6 +17,7 @@ class ImageVsImageRequest(BaseModel):
     billing_note_image_base64: str | None = Field(default=None, min_length=1)
     purchase_order_number: str | None = None
     fixture_id: str = Field(default="matching", min_length=1)
+    locale: Literal["th", "en"] = "en"
 
 
 class ImageVsAPIRequest(BaseModel):
@@ -25,6 +26,7 @@ class ImageVsAPIRequest(BaseModel):
     image_base64: str = Field(min_length=1)
     contract_no: str | None = None
     fixture_id: str = Field(default="matching", min_length=1)
+    locale: Literal["th", "en"] = "en"
 
 
 def create_inspection_router(service: ImageVsImageService) -> APIRouter:
@@ -37,7 +39,7 @@ def create_inspection_router(service: ImageVsImageService) -> APIRouter:
             invoice_image = base64.b64decode(payload.invoice_image_base64, validate=True)
             purchase_order_image = base64.b64decode(payload.purchase_order_image_base64, validate=True) if payload.purchase_order_image_base64 is not None else None
             billing_note_image = base64.b64decode(payload.billing_note_image_base64, validate=True) if payload.billing_note_image_base64 is not None else None
-            return service.inspect(invoice_image, purchase_order_image, payload.fixture_id, billing_note_image, payload.purchase_order_number)
+            return service.inspect(invoice_image, purchase_order_image, payload.fixture_id, billing_note_image, payload.purchase_order_number, payload.locale)
         except (binascii.Error, ValueError, ValidationError) as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
 
@@ -52,7 +54,7 @@ def create_image_vs_api_router(service: ImageVsAPIService) -> APIRouter:
         try:
             payload = ImageVsAPIRequest.model_validate(await request.json())
             image_bytes = base64.b64decode(payload.image_base64, validate=True)
-            return service.inspect(image_bytes, payload.contract_no, payload.fixture_id)
+            return service.inspect(image_bytes, payload.contract_no, payload.fixture_id, payload.locale)
         except (binascii.Error, ValueError, ValidationError) as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
 

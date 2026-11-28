@@ -351,3 +351,43 @@ def test_copilot_falls_back_to_the_deterministic_answer_when_the_provider_fails(
     assert memo["subject"]
     assert memo["body"]
     assert repository.list_audit_events("sample-inspection-046")[-1]["event_type"] == "memo_drafted"
+
+
+def test_triage_and_image_to_record_accept_a_thai_locale(tmp_path):
+    client = app_client(tmp_path)
+    documents = billing_documents("synthetic_set_1", 3)
+
+    response = client.post(
+        "/api/agent/triage",
+        json={"documents": documents, "fixture_id": "auto_billing_3doc", "locale": "th"},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["locale"] == "th"
+    assert any("\u0e00" <= character <= "\u0e7f" for character in body["triage"]["routing_reason"])
+    assert any("\u0e00" <= character <= "\u0e7f" for character in body["executive_brief_lines"][0])
+    assert "Primary finding:" not in json.dumps(body, ensure_ascii=False)
+
+    record = client.post(
+        "/api/inspections/image-to-record?locale=th",
+        content=valid_png(),
+        headers={"content-type": "image/png"},
+    )
+    assert record.status_code == 200
+    assert record.json()["locale"] == "th"
+    assert all(
+        any("\u0e00" <= character <= "\u0e7f" for character in item["reason"])
+        for item in record.json()["checklist"]
+    )
+    default_record = client.post(
+        "/api/inspections/image-to-record",
+        content=valid_png(),
+        headers={"content-type": "image/png"},
+    )
+    assert default_record.json()["locale"] == "en"
+
+    rejected = client.post(
+        "/api/agent/triage",
+        json={"documents": documents, "fixture_id": "auto_billing_3doc", "locale": "fr"},
+    )
+    assert rejected.status_code == 400

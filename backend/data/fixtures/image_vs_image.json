@@ -379,6 +379,22 @@
       },
       "provider": "mock-ocr"
     },
+    "backdated_invoice_billing_note": {
+      "profile_id": "IMAGE_VS_IMAGE",
+      "raw_text": "Synthetic billing note SYN-BN-202 for invoice SYN-INV-202 and purchase order SYN-PO-4500202 dated 2026-11-06; item BUY-MAT-903 Office Chair quantity 1; total 1070.00; signed",
+      "extracted_data": {
+        "billing_note_number": "SYN-BN-202",
+        "invoice_number": "SYN-INV-202",
+        "purchase_order_number": "SYN-PO-4500202",
+        "items": [
+          {"item_code": "BUY-MAT-903", "name": "Office Chair", "quantity": 1, "unit": "EA", "unit_price": "1000.00", "line_total": "1000.00"}
+        ],
+        "total": "1070.00",
+        "billing_date": "2026-11-06",
+        "signed": true
+      },
+      "provider": "mock-ocr"
+    },
     "backdated_invoice_invoice": {
       "profile_id": "IMAGE_VS_IMAGE",
       "raw_text": "Synthetic tax invoice SYN-INV-202 for purchase order SYN-PO-4500202 dated 2026-11-05; item BUY-MAT-903 Office Chair quantity 1; total 1070.00",

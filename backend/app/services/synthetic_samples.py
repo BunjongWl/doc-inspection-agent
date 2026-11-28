@@ -6,13 +6,21 @@ from pathlib import Path
 from backend.app.services.document_media import PNG_SIGNATURE
 
 
-SET_IDS = ("synthetic_set_1", "synthetic_set_2", "synthetic_set_3")
+SET_IDS = (
+    "synthetic_set_1",
+    "synthetic_set_2",
+    "synthetic_set_3",
+    "freight_note_mismatch",
+    "backdated_invoice",
+)
 DOCUMENTS = ("billing_note", "invoice", "purchase_order")
 DEFAULT_FIXTURE_PATH = Path(__file__).resolve().parents[2] / "data" / "fixtures" / "image_vs_image.json"
 HEADER_COLOURS = {
     "synthetic_set_1": (37, 99, 235),
     "synthetic_set_2": (5, 150, 105),
     "synthetic_set_3": (217, 119, 6),
+    "freight_note_mismatch": (124, 58, 237),
+    "backdated_invoice": (185, 28, 28),
 }
 
 

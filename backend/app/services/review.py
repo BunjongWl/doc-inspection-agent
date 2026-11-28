@@ -7,7 +7,7 @@ from backend.app.profiles.registry import ProfileRegistry
 from backend.app.providers.interfaces import OCRResult, ReasoningProvider
 from backend.app.providers.mock import MockReasoningProvider
 from backend.app.repositories import SQLiteRepository
-from backend.app.services.agent_engine import InspectionAgentEngine
+from backend.app.services.agent_engine import InspectionAgentEngine, localize_reason, localize_rule_name
 from backend.app.services.image_vs_api import ImageVsAPIService
 from backend.app.services.image_vs_image import ImageVsImageService
 
@@ -134,6 +134,29 @@ def _check_summary(checklist: list[dict[str, Any]]) -> tuple[int, int, list[dict
     return len(passed), len(checklist), unresolved
 
 
+def _issue_lines(checklist: list[dict[str, Any]], locale: str) -> list[str]:
+    if locale == "th":
+        return [
+            f"{localize_rule_name(str(item.get('rule_name') or ''), locale)}: "
+            f"{localize_reason(str(item.get('reason') or ''), locale)}"
+            for item in checklist
+        ]
+    return [f"{item['rule_name']}: {item['reason']}" for item in checklist]
+
+
+def _thai_brief_line(line: str) -> str:
+    text = line.strip()
+    if text.startswith("Risk "):
+        return f"ความเสี่ยง {text[len('Risk '):]}"
+    if text.startswith("Primary finding: "):
+        return f"ข้อค้นพบหลัก: {text[len('Primary finding: '):]}"
+    if text.startswith("Approver action before confirm: "):
+        return f"การดำเนินการก่อนยืนยัน: {text[len('Approver action before confirm: '):]}"
+    if any("\u0e00" <= character <= "\u0e7f" for character in text):
+        return text
+    return f"ข้อค้นพบ: {text}"
+
+
 class ReviewService:
     def __init__(
         self,
@@ -182,15 +205,16 @@ class ReviewService:
         )
         return self.get(inspection_id)
 
-    def recheck(self, inspection_id: str, actor: str) -> dict[str, Any]:
+    def recheck(self, inspection_id: str, actor: str, locale: str | None = None) -> dict[str, Any]:
         record = self._record_or_404(inspection_id)
         self._require_label(actor, "actor")
+        active_locale = locale or self._record_locale(record)
         original_values = record["result"].get("extracted_data", {})
         events = self.repository.list_audit_events(inspection_id)
         effective_values = self._human_values(original_values, events)
         profile = self.profile_registry.load(record["profile_id"])
         unresolved_fields = [field for field in self._required_fields(profile, record["mode"]) if self._missing(effective_values.get(field))]
-        checklist = self._recalculated_checklist(record, profile, effective_values, events)
+        checklist = self._recalculated_checklist(record, profile, effective_values, events, active_locale)
         unresolved_checks = [item["rule_name"] for item in checklist if item["status"] != "PASS"]
         status = "NEEDS_REVIEW" if unresolved_fields or unresolved_checks else "READY_TO_APPROVE"
         self.repository.set_inspection_status(inspection_id, status, self._now())
@@ -222,7 +246,9 @@ class ReviewService:
         unresolved = [field for field in self._required_fields(profile, record["mode"]) if self._missing(effective_values.get(field))]
         if unresolved:
             raise ReviewError(f"required values are unresolved: {', '.join(unresolved)}", 409)
-        checklist = self._recalculated_checklist(record, profile, effective_values, events)
+        checklist = self._recalculated_checklist(
+            record, profile, effective_values, events, self._record_locale(record)
+        )
         unresolved_checks = [item["rule_name"] for item in checklist if item["status"] != "PASS"]
         if unresolved_checks:
             raise ReviewError(f"checks are unresolved: {', '.join(unresolved_checks)}", 409)
@@ -406,7 +432,7 @@ class ReviewService:
         label = _document_label(effective_values)
         passed, total, unresolved = _check_summary(checklist)
         values = _value_summary(effective_values)
-        issues = [f"{item['rule_name']}: {item['reason']}" for item in unresolved]
+        issues = _issue_lines(unresolved, locale)
         lookup = findings.get("lookup") or {}
         duplicate_count = len(findings.get("duplicates") or [])
         math_count = len(findings.get("math") or [])
@@ -462,12 +488,19 @@ class ReviewService:
     ) -> dict[str, str]:
         label = _document_label(effective_values)
         passed, total, unresolved = _check_summary(checklist)
-        issues = [f"{item['rule_name']}: {item['reason']}" for item in unresolved]
+        issues = _issue_lines(unresolved, locale)
         warnings = [
             f"{item.get('title')}: {item.get('detail')}"
             for item in record["result"].get("anomalies") or []
             if item.get("severity") == "WARNING"
         ]
+        if locale == "th":
+            warnings = [
+                f"{localize_reason(str(item.get('title') or ''), locale)}: "
+                f"{localize_reason(str(item.get('detail') or ''), locale)}"
+                for item in record["result"].get("anomalies") or []
+                if item.get("severity") == "WARNING"
+            ]
         if not issues and not warnings:
             if locale == "th":
                 return {
@@ -495,7 +528,13 @@ class ReviewService:
             if isinstance(line, str) and line.strip()
         ]
         if risk != "LOW" and brief_lines:
-            numbered = f"{numbered}\n\nRisk level: {risk}\n" + "\n".join(brief_lines)
+            if locale == "th":
+                numbered = (
+                    f"{numbered}\n\nระดับความเสี่ยง: {risk}\n"
+                    + "\n".join(_thai_brief_line(line) for line in brief_lines)
+                )
+            else:
+                numbered = f"{numbered}\n\nRisk level: {risk}\n" + "\n".join(brief_lines)
         if locale == "th":
             if tone == "internal_escalation":
                 return {
@@ -578,6 +617,7 @@ class ReviewService:
         profile: ProfileDefinition,
         effective_values: dict[str, Any],
         events: list[dict[str, Any]] | None = None,
+        locale: str = "en",
     ) -> list[dict[str, Any]]:
         mode = record["mode"]
         if mode == "IMAGE_VS_IMAGE":
@@ -603,13 +643,29 @@ class ReviewService:
                     ),
                 )
             return self._with_policy_checks(
-                [item.model_dump(mode="json") for item in checklist], profile, effective_values
+                [
+                    {
+                        **item.model_dump(mode="json"),
+                        "reason": localize_reason(item.reason, locale),
+                    }
+                    for item in checklist
+                ],
+                profile,
+                effective_values,
+                locale,
             )
         if mode == "IMAGE_VS_API":
             return self._with_policy_checks(
-                [item.model_dump(mode="json") for item in self._image_vs_api_checklist(effective_values, profile)],
+                [
+                    {
+                        **item.model_dump(mode="json"),
+                        "reason": localize_reason(item.reason, locale),
+                    }
+                    for item in self._image_vs_api_checklist(effective_values, profile)
+                ],
                 profile,
                 effective_values,
+                locale,
             )
         stored_result = record["result"]
         ocr_result = OCRResult(
@@ -621,7 +677,16 @@ class ReviewService:
         )
         evaluated = self.reasoning_provider.evaluate(profile, ocr_result)
         return self._with_policy_checks(
-            [item.model_dump(mode="json") for item in evaluated.checklist], profile, effective_values
+            [
+                {
+                    **item.model_dump(mode="json"),
+                    "reason": localize_reason(item.reason, locale),
+                }
+                for item in evaluated.checklist
+            ],
+            profile,
+            effective_values,
+            locale,
         )
 
     def _with_policy_checks(
@@ -629,15 +694,20 @@ class ReviewService:
         checklist: list[dict[str, Any]],
         profile: ProfileDefinition,
         effective_values: dict[str, Any],
+        locale: str = "en",
     ) -> list[dict[str, Any]]:
         if not profile.ai_policies:
             return checklist
         existing = {item["rule_name"] for item in checklist}
-        for policy_item in self.agent_engine.evaluate_policies(profile, effective_values):
+        for policy_item in self.agent_engine.evaluate_policies(profile, effective_values, locale=locale):
             if policy_item.rule_name in existing:
                 continue
             checklist.append(policy_item.model_dump(mode="json"))
         return checklist
+
+    def _record_locale(self, record: dict[str, Any]) -> str:
+        locale = record["result"].get("locale")
+        return locale if locale in {"th", "en"} else "en"
 
     def _etl_refreshed_values(
         self, effective_values: dict[str, Any], events: list[dict[str, Any]], profile: ProfileDefinition

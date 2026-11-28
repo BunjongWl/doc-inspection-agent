@@ -21,7 +21,7 @@ from backend.app.profiles.registry import ProfileRegistry
 from backend.app.providers.interfaces import OCRProvider
 from backend.app.providers.mock import MockOCRProvider
 from backend.app.repositories import SQLiteRepository
-from backend.app.services.agent_engine import InspectionAgentEngine
+from backend.app.services.agent_engine import InspectionAgentEngine, localize_checklist
 from backend.app.services.document_media import normalize_document_bytes
 
 
@@ -62,6 +62,7 @@ class ImageVsImageService:
         fixture_id: str = "matching",
         billing_note_image: bytes | None = None,
         purchase_order_number: str | None = None,
+        locale: str = "en",
     ) -> dict[str, object]:
         started = time.perf_counter()
         invoice_image = normalize_document_bytes(invoice_image, "invoice image")
@@ -113,6 +114,7 @@ class ImageVsImageService:
                 ),
             )
         overall_status = OverallStatus.READY_TO_APPROVE if checklist and all(item.status == CheckStatus.PASS for item in checklist) else OverallStatus.NEEDS_REVIEW
+        checklist = localize_checklist(checklist, locale)
         elapsed = round(time.perf_counter() - started, 4)
         live = self.provider_mode == "live"
         processing_node = "live-ocr+deterministic-checks" if live else "mock-ocr+deterministic-checks"
@@ -135,7 +137,7 @@ class ImageVsImageService:
             overall_status = OverallStatus.READY_TO_APPROVE if checklist and all(item.status == CheckStatus.PASS for item in checklist) else OverallStatus.NEEDS_REVIEW
             if adjudicated:
                 processing_node = "live-ocr+live-reasoning"
-        analysis = self.agent_engine.analyze(profile, extracted_data, checklist)
+        analysis = self.agent_engine.analyze(profile, extracted_data, checklist, locale=locale)
         checklist = checklist + analysis.policy_items
         overall_status = OverallStatus.READY_TO_APPROVE if checklist and all(item.status == CheckStatus.PASS for item in checklist) else OverallStatus.NEEDS_REVIEW
         result = InspectionResult(
@@ -157,6 +159,8 @@ class ImageVsImageService:
         )
         now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         inspection_id = str(uuid4())
+        serialized = result.model_dump(mode="json")
+        serialized["locale"] = locale
         self.repository.initialize()
         self.repository.create_inspection(
             {
@@ -164,13 +168,13 @@ class ImageVsImageService:
                 "profile_id": profile.profile_id.value,
                 "mode": profile.mode.value,
                 "status": result.overall_status.value,
-                "result": result.model_dump(mode="json"),
+                "result": serialized,
                 "created_at": now,
                 "updated_at": now,
             }
         )
         return_payload: dict[str, object] = {
-            **result.model_dump(mode="json"),
+            **serialized,
             "inspection_id": inspection_id,
             "processing_source": "live-ocr" if live else "mock-ocr",
         }

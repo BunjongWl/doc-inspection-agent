@@ -481,3 +481,144 @@ def test_item_aliases_are_trimmed_deduplicated_and_reject_blank_entries():
     body["item_aliases"] = {"Spray Cleaner Industrial": ["   "]}
     with pytest.raises(ValidationError):
         ProfileDefinition.model_validate(body)
+
+
+def has_thai(value):
+    return isinstance(value, str) and any("\u0e00" <= character <= "\u0e7f" for character in value)
+
+
+def stage_three_document_fixture(client, fixture_id, locale="en"):
+    files = generate_synthetic_billing_set(fixture_id, "png")
+    return client.post(
+        "/api/inspections/image-vs-image",
+        json={
+            "fixture_id": fixture_id,
+            "locale": locale,
+            "billing_note_image_base64": encode(files["billing_note"]),
+            "invoice_image_base64": encode(files["invoice"]),
+            "purchase_order_image_base64": encode(files["purchase_order"]),
+        },
+    )
+
+
+def stage_thai_triage(client):
+    files = generate_synthetic_billing_set("synthetic_set_1", "png")
+    documents = [
+        {"filename": "scan-1.png", "content_type": "image/png", "data_base64": encode(files["billing_note"])},
+        {"filename": "scan-2.png", "content_type": "image/png", "data_base64": encode(files["invoice"])},
+        {"filename": "scan-3.png", "content_type": "image/png", "data_base64": encode(files["purchase_order"])},
+    ]
+    return client.post(
+        "/api/agent/triage",
+        json={"documents": documents, "fixture_id": "auto_billing_3doc", "locale": "th"},
+    )
+
+
+def test_thai_locale_localizes_freight_and_backdated_image_vs_image(tmp_path):
+    client = app_client(tmp_path)
+
+    for fixture_id in ("freight_note_mismatch", "backdated_invoice"):
+        response = stage_three_document_fixture(client, fixture_id, "th")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["locale"] == "th"
+        assert body["risk_level"] == "HIGH"
+        assert len(body["executive_brief_lines"]) == 3
+        for line in body["executive_brief_lines"]:
+            assert has_thai(line)
+        assert has_thai(body["executive_summary"])
+        assert has_thai(body["recommended_action"])
+        assert has_thai(body["draft_vendor_memo"])
+        assert "หัวเรื่อง:" in body["draft_vendor_memo"]
+        assert "เรียนผู้ขาย" in body["draft_vendor_memo"]
+        for anomaly in body["anomalies"]:
+            assert has_thai(anomaly["title"])
+            assert has_thai(anomaly["detail"])
+            if anomaly.get("remediation"):
+                assert has_thai(anomaly["remediation"])
+        for step in body["agent_steps"]:
+            assert has_thai(step["summary"])
+        for item in body["checklist"]:
+            assert has_thai(item["reason"])
+        text = json.dumps(body, ensure_ascii=False)
+        assert "Risk HIGH:" not in text
+        assert "Primary finding:" not in text
+        assert "Approver action before confirm:" not in text
+
+
+def test_thai_locale_localizes_triage_recheck_and_copilot(tmp_path):
+    client = app_client(tmp_path)
+    staged = stage_thai_triage(client)
+    assert staged.status_code == 200
+    body = staged.json()
+    inspection_id = body["inspection_id"]
+    assert has_thai(body["triage"]["routing_reason"])
+    assert has_thai(body["agent_steps"][0]["summary"])
+    assert has_thai(body["agent_steps"][0]["output_summary"])
+
+    rechecked = client.post(f"/api/inspections/{inspection_id}/recheck", json={"actor": "reviewer", "locale": "th"})
+    assert rechecked.status_code == 200
+    for item in rechecked.json()["checklist"]:
+        assert has_thai(item["reason"])
+    assert "Risk level:" not in rechecked.json()["checklist"][0]["reason"]
+
+    copilot = client.post(
+        f"/api/inspections/{inspection_id}/copilot",
+        json={"actor": "reviewer", "message": "ยอดรวมตรงหรือไม่", "locale": "th"},
+    )
+    assert copilot.status_code == 200
+    assert has_thai(copilot.json()["answer"])
+    assert "Primary finding:" not in copilot.json()["answer"]
+
+    memo = client.post(
+        f"/api/inspections/{inspection_id}/draft-memo",
+        json={"actor": "reviewer", "tone": "polite_vendor", "locale": "th"},
+    )
+    assert memo.status_code == 200
+    assert has_thai(memo.json()["subject"])
+    assert has_thai(memo.json()["body"])
+    assert has_thai(memo.json()["recommended_action"])
+    assert "Risk level:" not in memo.json()["body"]
+
+
+def test_duplicate_history_aggregates_to_one_anomaly_and_root_cause_ranks_first(tmp_path):
+    client = app_client(tmp_path)
+
+    for _ in range(3):
+        response = stage_three_document_fixture(client, "synthetic_set_1")
+        assert response.status_code == 200
+    duplicates = [item for item in response.json()["anomalies"] if item["code"] == "duplicate_document_history"]
+    assert len(duplicates) == 1
+    assert "2 stored inspection(s)" in duplicates[0]["detail"]
+
+    first = stage_three_document_fixture(client, "freight_note_mismatch")
+    second = stage_three_document_fixture(client, "freight_note_mismatch")
+    assert first.status_code == 200
+    assert second.status_code == 200
+    body = second.json()
+    duplicates = [item for item in body["anomalies"] if item["code"] == "duplicate_document_history"]
+    assert len(duplicates) == 1
+    assert "450.00" in body["executive_brief_lines"][1]
+    assert body["executive_brief_lines"][1].startswith("Primary finding: Total mismatch traced")
+
+
+def test_engine_accepts_a_thai_locale_without_changing_the_record_shape(tmp_path):
+    engine = InspectionAgentEngine(SQLiteRepository(str(tmp_path / "inspection.sqlite3")))
+    profile = ProfileDefinition.model_validate(load_profile("image_vs_api.json"))
+    checklist = [
+        ChecklistItem(
+            rule_name="asset_id_match",
+            doc_1_value="A-1",
+            reference_value="A-1",
+            status=CheckStatus.PASS,
+            reason="asset id matches",
+        )
+    ]
+
+    analysis = engine.analyze(profile, {"asset_id": "A-1"}, checklist, locale="th")
+
+    assert analysis.risk_level == "LOW"
+    assert len(analysis.executive_brief_lines) == 3
+    assert all(has_thai(line) for line in analysis.executive_brief_lines)
+    assert has_thai(analysis.executive_summary)
+    assert has_thai(analysis.steps[0].summary)

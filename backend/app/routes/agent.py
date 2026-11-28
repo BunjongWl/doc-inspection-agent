@@ -29,6 +29,7 @@ class TriageRequest(BaseModel):
     documents: list[TriageDocumentRequest] = Field(min_length=1, max_length=5)
     hint_text: str | None = None
     fixture_id: FixtureId | None = None
+    locale: Literal["th", "en"] = "en"
 
 
 class CopilotRequest(BaseModel):
@@ -78,6 +79,7 @@ def create_agent_router(triage_service: AgentTriageService, review_service: Revi
                 [document.model_dump() for document in payload.documents],
                 payload.hint_text,
                 payload.fixture_id,
+                payload.locale,
             )
         except (binascii.Error, ValidationError, ValueError) as error:
             raise HTTPException(status_code=400, detail=str(error)) from error

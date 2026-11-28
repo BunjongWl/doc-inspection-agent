@@ -17,7 +17,7 @@ from backend.app.providers.interfaces import OCRProvider
 from backend.app.providers.mock import MockOCRProvider
 from backend.app.providers.mock_reference import MockReferenceProvider
 from backend.app.repositories import SQLiteRepository
-from backend.app.services.agent_engine import InspectionAgentEngine
+from backend.app.services.agent_engine import InspectionAgentEngine, localize_checklist
 from backend.app.services.document_media import normalize_document_bytes
 
 
@@ -47,7 +47,7 @@ class ImageVsAPIService:
             provider_mode=provider_mode,
         )
 
-    def inspect(self, image_bytes: bytes, contract_no: str | None, fixture_id: str = "matching") -> dict[str, object]:
+    def inspect(self, image_bytes: bytes, contract_no: str | None, fixture_id: str = "matching", locale: str = "en") -> dict[str, object]:
         started = time.perf_counter()
         image_bytes = normalize_document_bytes(image_bytes, "return form image")
         profile = self.profile_registry.load("IMAGE_VS_API")
@@ -79,8 +79,9 @@ class ImageVsAPIService:
                 ),
             )
         overall_status = OverallStatus.READY_TO_APPROVE if all(item.status == CheckStatus.PASS for item in checklist) else OverallStatus.NEEDS_REVIEW
+        checklist = localize_checklist(checklist, locale)
         live = self.provider_mode == "live"
-        analysis = self.agent_engine.analyze(profile, extracted, checklist)
+        analysis = self.agent_engine.analyze(profile, extracted, checklist, locale=locale)
         checklist = checklist + analysis.policy_items
         overall_status = OverallStatus.READY_TO_APPROVE if checklist and all(item.status == CheckStatus.PASS for item in checklist) else OverallStatus.NEEDS_REVIEW
         result = InspectionResult(
@@ -102,6 +103,8 @@ class ImageVsAPIService:
         )
         now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         inspection_id = str(uuid4())
+        serialized = result.model_dump(mode="json")
+        serialized["locale"] = locale
         self.repository.initialize()
         self.repository.create_inspection(
             {
@@ -109,13 +112,13 @@ class ImageVsAPIService:
                 "profile_id": profile.profile_id.value,
                 "mode": profile.mode.value,
                 "status": result.overall_status.value,
-                "result": result.model_dump(mode="json"),
+                "result": serialized,
                 "created_at": now,
                 "updated_at": now,
             }
         )
         return {
-            **result.model_dump(mode="json"),
+            **serialized,
             "inspection_id": inspection_id,
             "processing_source": "live-ocr" if live else ocr_result.provider,
             "reference_source": "mock_reference",

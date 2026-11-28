@@ -96,10 +96,10 @@ class ProfileAssistantService:
                     draft = live.get("draft_profile") if isinstance(live.get("draft_profile"), dict) else live
                     source = "live"
         if draft is None:
-            draft = self._deterministic_draft(profile, text)
+            draft = self._deterministic_draft(profile, text, locale)
         validated = self._validated_draft(profile, draft)
         if validated is None:
-            draft = self._deterministic_draft(profile, text)
+            draft = self._deterministic_draft(profile, text, locale)
             validated = self._validated_draft(profile, draft)
             source = "deterministic"
         draft_payload = validated.model_dump(mode="json")
@@ -153,7 +153,7 @@ class ProfileAssistantService:
                     if isinstance(live.get("summary"), str) and live["summary"].strip():
                         live_summary = live["summary"].strip()
         if not suggestions:
-            suggestions = self._deterministic_suggestions(patterns)
+            suggestions = self._deterministic_suggestions(patterns, locale)
         if locale == "th":
             if edits:
                 summary = (
@@ -190,38 +190,59 @@ class ProfileAssistantService:
         except ValidationError:
             return None
 
-    def _deterministic_draft(self, profile: ProfileDefinition, text: str) -> dict[str, Any]:
+    def _deterministic_draft(self, profile: ProfileDefinition, text: str, locale: str = "en") -> dict[str, Any]:
+        thai = locale == "th"
         payload = profile.model_dump(mode="json")
         policies = list(payload.get("ai_policies") or [])
         warnings = list(payload.get("warning_conditions") or [])
         lowered = text.casefold()
         cap = _cap_value(text)
         if cap is not None and any(token in lowered for token in CAP_TOKENS):
-            policy = f"Any document total must not exceed {cap} THB."
+            policy = (
+                f"ยอดรวมของเอกสารต้องไม่เกิน {cap} บาท"
+                if thai
+                else f"Any document total must not exceed {cap} THB."
+            )
             if policy not in policies:
                 policies.append(policy)
             if "policy_limit_exceeded" not in warnings:
                 warnings.append("policy_limit_exceeded")
         if any(token in lowered for token in WEEKEND_TOKENS):
-            policy = "No weekend submission: documents dated Saturday or Sunday must be rejected."
+            policy = (
+                "ห้ามส่งเบิกเอกสารที่ลงวันที่วันเสาร์หรือวันอาทิตย์"
+                if thai
+                else "No weekend submission: documents dated Saturday or Sunday must be rejected."
+            )
             if policy not in policies:
                 policies.append(policy)
             if "weekend_date" not in warnings:
                 warnings.append("weekend_date")
         if any(token in lowered for token in SIGNATURE_TOKENS):
-            policy = "A signature must be present on every submitted document."
+            policy = (
+                "เอกสารทุกฉบับต้องมีลายเซ็นผู้มีอำนาจครบถ้วน"
+                if thai
+                else "A signature must be present on every submitted document."
+            )
             if policy not in policies:
                 policies.append(policy)
             if "signature_unclear" not in warnings:
                 warnings.append("signature_unclear")
         if any(token in lowered for token in TRAVEL_TOKENS):
-            policy = "Travel, toll and fuel receipts must be attached to every claim."
+            policy = (
+                "การเบิกค่าเดินทาง ทางด่วน และค่าน้ำมันต้องแนบใบเสร็จครบทุกครั้ง"
+                if thai
+                else "Travel, toll and fuel receipts must be attached to every claim."
+            )
             if policy not in policies:
                 policies.append(policy)
             if "missing_attachment" not in warnings:
                 warnings.append("missing_attachment")
         if not policies:
-            policies.append(f"Follow the stated rule: {text[:200]}")
+            policies.append(
+                f"ปฏิบัติตามกฎที่ระบุ: {text[:200]}"
+                if thai
+                else f"Follow the stated rule: {text[:200]}"
+            )
         payload["ai_policies"] = policies
         payload["warning_conditions"] = warnings
         return payload
@@ -249,7 +270,8 @@ class ProfileAssistantService:
                 entry["inspection_ids"].append(inspection_id)
         return sorted(grouped.values(), key=lambda entry: (-entry["count"], entry["field"]))
 
-    def _deterministic_suggestions(self, patterns: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    def _deterministic_suggestions(self, patterns: list[dict[str, Any]], locale: str = "en") -> list[dict[str, Any]]:
+        thai = locale == "th"
         suggestions: list[dict[str, Any]] = []
         for index, pattern in enumerate(patterns[:10], start=1):
             field_name = _text(pattern.get("field"))
@@ -259,16 +281,26 @@ class ProfileAssistantService:
             canonical = canonical_names[0] if canonical_names else _text(pattern.get("edited_value"))
             alias = alias_names[0] if alias_names else _text(pattern.get("original_value"))
             fallback = _signature(pattern.get("edited_value"))
-            reason = (
-                f"{pattern['count']} correction(s) changed {field_name or 'a field'} from "
-                f"{_signature(pattern.get('original_value'))} to {_signature(pattern.get('edited_value'))}"
-            )
+            if thai:
+                reason = (
+                    f"มีการแก้ไข {pattern['count']} ครั้ง เปลี่ยน {field_name or 'ฟิลด์'} จาก "
+                    f"{_signature(pattern.get('original_value'))} เป็น {_signature(pattern.get('edited_value'))}"
+                )
+            else:
+                reason = (
+                    f"{pattern['count']} correction(s) changed {field_name or 'a field'} from "
+                    f"{_signature(pattern.get('original_value'))} to {_signature(pattern.get('edited_value'))}"
+                )
             if canonical and alias and ("item" in lowered or "name" in lowered or "description" in lowered):
                 suggestions.append(
                     {
                         "suggestion_id": f"learn-{index}",
                         "kind": "item_alias",
-                        "title": f"Treat '{alias}' as an alias of '{canonical}'",
+                        "title": (
+                            f"ถือว่า '{alias}' เป็นชื่อเรียกเดียวกับ '{canonical}'"
+                            if thai
+                            else f"Treat '{alias}' as an alias of '{canonical}'"
+                        ),
                         "reason": reason,
                         "canonical_item": canonical,
                         "alias_value": alias,
@@ -279,9 +311,17 @@ class ProfileAssistantService:
                     {
                         "suggestion_id": f"learn-{index}",
                         "kind": "ai_policy",
-                        "title": f"Codify the repeated '{field_name}' correction as a policy",
+                        "title": (
+                            f"กำหนดการแก้ไข '{field_name}' ที่เกิดซ้ำเป็นนโยบาย"
+                            if thai
+                            else f"Codify the repeated '{field_name}' correction as a policy"
+                        ),
                         "reason": reason,
-                        "policy_text": f"{field_name or 'This field'} must be {canonical or fallback or 'corrected'} as reviewed",
+                        "policy_text": (
+                            f"{field_name or 'ฟิลด์นี้'} ต้องเป็น {canonical or fallback or 'ค่าที่ตรวจแก้'} ตามที่ตรวจสอบ"
+                            if thai
+                            else f"{field_name or 'This field'} must be {canonical or fallback or 'corrected'} as reviewed"
+                        ),
                     }
                 )
             else:
@@ -289,9 +329,17 @@ class ProfileAssistantService:
                     {
                         "suggestion_id": f"learn-{index}",
                         "kind": "warning_condition",
-                        "title": f"Watch for the repeated '{field_name}' correction",
+                        "title": (
+                            f"เฝ้าระวังการแก้ไข '{field_name}' ที่เกิดซ้ำ"
+                            if thai
+                            else f"Watch for the repeated '{field_name}' correction"
+                        ),
                         "reason": reason,
-                        "warning_text": f"{field_name or 'This field'} was repeatedly corrected to {canonical or fallback or 'a reviewed value'}",
+                        "warning_text": (
+                            f"{field_name or 'ฟิลด์นี้'} ถูกแก้ไขซ้ำเป็น {canonical or fallback or 'ค่าที่ตรวจแก้'}"
+                            if thai
+                            else f"{field_name or 'This field'} was repeatedly corrected to {canonical or fallback or 'a reviewed value'}"
+                        ),
                     }
                 )
         return suggestions

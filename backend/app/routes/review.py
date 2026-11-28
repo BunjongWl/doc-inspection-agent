@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
@@ -19,6 +19,7 @@ class RecheckRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     actor: str = Field(min_length=1)
+    locale: Literal["th", "en"] | None = None
 
 
 class ConfirmationRequest(BaseModel):
@@ -52,7 +53,7 @@ def create_review_router(service: ReviewService) -> APIRouter:
 
     @router.post("/{inspection_id}/recheck")
     def recheck(inspection_id: str, request: RecheckRequest) -> dict[str, Any]:
-        return run(service.recheck, inspection_id, request.actor)
+        return run(service.recheck, inspection_id, request.actor, request.locale)
 
     @router.post("/{inspection_id}/confirm")
     def confirm(inspection_id: str, request: ConfirmationRequest) -> dict[str, Any]:
