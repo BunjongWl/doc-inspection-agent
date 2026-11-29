@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 
+import { InfoTooltip } from "@/components/InfoTooltip";
 import { SubMenuBar, type SubMenuTab } from "@/components/SubMenuBar";
 import type { StatusKind } from "@/components/StatusBadge";
 import {
@@ -20,6 +21,7 @@ type AgentInsightsPanelProps = {
   inspection: InspectionResult;
   actor: string;
   auditEvents: AuditEvent[];
+  initialTab?: InsightsTab;
   onAuditEvents: (events: AuditEvent[]) => void;
 };
 
@@ -431,10 +433,11 @@ export function AgentInsightsPanel({
   inspection,
   actor,
   auditEvents,
+  initialTab = "trace",
   onAuditEvents,
 }: AgentInsightsPanelProps) {
   const { locale, t } = useLanguage();
-  const [active, setActive] = useState<InsightsTab>("trace");
+  const [active, setActive] = useState<InsightsTab>(initialTab);
   const [tone, setTone] = useState<MemoTone>("polite_vendor");
   const [memo, setMemo] = useState(inspection.draft_vendor_memo ?? "");
   const [memoSubject, setMemoSubject] = useState("");
@@ -568,14 +571,16 @@ export function AgentInsightsPanel({
     <section style={styles.panel} aria-labelledby="agent-insights-title" data-agent-insights>
       <div style={styles.headRow}>
         <div style={styles.headingGroup}>
-          <h3 style={styles.subheading} id="agent-insights-title">
-            {t("AI Agent insights")}
-          </h3>
-          <p style={styles.note}>
-            {t(
-              "The Agent's summary, reasoning trace, anomalies, vendor memo and grounded answers. Nothing here confirms or exports a record.",
-            )}
-          </p>
+          <div className="heading-with-info">
+            <h3 style={styles.subheading} id="agent-insights-title">
+              {t("AI Agent insights")}
+            </h3>
+            <InfoTooltip label={t("AI Agent insights")}>
+              {t(
+                "The Agent's summary, reasoning trace, anomalies, vendor memo and grounded answers. Nothing here confirms or exports a record.",
+              )}
+            </InfoTooltip>
+          </div>
         </div>
       </div>
 
@@ -622,25 +627,27 @@ export function AgentInsightsPanel({
             </div>
           ) : null}
 
-          <div style={styles.summaryGrid}>
-            <div style={styles.block}>
-              <h4 style={styles.blockTitle}>{t("Executive summary")}</h4>
-              <p style={styles.text}>
-                {inspection.executive_summary && inspection.executive_summary.trim().length > 0
-                  ? localizeBackendText(inspection.executive_summary, locale)
-                  : t("No executive summary was recorded for this run.")}
-              </p>
-            </div>
+          {briefLines.length > 0 ? null : (
+            <div style={styles.summaryGrid}>
+              <div style={styles.block}>
+                <h4 style={styles.blockTitle}>{t("Executive summary")}</h4>
+                <p style={styles.text}>
+                  {inspection.executive_summary && inspection.executive_summary.trim().length > 0
+                    ? localizeBackendText(inspection.executive_summary, locale)
+                    : t("No executive summary was recorded for this run.")}
+                </p>
+              </div>
 
-            <div style={styles.block}>
-              <h4 style={styles.blockTitle}>{t("Recommended action")}</h4>
-              <p style={styles.strongText}>
-                {inspection.recommended_action && inspection.recommended_action.trim().length > 0
-                  ? localizeBackendText(inspection.recommended_action, locale)
-                  : t("No recommended action was recorded for this run.")}
-              </p>
+              <div style={styles.block}>
+                <h4 style={styles.blockTitle}>{t("Recommended action")}</h4>
+                <p style={styles.strongText}>
+                  {inspection.recommended_action && inspection.recommended_action.trim().length > 0
+                    ? localizeBackendText(inspection.recommended_action, locale)
+                    : t("No recommended action was recorded for this run.")}
+                </p>
+              </div>
             </div>
-          </div>
+          )}
 
           <div style={styles.block}>
             <div style={styles.blockHead}>
@@ -779,7 +786,7 @@ export function AgentInsightsPanel({
           <div style={styles.actionRow}>
             <button
               type="button"
-              className="button-secondary"
+              className="button-primary"
               disabled={memoBusy}
               onClick={() => void generateMemo()}
               data-agent-memo-generate

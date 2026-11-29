@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { AppShell } from "@/components/AppShell";
 import { CsvExportPanel } from "@/components/CsvExportPanel";
+import { InfoTooltip } from "@/components/InfoTooltip";
 import { SubMenuBar, type SubMenuTab } from "@/components/SubMenuBar";
 import { useLanguage } from "@/lib/i18n";
 
@@ -20,15 +21,17 @@ export default function ExportsPage() {
 
   return (
     <AppShell active="exports">
-      <div className="section-stack">
+      <div className="section-stack section-stack--compact">
         <header className="page-heading">
           <p className="eyebrow">{t("Export workspace")}</p>
-          <h1 className="page-title">{t("CSV and JSON API exports")}</h1>
-          <p className="page-lead">
-            {t(
-              "Download the confirmed records as a CSV table or pull them as a JSON API feed. Only records a person confirmed appear here.",
-            )}
-          </p>
+          <div className="heading-with-info">
+            <h1 className="page-title">{t("CSV and JSON API exports")}</h1>
+            <InfoTooltip label={t("CSV and JSON API exports")}>
+              {t(
+                "Download the confirmed records as a CSV table or pull them as a JSON API feed. Only records a person confirmed appear here.",
+              )}
+            </InfoTooltip>
+          </div>
         </header>
 
         <SubMenuBar

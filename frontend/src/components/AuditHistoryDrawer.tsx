@@ -2,8 +2,9 @@
 
 import { useState, type CSSProperties } from "react";
 
+import { InfoTooltip } from "@/components/InfoTooltip";
 import { describeValue, formatRuleName, type AuditEvent } from "@/lib/api";
-import { useLanguage, type Translate } from "@/lib/i18n";
+import { localizeFieldPath, useLanguage, type Translate } from "@/lib/i18n";
 import { tokens } from "@/styles/tokens";
 
 const styles = {
@@ -150,10 +151,10 @@ function displayText(value: unknown, t: Translate) {
   return describeValue(value);
 }
 
-function detailText(event: AuditEvent, t: Translate) {
+function detailText(event: AuditEvent, t: Translate, locale: "en" | "th") {
   const details = event.details;
   if (event.event_type === "field_edited") {
-    const field = typeof details.field === "string" ? formatRuleName(details.field) : t("Field");
+    const field = typeof details.field === "string" ? localizeFieldPath(details.field, locale) : t("Field");
     const reason = typeof details.reason === "string" ? details.reason : t("No reason recorded");
     return t("{field}: {from} to {to}. Reason: {reason}", {
       field,
@@ -200,9 +201,14 @@ export function AuditHistoryDrawer({ events }: { events: AuditEvent[] }) {
 
   return (
     <section style={styles.drawer} aria-labelledby="audit-title">
-      <h3 className="section-title" id="audit-title" style={{ marginBottom: tokens.space.x2 }}>
-        {t("Audit trail")}
-      </h3>
+      <div className="heading-with-info" style={{ marginBottom: tokens.space.x2 }}>
+        <h3 className="section-title" id="audit-title">
+          {t("Audit trail")}
+        </h3>
+        <InfoTooltip label={t("Audit trail")}>
+          {t("No events yet. Field edits, rechecks and the final decision appear here, newest last.")}
+        </InfoTooltip>
+      </div>
       <button
         type="button"
         style={styles.toggle}
@@ -235,14 +241,14 @@ export function AuditHistoryDrawer({ events }: { events: AuditEvent[] }) {
                   <p style={styles.itemMeta}>
                     {eventTime(event.occurred_at, locale)} · {event.actor}
                   </p>
-                  <p style={styles.itemText}>{detailText(event, t)}</p>
+                  <p style={styles.itemText}>{detailText(event, t, locale)}</p>
                 </div>
               </li>
             ))}
           </ol>
         ) : (
           <p id="audit-history" style={styles.empty}>
-            {t("No events yet. Field edits, rechecks and the final decision appear here, newest last.")}
+            {t("No events yet.")}
           </p>
         )
       ) : null}

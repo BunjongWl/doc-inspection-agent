@@ -1,9 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState, type CSSProperties } from "react";
 
 import { AgentInsightsPanel } from "@/components/AgentInsightsPanel";
 import { AuditHistoryDrawer } from "@/components/AuditHistoryDrawer";
+import { InfoTooltip } from "@/components/InfoTooltip";
+import { SubMenuBar, type SubMenuTab } from "@/components/SubMenuBar";
 import { StatusBadge, type StatusKind } from "@/components/StatusBadge";
 import {
   ApiError,
@@ -18,6 +21,7 @@ import {
   type ProfileDefinition,
   type ReviewPayload,
   type ReviewStatus,
+  type TriageSummary,
 } from "@/lib/api";
 import {
   localizeBackendText,
@@ -34,6 +38,7 @@ import { tokens } from "@/styles/tokens";
 type InspectionReviewPanelProps = {
   inspection: InspectionResult;
   profile: ProfileDefinition | null;
+  triage?: TriageSummary | null;
   onStatusChange?: (status: ReviewStatus) => void;
   onChecklistChange?: (checklist: ChecklistItem[]) => void;
 };
@@ -42,11 +47,134 @@ type LoadState = "loading" | "ready" | "error";
 
 type BusyAction = "edit" | "recheck" | "confirm" | null;
 
+type ReviewSubView = "summary" | "fields" | "memo";
+
 const styles = {
   body: {
     display: "flex",
     flexDirection: "column" as const,
     gap: tokens.space.x4,
+    minWidth: 0,
+  },
+  reviewerBar: {
+    display: "flex",
+    flexWrap: "wrap" as const,
+    alignItems: "center",
+    gap: tokens.space.x2,
+    marginTop: tokens.space.x3,
+    paddingTop: tokens.space.x3,
+    borderTop: `1px solid ${tokens.color.border}`,
+    minWidth: 0,
+  },
+  reviewerLabel: {
+    display: "inline-flex",
+    flex: "none",
+    alignItems: "center",
+    gap: tokens.space.x2,
+    minWidth: 0,
+  },
+  reviewerInput: {
+    flex: "1 1 220px",
+    minWidth: 0,
+    minHeight: tokens.control.compactHeight,
+    padding: `${tokens.space.x1} ${tokens.space.x3}`,
+    border: `1px solid ${tokens.color.border}`,
+    borderRadius: tokens.radius.control,
+    background: tokens.color.surface,
+    color: tokens.color.ink,
+    fontSize: tokens.type.body.size,
+    fontWeight: tokens.type.body.weight,
+    lineHeight: tokens.type.body.lineHeight,
+    fontFamily: "inherit",
+  },
+  riskBlock: {
+    display: "flex",
+    flexDirection: "column" as const,
+    gap: tokens.space.x2,
+    minWidth: 0,
+  },
+  riskHead: {
+    display: "flex",
+    flexWrap: "wrap" as const,
+    alignItems: "center",
+    gap: tokens.space.x2,
+    minWidth: 0,
+  },
+  riskTitle: {
+    margin: 0,
+    fontSize: tokens.type.body.size,
+    fontWeight: 600,
+    lineHeight: tokens.type.sectionTitle.lineHeight,
+    color: tokens.color.ink,
+  },
+  briefList: {
+    display: "flex",
+    flexDirection: "column" as const,
+    gap: tokens.space.x1,
+    margin: 0,
+    paddingLeft: tokens.space.x4,
+    minWidth: 0,
+  },
+  briefItem: {
+    margin: 0,
+    overflowWrap: "anywhere" as const,
+    fontSize: tokens.type.caption.size,
+    fontWeight: tokens.type.body.weight,
+    lineHeight: 1.4,
+    color: tokens.color.ink,
+  },
+  anomalyFrame: {
+    maxHeight: "220px",
+    overflowY: "scroll" as const,
+    padding: tokens.space.x2,
+    border: `1px solid ${tokens.color.border}`,
+    borderRadius: tokens.radius.control,
+    scrollbarWidth: "thin" as const,
+    minWidth: 0,
+  },
+  anomalyList: {
+    display: "flex",
+    flexDirection: "column" as const,
+    gap: tokens.space.x2,
+    margin: 0,
+    padding: 0,
+    listStyle: "none",
+  },
+  anomalyRow: {
+    display: "flex",
+    flexDirection: "column" as const,
+    gap: tokens.space.x1,
+    paddingBottom: tokens.space.x2,
+    borderBottom: `1px solid ${tokens.color.border}`,
+    minWidth: 0,
+  },
+  anomalyHead: {
+    display: "flex",
+    flexWrap: "wrap" as const,
+    alignItems: "center",
+    gap: tokens.space.x2,
+    minWidth: 0,
+  },
+  anomalyTitle: {
+    margin: 0,
+    overflowWrap: "anywhere" as const,
+    fontSize: tokens.type.body.size,
+    fontWeight: 600,
+    lineHeight: tokens.type.caption.lineHeight,
+    color: tokens.color.ink,
+  },
+  summaryText: {
+    margin: 0,
+    overflowWrap: "anywhere" as const,
+    fontSize: tokens.type.caption.size,
+    fontWeight: tokens.type.caption.weight,
+    lineHeight: tokens.type.caption.lineHeight,
+    color: tokens.color.inkSecondary,
+  },
+  metadataList: {
+    display: "flex",
+    flexDirection: "column" as const,
+    gap: tokens.space.x1,
     minWidth: 0,
   },
   summaryGrid: {
@@ -577,6 +705,7 @@ function errorMessage(error: unknown, t: Translate) {
 export function InspectionReviewPanel({
   inspection,
   profile,
+  triage,
   onStatusChange,
   onChecklistChange,
 }: InspectionReviewPanelProps) {
@@ -600,6 +729,7 @@ export function InspectionReviewPanel({
   const [conflict, setConflict] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<BusyAction>(null);
+  const [subView, setSubView] = useState<ReviewSubView>("summary");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -773,6 +903,7 @@ export function InspectionReviewPanel({
     } catch (error: unknown) {
       if (error instanceof ApiError && error.status === 409) {
         setConflict(error.message);
+        setSubView("fields");
       } else {
         setConfirmError(errorMessage(error, t));
       }
@@ -844,426 +975,564 @@ export function InspectionReviewPanel({
   ).length;
   const selectedFieldValue = review.human_values[editField];
   const selectedBooleanField = isBooleanEditorField(editField, selectedFieldValue);
+  const anomalies = original.anomalies ?? [];
+  const briefLines = original.executive_brief_lines ?? [];
+  const showEditFields = conflict !== null || passing < checklist.length || !checklistFresh;
+  const reviewTabs: SubMenuTab[] = [
+    { id: "summary", label: "Summary & Confirm" },
+    { id: "fields", label: "Fields & Edit", count: extractedFields.length },
+    { id: "memo", label: "AI Memo & Copilot", count: anomalies.length > 0 ? anomalies.length : undefined },
+  ];
 
   return (
     <section className="card" aria-labelledby="review-title" aria-busy={busy !== null}>
-      <div className="card-body">
+      <div className="card-body card-body--compact">
         <div className="section-heading">
           <div style={{ minWidth: 0 }}>
-            <h2 className="section-title" id="review-title">
-              {t("Inspection review")}
-            </h2>
-            <p className="section-note">
-              {t(
-                "A person decides here. The AI result stays visible, and nothing is confirmed until the profile action is pressed.",
-              )}
-            </p>
+            <div className="heading-with-info">
+              <h2 className="section-title" id="review-title">
+                {t("Inspection review")}
+              </h2>
+              <InfoTooltip label={t("Inspection metadata")}>
+                <span style={styles.metadataList}>
+                  <span>
+                    {t("Inspection ID")}: <span className="identifier">{review.inspection_id}</span>
+                  </span>
+                  <span>
+                    {t("Mode")}: {localizeMode(original.mode, locale)}
+                  </span>
+                  <span>
+                    {t("Checks passing")}: {t("{passing} of {total}", { passing, total: checklist.length })}
+                  </span>
+                  <span>
+                    {t("Processing")}: {localizeBackendText(original.processing_node, locale)}
+                  </span>
+                  <span>
+                    {t("Latency")}: {latencyText(original, t)}
+                  </span>
+                  <span>
+                    {t("Human edits")}:{" "}
+                    {t("{edited} of {total} fields", {
+                      edited: editedCount,
+                      total: extractedFields.length,
+                    })}
+                  </span>
+                </span>
+              </InfoTooltip>
+            </div>
           </div>
           <StatusBadge status={review.status} />
         </div>
 
-        <dl style={styles.summaryGrid}>
-          <div>
-            <dt style={styles.summaryLabel}>{t("Inspection ID")}</dt>
-            <dd style={styles.summaryValue}>
-              <span className="identifier">{review.inspection_id}</span>
-            </dd>
-          </div>
-          <div>
-            <dt style={styles.summaryLabel}>{t("Profile")}</dt>
-            <dd style={styles.summaryValue}>
-              <span className="identifier">
-                {localizeDefaultText(profile?.name?.trim() ?? "", locale) || review.profile_id}
-              </span>
-            </dd>
-          </div>
-          <div>
-            <dt style={styles.summaryLabel}>{t("Mode")}</dt>
-            <dd style={styles.summaryValue}>{localizeMode(original.mode, locale)}</dd>
-          </div>
-          <div>
-            <dt style={styles.summaryLabel}>{t("AI result")}</dt>
-            <dd style={styles.summaryValue}>
-              <StatusBadge status={original.overall_status} />
-            </dd>
-          </div>
-          <div>
-            <dt style={styles.summaryLabel}>{t("Risk level")}</dt>
-            <dd style={styles.summaryValue}>
-              {original.risk_level ? (
-                <RiskBadge level={original.risk_level} />
-              ) : (
-                t("not set")
-              )}
-            </dd>
-          </div>
-          <div>
-            <dt style={styles.summaryLabel}>{t("Processing node")}</dt>
-            <dd style={styles.summaryValue}>
-              <StatusBadge status={runtimeStatusFor(original.processing_node)} />
-              <span className="identifier">{localizeBackendText(original.processing_node, locale)}</span>
-            </dd>
-          </div>
-          <div>
-            <dt style={styles.summaryLabel}>{t("Latency")}</dt>
-            <dd style={styles.summaryValue}>{latencyText(original, t)}</dd>
-          </div>
-          <div>
-            <dt style={styles.summaryLabel}>{t("Checks passing")}</dt>
-            <dd style={styles.summaryValue}>
-              {t("{passing} of {total}", { passing, total: checklist.length })}
-            </dd>
-          </div>
-          <div>
-            <dt style={styles.summaryLabel}>{t("Human edits")}</dt>
-            <dd style={styles.summaryValue}>
-              {t("{edited} of {total} fields", {
-                edited: editedCount,
-                total: extractedFields.length,
-              })}
-            </dd>
-          </div>
-        </dl>
-
-        <div style={styles.section}>
-          <h3 style={styles.subheading}>{t("Reviewer")}</h3>
-          <p style={styles.note}>
-            {t("Every edit, recheck and confirmation is written to the audit trail with this name.")}
-          </p>
-          <div style={styles.actorRow}>
-            <div style={styles.field}>
-              <label htmlFor="review-actor" style={styles.label}>
-                {t("Reviewer name")}
-              </label>
-              <input
-                id="review-actor"
-                type="text"
-                value={actor}
-                autoComplete="off"
-                spellCheck={false}
-                placeholder={t("Sample Reviewer")}
-                disabled={busy !== null}
-                style={styles.input}
-                aria-invalid={actorError ? true : undefined}
-                aria-describedby={actorError ? "review-actor-error" : undefined}
-                onChange={(event) => {
-                  setActor(event.target.value);
-                  setActorError(null);
-                }}
-              />
-              <FieldError id="review-actor-error" message={actorError} />
-            </div>
-          </div>
+        <div className="chip-row" style={{ marginTop: tokens.space.x2, alignItems: "center" }}>
+          <span className="meta-chip">
+            {t("Mode")} · {localizeMode(original.mode, locale)}
+          </span>
+          <span className="meta-chip" data-review-passing>
+            {t("Passing checks")} · {t("{passing} of {total}", { passing, total: checklist.length })}
+          </span>
+          {original.risk_level ? <RiskBadge level={original.risk_level} /> : null}
+          {triage ? (
+            <span className="meta-chip">
+              {t("Detected profile: {profile}", { profile: triage.detected_profile_id })}
+            </span>
+          ) : null}
+          {triage?.auto_lookup_used ? <span className="meta-chip">{t("Mock PO ETL")}</span> : null}
+          {review.status === "CONFIRMED" ? (
+            <Link className="button-secondary button-small" href="/exports">
+              {t("Open Exports")}
+            </Link>
+          ) : null}
         </div>
 
-        <AgentInsightsPanel
-          inspectionId={review.inspection_id}
-          inspection={original}
-          actor={actor.trim() || t("Sample Reviewer")}
-          auditEvents={review.audit_events}
-          onAuditEvents={(events: AuditEvent[]) =>
-            setReview((current) => (current ? { ...current, audit_events: events } : current))
-          }
+        <div style={styles.reviewerBar}>
+          <span style={styles.reviewerLabel}>
+            <label htmlFor="review-actor" style={styles.label}>
+              {t("Reviewer")}
+            </label>
+            <InfoTooltip label={t("Reviewer")}>
+              {t("Every edit, recheck and confirmation is written to the audit trail with this name.")}
+            </InfoTooltip>
+          </span>
+          <input
+            id="review-actor"
+            type="text"
+            value={actor}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={t("Sample Reviewer")}
+            disabled={busy !== null}
+            style={styles.reviewerInput}
+            aria-invalid={actorError ? true : undefined}
+            aria-describedby={actorError ? "review-actor-error" : undefined}
+            onChange={(event) => {
+              setActor(event.target.value);
+              setActorError(null);
+            }}
+          />
+          <FieldError id="review-actor-error" message={actorError} />
+        </div>
+
+        <SubMenuBar
+          idPrefix="review-workspace"
+          ariaLabel={t("Review sub-views")}
+          tabs={reviewTabs}
+          active={subView}
+          onChange={(id) => setSubView(id as ReviewSubView)}
         />
 
-        <div style={styles.section}>
-          <h3 style={styles.subheading}>{t("Extracted fields")}</h3>
-          <p style={styles.note}>
-            {t(
-              "Original AI values stay visible after a human edit. Evidence appears when the mock OCR reported it.",
-            )}
-          </p>
-          <div style={styles.fieldList}>
-            {extractedFields.map((field) => {
-              const originalValue = readPath(original.extracted_data, field);
-              const humanValue = readPath(review.human_values, field);
-              const edited = !sameValue(originalValue, humanValue);
-              const evidence = evidenceFor(original, field);
-              return (
-                <div style={styles.fieldRow} key={field} data-field={field}>
-                  <div style={styles.fieldCell}>
-                    <p style={styles.fieldLabel}>{t("Field")}</p>
-                    <p style={styles.fieldValueStrong}>{localizeFieldPath(field, locale)}</p>
-                  </div>
-                  <div style={styles.fieldCell}>
-                    <p style={styles.fieldLabel}>{t("Original AI value")}</p>
-                    <p style={styles.fieldValue}>{fieldDisplayText(field, originalValue, t)}</p>
-                  </div>
-                  <div style={styles.fieldCell}>
-                    <p style={styles.fieldLabel}>{t("Current value")}</p>
-                    <p style={styles.fieldValueStrong}>
-                      <span>{fieldDisplayText(field, humanValue, t)}</span>
-                      {edited ? (
-                        <span className="badge badge--info">
-                          <PencilIcon />
-                          {t("Edited")}
-                        </span>
-                      ) : null}
-                    </p>
-                    {evidence ? (
-                      <p style={styles.evidence}>
-                        {evidence.confidence !== undefined
-                          ? t("Confidence {percent}%", {
-                              percent: Math.round(evidence.confidence * 100),
-                            })
-                          : t("Confidence not reported")}
-                        {evidence.source ? ` · ${evidence.source}` : ""}
-                      </p>
-                    ) : null}
-                  </div>
-                  <div style={styles.fieldAction}>
-                    <button
-                      type="button"
-                      className="button-secondary button-small"
-                      aria-label={t("Select field {field}", { field: localizeFieldPath(field, locale) })}
-                      aria-pressed={editField === field}
-                      disabled={busy !== null}
-                      onClick={() => setEditField(field)}
-                    >
-                      {t("Select")}
-                    </button>
-                  </div>
+        {subView === "summary" ? (
+          <div
+            role="tabpanel"
+            id="review-workspace-summary-panel"
+            aria-labelledby="review-workspace-summary-tab"
+            style={{ ...styles.body, marginTop: tokens.space.x3 }}
+          >
+            {briefLines.length > 0 || original.executive_summary || anomalies.length > 0 ? (
+              <div style={styles.riskBlock} data-agent-risk>
+                <div style={styles.riskHead}>
+                  <h3 style={styles.riskTitle}>{t("Risk level")}</h3>
+                  {original.risk_level ? <RiskBadge level={original.risk_level} /> : null}
+                  {anomalies.length > 0 ? (
+                    <span className="badge badge--neutral">
+                      {anomalies.length === 1
+                        ? t("{count} anomaly", { count: anomalies.length })
+                        : t("{count} anomalies", { count: anomalies.length })}
+                    </span>
+                  ) : null}
+                  {anomalies.length > 2 ? (
+                    <span className="badge badge--neutral">{t("Scroll to read all")}</span>
+                  ) : null}
                 </div>
-              );
-            })}
-          </div>
-
-          <div style={styles.editForm}>
-            <h3 style={styles.subheading}>{t("Edit one field")}</h3>
-            <p style={styles.note}>
-              {t("The API records the original value, the new value, the reviewer and the reason.")}
-            </p>
-            <div style={styles.editGrid}>
-              <div style={styles.field}>
-                <label htmlFor="review-edit-field" style={styles.label}>
-                  {t("Field")}
-                </label>
-                <select
-                  id="review-edit-field"
-                  value={editField}
-                  disabled={busy !== null}
-                  style={styles.input}
-                  onChange={(event) => setEditField(event.target.value)}
-                >
-                  {extractedFields.map((field) => (
-                    <option value={field} key={field}>
-                      {localizeFieldPath(field, locale)}
-                    </option>
-                  ))}
-                </select>
+                {briefLines.length > 0 ? (
+                  <ol style={styles.briefList} data-agent-brief>
+                    {briefLines.map((line, index) => (
+                      <li style={styles.briefItem} key={`${index}-${line}`}>
+                        {localizeBackendText(line, locale)}
+                      </li>
+                    ))}
+                  </ol>
+                ) : original.executive_summary ? (
+                  <p style={styles.summaryText}>{localizeBackendText(original.executive_summary, locale)}</p>
+                ) : null}
+                {anomalies.length > 0 ? (
+                  <div
+                    style={styles.anomalyFrame}
+                    role="region"
+                    aria-label={t("Contextual anomalies")}
+                    tabIndex={0}
+                    data-agent-anomalies
+                  >
+                    <ul style={styles.anomalyList}>
+                      {anomalies.map((anomaly, index) => (
+                        <li style={styles.anomalyRow} key={`${anomaly.code}-${index}`}>
+                          <div style={styles.anomalyHead}>
+                            <span
+                              className={
+                                anomaly.severity === "WARNING" ? "badge badge--warning" : "badge badge--neutral"
+                              }
+                            >
+                              {t(anomaly.severity === "WARNING" ? "WARNING" : "INFO")}
+                            </span>
+                            <p style={styles.anomalyTitle}>{localizeBackendText(anomaly.title, locale)}</p>
+                          </div>
+                          <p style={styles.summaryText}>{localizeBackendText(anomaly.detail, locale)}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
               </div>
-              <div style={styles.field}>
-                <label htmlFor="review-edit-value" style={styles.label}>
-                  {t("New value")}
-                </label>
-                {selectedBooleanField ? (
-                  <>
-                    <select
-                      id="review-edit-value"
-                      value={editValue === "true" ? "true" : "false"}
-                      disabled={busy !== null}
-                      style={styles.input}
-                      aria-describedby="review-edit-value-help"
-                      onChange={(event) => setEditValue(event.target.value)}
-                    >
-                      <option value="true">
-                        {t("true ({label})", { label: booleanFieldLabel(editField, true, t) })}
-                      </option>
-                      <option value="false">
-                        {t("false ({label})", { label: booleanFieldLabel(editField, false, t) })}
-                      </option>
-                    </select>
-                    <p id="review-edit-value-help" style={styles.help}>
-                      {t("Choose true or false. The saved value stays a JSON boolean.")}
-                    </p>
-                  </>
-                ) : (
-                  <>
+            ) : null}
+
+            <div style={styles.section}>
+              <div className="heading-with-info">
+                <h3 style={styles.subheading}>{t("Checklist")}</h3>
+                <InfoTooltip label={t("Checklist")}>
+                  {checklistFresh
+                    ? t(
+                        "{passing} of {total} checks pass. The table scrolls inside its own frame and keeps its header in view.",
+                        { passing, total: checklist.length },
+                      )
+                    : t(
+                        "{passing} of {total} checks pass. These statuses were not recalculated after the saved edit; run recheck to refresh them.",
+                        { passing, total: checklist.length },
+                      )}
+                </InfoTooltip>
+                {checklist.length > 5 ? (
+                  <span className="badge badge--neutral">{t("Scroll to read all")}</span>
+                ) : null}
+              </div>
+              {checklist.length > 0 ? (
+                <div
+                  style={{ ...styles.tableFrame, maxHeight: "280px" }}
+                  role="region"
+                  aria-label={t("Checklist checks")}
+                  tabIndex={0}
+                  data-review-checklist
+                >
+                  <table style={styles.table}>
+                    <thead>
+                      <tr>
+                        <th scope="col" style={{ ...styles.tableHead, width: "20%" }}>
+                          {t("Rule")}
+                        </th>
+                        <th scope="col" style={{ ...styles.tableHead, width: "20%" }}>
+                          {t("Document value")}
+                        </th>
+                        <th scope="col" style={{ ...styles.tableHead, width: "18%" }}>
+                          {t("Reference value")}
+                        </th>
+                        <th scope="col" style={{ ...styles.tableHead, width: "14%" }}>
+                          {t("Status")}
+                        </th>
+                        <th scope="col" style={{ ...styles.tableHead, width: "28%" }}>
+                          {t("Reason")}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {checklist.map((item, index) => (
+                        <tr key={`${item.rule_name}-${index}`}>
+                          <td style={styles.tableCellStrong}>{localizeRuleName(item.rule_name, locale)}</td>
+                          <td style={styles.tableCell}>{displayText(item.doc_1_value, t)}</td>
+                          <td style={styles.tableCell}>{displayText(item.reference_value, t)}</td>
+                          <td style={styles.tableCell}>
+                            <StatusBadge status={item.status} />
+                          </td>
+                          <td style={styles.tableCell}>{localizeBackendText(item.reason, locale)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p style={styles.note}>{t("No checklist items were returned for this record.")}</p>
+              )}
+            </div>
+
+            <div style={styles.decision} id="review-decision">
+              <div className="heading-with-info">
+                <h3 style={styles.subheading}>{t("Decision")}</h3>
+                <InfoTooltip label={t("Decision")}>
+                  {t(
+                    "Recheck recalculates every rule from the current values. Confirmation needs every required value and every check to pass.",
+                  )}
+                </InfoTooltip>
+              </div>
+              <div style={styles.decisionGrid}>
+                <div style={styles.field}>
+                  <label htmlFor="review-confirm-reason" style={styles.label}>
+                    {t("Reason for confirmation")}
+                  </label>
+                  <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: tokens.space.x2 }}>
                     <input
-                      id="review-edit-value"
+                      id="review-confirm-reason"
                       type="text"
-                      value={editValue}
+                      value={confirmReason}
                       autoComplete="off"
                       spellCheck={false}
+                      placeholder={t("Checked every value against the document")}
                       disabled={busy !== null}
-                      style={styles.input}
-                      aria-describedby="review-edit-value-help"
-                      onChange={(event) => setEditValue(event.target.value)}
+                      style={{ ...styles.input, flex: "1 1 240px", minWidth: 0 }}
+                      aria-invalid={confirmError ? true : undefined}
+                      aria-describedby={confirmError ? "review-confirm-error" : undefined}
+                      onChange={(event) => {
+                        setConfirmReason(event.target.value);
+                        setConfirmError(null);
+                      }}
                     />
-                    <p id="review-edit-value-help" style={styles.help}>
-                      {t("Text, a number, true or false, or a JSON list. Empty means the value is missing.")}
-                    </p>
-                  </>
-                )}
+                    {showEditFields ? (
+                      <button
+                        type="button"
+                        className="button-secondary"
+                        disabled={busy !== null}
+                        onClick={() => setSubView("fields")}
+                        data-review-edit-fields
+                      >
+                        {t("Edit fields")}
+                      </button>
+                    ) : null}
+                    <button type="button" className="button-primary" disabled={busy !== null} onClick={() => void confirm()}>
+                      {busy === "confirm" ? t("Confirming…") : actionLabel}
+                    </button>
+                  </div>
+                  <FieldError id="review-confirm-error" message={confirmError} />
+                </div>
               </div>
-              <div style={styles.field}>
-                <label htmlFor="review-edit-reason" style={styles.label}>
-                  {t("Reason for edit")}
-                </label>
-                <input
-                  id="review-edit-reason"
-                  type="text"
-                  value={editReason}
-                  autoComplete="off"
-                  spellCheck={false}
-                  placeholder={t("Read the quantity from page 1")}
-                  disabled={busy !== null}
-                  style={styles.input}
-                  aria-invalid={editError ? true : undefined}
-                  aria-describedby={editError ? "review-edit-error" : undefined}
-                  onChange={(event) => {
-                    setEditReason(event.target.value);
-                    setEditError(null);
-                  }}
-                />
-                <FieldError id="review-edit-error" message={editError} />
-              </div>
-            </div>
-            <FieldError id="review-edit-server-error" message={editServerError} />
-            <div style={styles.actionRow}>
-              <button
-                type="button"
-                className="button-secondary"
-                disabled={busy !== null || extractedFields.length === 0}
-                onClick={() => void saveEdit()}
-              >
-                {t("Save field edit")}
-              </button>
-              <p style={styles.busyText} role="status" aria-live="polite">
-                {busy === "edit"
-                  ? t("Saving the field edit…")
-                  : t("An edit is saved before the checklist is recalculated.")}
+              {conflict ? (
+                <div style={styles.conflict} role="alert">
+                  <span style={styles.conflictIcon} aria-hidden="true">
+                    <AlertIcon />
+                  </span>
+                  <div>
+                    <p style={styles.conflictTitle}>{t("Confirmation blocked")}</p>
+                    <p style={styles.conflictText}>{conflict}</p>
+                  </div>
+                </div>
+              ) : null}
+              {notice ? (
+                <div style={styles.notice} role="status">
+                  <span
+                    style={{
+                      flex: "none",
+                      display: "inline-flex",
+                      width: tokens.size.iconMedium,
+                      height: tokens.size.iconMedium,
+                      marginTop: tokens.space.x1,
+                    }}
+                    aria-hidden="true"
+                  >
+                    <CheckIcon />
+                  </span>
+                  <span>{notice}</span>
+                </div>
+              ) : null}
+              <p style={{ ...styles.busyText, marginTop: tokens.space.x2 }} role="status" aria-live="polite">
+                {busy === "confirm"
+                  ? t("Sending the explicit confirmation to the backend…")
+                  : t("Confirmation is never automatic.")}
               </p>
             </div>
           </div>
-        </div>
+        ) : null}
 
-        <div style={styles.section}>
-          <h3 style={styles.subheading}>{t("Checklist")}</h3>
-          <p style={styles.note}>
-            {checklistFresh
-              ? t(
-                  "{passing} of {total} checks pass. The table scrolls inside its own frame and keeps its header in view.",
-                  { passing, total: checklist.length },
-                )
-              : t(
-                  "{passing} of {total} checks pass. These statuses were not recalculated after the saved edit; run recheck to refresh them.",
-                  { passing, total: checklist.length },
-                )}
-          </p>
-          {checklist.length > 0 ? (
-            <div
-              style={styles.tableFrame}
-              role="region"
-              aria-label={t("Checklist checks")}
-              tabIndex={0}
-            >
-              <table style={styles.table}>
-                <thead>
-                  <tr>
-                    <th scope="col" style={{ ...styles.tableHead, width: "20%" }}>
-                      {t("Rule")}
-                    </th>
-                    <th scope="col" style={{ ...styles.tableHead, width: "20%" }}>
-                      {t("Document value")}
-                    </th>
-                    <th scope="col" style={{ ...styles.tableHead, width: "18%" }}>
-                      {t("Reference value")}
-                    </th>
-                    <th scope="col" style={{ ...styles.tableHead, width: "14%" }}>
-                      {t("Status")}
-                    </th>
-                    <th scope="col" style={{ ...styles.tableHead, width: "28%" }}>
-                      {t("Reason")}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {checklist.map((item, index) => (
-                    <tr key={`${item.rule_name}-${index}`}>
-                      <td style={styles.tableCellStrong}>{localizeRuleName(item.rule_name, locale)}</td>
-                      <td style={styles.tableCell}>{displayText(item.doc_1_value, t)}</td>
-                      <td style={styles.tableCell}>{displayText(item.reference_value, t)}</td>
-                      <td style={styles.tableCell}>
-                        <StatusBadge status={item.status} />
-                      </td>
-                      <td style={styles.tableCell}>{localizeBackendText(item.reason, locale)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <p style={styles.note}>{t("No checklist items were returned for this record.")}</p>
-          )}
-        </div>
+        {subView === "fields" ? (
+          <div
+            role="tabpanel"
+            id="review-workspace-fields-panel"
+            aria-labelledby="review-workspace-fields-tab"
+            style={{ ...styles.body, marginTop: tokens.space.x3 }}
+          >
+            {conflict ? (
+              <div style={styles.conflict} role="alert">
+                <span style={styles.conflictIcon} aria-hidden="true">
+                  <AlertIcon />
+                </span>
+                <div>
+                  <p style={styles.conflictTitle}>{t("Confirmation blocked")}</p>
+                  <p style={styles.conflictText}>{conflict}</p>
+                </div>
+              </div>
+            ) : null}
+            {notice ? (
+              <div style={styles.notice} role="status">
+                <span
+                  style={{
+                    flex: "none",
+                    display: "inline-flex",
+                    width: tokens.size.iconMedium,
+                    height: tokens.size.iconMedium,
+                    marginTop: tokens.space.x1,
+                  }}
+                  aria-hidden="true"
+                >
+                  <CheckIcon />
+                </span>
+                <span>{notice}</span>
+              </div>
+            ) : null}
+            <div className="review-fields-grid">
+              <div style={styles.field}>
+                <div className="heading-with-info">
+                  <h3 style={styles.subheading}>{t("Extracted fields")}</h3>
+                  <InfoTooltip label={t("Extracted fields")}>
+                    {t(
+                      "Original AI values stay visible after a human edit. Evidence appears when the mock OCR reported it.",
+                    )}
+                  </InfoTooltip>
+                </div>
+                <div style={{ ...styles.fieldList, maxHeight: "320px" }}>
+                  {extractedFields.map((field) => {
+                    const originalValue = readPath(original.extracted_data, field);
+                    const humanValue = readPath(review.human_values, field);
+                    const edited = !sameValue(originalValue, humanValue);
+                    const evidence = evidenceFor(original, field);
+                    return (
+                      <div style={styles.fieldRow} key={field} data-field={field}>
+                        <div style={styles.fieldCell}>
+                          <p style={styles.fieldLabel}>{t("Field")}</p>
+                          <p style={styles.fieldValueStrong}>{localizeFieldPath(field, locale)}</p>
+                        </div>
+                        <div style={styles.fieldCell}>
+                          <p style={styles.fieldLabel}>{t("Original AI value")}</p>
+                          <p style={styles.fieldValue}>{fieldDisplayText(field, originalValue, t)}</p>
+                        </div>
+                        <div style={styles.fieldCell}>
+                          <p style={styles.fieldLabel}>{t("Current value")}</p>
+                          <p style={styles.fieldValueStrong}>
+                            <span>{fieldDisplayText(field, humanValue, t)}</span>
+                            {edited ? (
+                              <span className="badge badge--info">
+                                <PencilIcon />
+                                {t("Edited")}
+                              </span>
+                            ) : null}
+                          </p>
+                          {evidence ? (
+                            <p style={styles.evidence}>
+                              {evidence.confidence !== undefined
+                                ? t("Confidence {percent}%", {
+                                    percent: Math.round(evidence.confidence * 100),
+                                  })
+                                : t("Confidence not reported")}
+                              {evidence.source ? ` · ${evidence.source}` : ""}
+                            </p>
+                          ) : null}
+                        </div>
+                        <div style={styles.fieldAction}>
+                          <button
+                            type="button"
+                            className="button-secondary button-small"
+                            aria-label={t("Select field {field}", { field: localizeFieldPath(field, locale) })}
+                            aria-pressed={editField === field}
+                            disabled={busy !== null}
+                            onClick={() => setEditField(field)}
+                          >
+                            {t("Select")}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
 
-        <div style={styles.decision} id="review-decision">
-          <h3 style={styles.subheading}>{t("Decision")}</h3>
-          <p style={styles.note}>
-            {t(
-              "Recheck recalculates every rule from the current values. Confirmation needs every required value and every check to pass.",
-            )}
-          </p>
-          <div style={styles.decisionGrid}>
-            <div style={styles.field}>
-              <label htmlFor="review-confirm-reason" style={styles.label}>
-                {t("Reason for confirmation")}
-              </label>
-              <input
-                id="review-confirm-reason"
-                type="text"
-                value={confirmReason}
-                autoComplete="off"
-                spellCheck={false}
-                placeholder={t("Checked every value against the document")}
-                disabled={busy !== null}
-                style={styles.input}
-                aria-invalid={confirmError ? true : undefined}
-                aria-describedby={confirmError ? "review-confirm-error" : undefined}
-                onChange={(event) => {
-                  setConfirmReason(event.target.value);
-                  setConfirmError(null);
-                }}
-              />
-              <FieldError id="review-confirm-error" message={confirmError} />
-            </div>
-          </div>
-          {conflict ? (
-            <div style={styles.conflict} role="alert">
-              <span style={styles.conflictIcon} aria-hidden="true">
-                <AlertIcon />
-              </span>
-              <div>
-                <p style={styles.conflictTitle}>{t("Confirmation blocked")}</p>
-                <p style={styles.conflictText}>{conflict}</p>
+              <div style={{ ...styles.editForm, marginTop: 0 }}>
+                <div className="heading-with-info">
+                  <h3 style={styles.subheading}>{t("Edit one field")}</h3>
+                  <InfoTooltip label={t("Edit one field")}>
+                    {t("The API records the original value, the new value, the reviewer and the reason.")}
+                  </InfoTooltip>
+                </div>
+                <div style={styles.editGrid}>
+                  <div style={styles.field}>
+                    <label htmlFor="review-edit-field" style={styles.label}>
+                      {t("Field")}
+                    </label>
+                    <select
+                      id="review-edit-field"
+                      value={editField}
+                      disabled={busy !== null}
+                      style={styles.input}
+                      onChange={(event) => setEditField(event.target.value)}
+                    >
+                      {extractedFields.map((field) => (
+                        <option value={field} key={field}>
+                          {localizeFieldPath(field, locale)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div style={styles.field}>
+                    <div className="heading-with-info">
+                      <label htmlFor="review-edit-value" style={styles.label}>
+                        {t("New value")}
+                      </label>
+                      <InfoTooltip label={t("New value")}>
+                        {selectedBooleanField
+                          ? t("Choose true or false. The saved value stays a JSON boolean.")
+                          : t("Text, a number, true or false, or a JSON list. Empty means the value is missing.")}
+                      </InfoTooltip>
+                    </div>
+                    {selectedBooleanField ? (
+                      <select
+                        id="review-edit-value"
+                        value={editValue === "true" ? "true" : "false"}
+                        disabled={busy !== null}
+                        style={styles.input}
+                        onChange={(event) => setEditValue(event.target.value)}
+                      >
+                        <option value="true">
+                          {t("true ({label})", { label: booleanFieldLabel(editField, true, t) })}
+                        </option>
+                        <option value="false">
+                          {t("false ({label})", { label: booleanFieldLabel(editField, false, t) })}
+                        </option>
+                      </select>
+                    ) : (
+                      <input
+                        id="review-edit-value"
+                        type="text"
+                        value={editValue}
+                        autoComplete="off"
+                        spellCheck={false}
+                        disabled={busy !== null}
+                        style={styles.input}
+                        onChange={(event) => setEditValue(event.target.value)}
+                      />
+                    )}
+                  </div>
+                  <div style={styles.field}>
+                    <label htmlFor="review-edit-reason" style={styles.label}>
+                      {t("Reason for edit")}
+                    </label>
+                    <input
+                      id="review-edit-reason"
+                      type="text"
+                      value={editReason}
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder={t("Read the quantity from page 1")}
+                      disabled={busy !== null}
+                      style={styles.input}
+                      aria-invalid={editError ? true : undefined}
+                      aria-describedby={editError ? "review-edit-error" : undefined}
+                      onChange={(event) => {
+                        setEditReason(event.target.value);
+                        setEditError(null);
+                      }}
+                    />
+                    <FieldError id="review-edit-error" message={editError} />
+                  </div>
+                </div>
+                <FieldError id="review-edit-server-error" message={editServerError} />
+                <div style={styles.actionRow}>
+                  <button
+                    type="button"
+                    className="button-primary"
+                    disabled={busy !== null || extractedFields.length === 0}
+                    onClick={() => void saveEdit()}
+                  >
+                    {t("Save field edit")}
+                  </button>
+                  <button type="button" className="button-secondary" disabled={busy !== null} onClick={() => void recheck()}>
+                    {busy === "recheck" ? t("Rechecking…") : t("Recheck checklist")}
+                  </button>
+                  <p style={styles.busyText} role="status" aria-live="polite">
+                    {busy === "edit"
+                      ? t("Saving the field edit…")
+                      : busy === "recheck"
+                        ? t("Rechecking…")
+                        : t("An edit is saved before the checklist is recalculated.")}
+                  </p>
+                </div>
               </div>
             </div>
-          ) : null}
-          {notice ? (
-            <div style={styles.notice} role="status">
-              <span style={{ flex: "none", display: "inline-flex", width: tokens.size.iconMedium, height: tokens.size.iconMedium, marginTop: tokens.space.x1 }} aria-hidden="true">
-                <CheckIcon />
-              </span>
-              <span>{notice}</span>
-            </div>
-          ) : null}
-          <div style={styles.actionRow}>
-            <button type="button" className="button-secondary" disabled={busy !== null} onClick={() => void recheck()}>
-              {busy === "recheck" ? t("Rechecking…") : t("Recheck checklist")}
-            </button>
-            <button type="button" className="button-primary" disabled={busy !== null} onClick={() => void confirm()}>
-              {busy === "confirm" ? t("Confirming…") : actionLabel}
-            </button>
-            <p style={styles.busyText} role="status" aria-live="polite">
-              {busy === "confirm"
-                ? t("Sending the explicit confirmation to the backend…")
-                : t("Confirmation is never automatic.")}
-            </p>
-          </div>
-        </div>
 
-        <AuditHistoryDrawer events={review.audit_events} />
+            <AuditHistoryDrawer events={review.audit_events} />
+          </div>
+        ) : null}
+
+        {subView === "memo" ? (
+          <div
+            role="tabpanel"
+            id="review-workspace-memo-panel"
+            aria-labelledby="review-workspace-memo-tab"
+            style={{ ...styles.body, marginTop: tokens.space.x3 }}
+          >
+            <AgentInsightsPanel
+              inspectionId={review.inspection_id}
+              inspection={original}
+              actor={actor.trim() || t("Sample Reviewer")}
+              auditEvents={review.audit_events}
+              initialTab="memo"
+              onAuditEvents={(events: AuditEvent[]) =>
+                setReview((current) => (current ? { ...current, audit_events: events } : current))
+              }
+            />
+          </div>
+        ) : null}
       </div>
     </section>
   );

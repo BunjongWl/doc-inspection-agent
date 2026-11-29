@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 
+import { InfoTooltip } from "@/components/InfoTooltip";
 import {
   inspectImageToRecord,
   inspectImageVsApi,
@@ -424,16 +425,15 @@ type ImageFieldProps = {
 
 function ImageField({ id, label, help, payload, error, busy, onFile, onDemo }: ImageFieldProps) {
   const { t } = useLanguage();
-  const helpId = `${id}-help`;
   const errorId = `${id}-error`;
   return (
     <div style={styles.field}>
-      <label htmlFor={id} style={styles.label}>
-        {label}
-      </label>
-      <p id={helpId} style={styles.help}>
-        {help}
-      </p>
+      <div className="heading-with-info">
+        <label htmlFor={id} style={styles.label}>
+          {label}
+        </label>
+        <InfoTooltip label={label}>{help}</InfoTooltip>
+      </div>
       <input
         id={id}
         className="sr-only"
@@ -441,7 +441,7 @@ function ImageField({ id, label, help, payload, error, busy, onFile, onDemo }: I
         accept="image/png,application/pdf,.png,.pdf"
         disabled={busy}
         aria-invalid={error ? true : undefined}
-        aria-describedby={error ? `${helpId} ${errorId}` : helpId}
+        aria-describedby={error ? errorId : undefined}
         onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = "";
@@ -790,11 +790,14 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
     <form style={styles.body} onSubmit={submit} noValidate>
       {showsPair ? (
         <div style={styles.labelRow}>
-          <p style={styles.help}>
-            {t(
-              "Compare three billing documents: Bill is optional for a two-document comparison. Invoice and purchase order are required unless the purchase order comes from the Mock PO ETL lookup. Each slot accepts a PDF or a PNG.",
-            )}
-          </p>
+          <div className="heading-with-info">
+            <p style={styles.label}>{t("Billing documents")}</p>
+            <InfoTooltip label={t("Billing documents")}>
+              {t(
+                "Compare three billing documents: Bill is optional for a two-document comparison. Invoice and purchase order are required unless the purchase order comes from the Mock PO ETL lookup. Each slot accepts a PDF or a PNG.",
+              )}
+            </InfoTooltip>
+          </div>
           <button
             type="button"
             className="button-secondary button-small"
@@ -807,10 +810,12 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
       ) : null}
       {showsPoLookup ? (
         <fieldset style={styles.poGroup} data-po-source>
-          <legend style={styles.label}>{t("Purchase order source")}</legend>
-          <p style={styles.help}>
-            {t("Choose where the purchase order comes from. A Mock PO ETL lookup needs no PO file.")}
-          </p>
+          <legend style={styles.label} className="heading-with-info">
+            {t("Purchase order source")}
+            <InfoTooltip label={t("Purchase order source")}>
+              {t("Choose where the purchase order comes from. A Mock PO ETL lookup needs no PO file.")}
+            </InfoTooltip>
+          </legend>
           <div style={styles.poOptions}>
             <label style={{ ...styles.poOption, ...(poSource === "upload" ? styles.poOptionSelected : {}) }}>
               <input
@@ -864,12 +869,14 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
             />
             {usesPoLookup ? (
               <div style={styles.field}>
-                <label htmlFor="purchase_order_number" style={styles.label}>
-                  {t("Purchase order number")}
-                </label>
-                <p id="purchase_order_number-help" style={styles.help}>
-                  {t("Optional. Leave it blank to use the PO number read from the invoice.")}
-                </p>
+                <div className="heading-with-info">
+                  <label htmlFor="purchase_order_number" style={styles.label}>
+                    {t("Purchase order number")}
+                  </label>
+                  <InfoTooltip label={t("Purchase order number")}>
+                    {t("Optional. Leave it blank to use the PO number read from the invoice.")}
+                  </InfoTooltip>
+                </div>
                 <input
                   id="purchase_order_number"
                   type="text"
@@ -879,7 +886,6 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
                   placeholder="SYN-PO-4500101"
                   disabled={busy}
                   style={styles.input}
-                  aria-describedby="purchase_order_number-help"
                   onChange={(event) => setPurchaseOrderNumber(event.target.value)}
                 />
                 <p style={styles.help}>
@@ -917,16 +923,18 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
         )}
 
         <div style={styles.field}>
-          <h3 style={styles.label}>{t("Camera capture")}</h3>
-          <p style={styles.help}>
-            {t(
-              showsPair
-                ? usesPoLookup
-                  ? "Two shots in order: billing note, then invoice. A missing camera never blocks the file upload."
-                  : "Three shots in order: billing note, invoice, then purchase order. A missing camera never blocks the file upload."
-                : "One shot from this device's camera. A missing camera never blocks the file upload.",
-            )}
-          </p>
+          <div className="heading-with-info">
+            <h3 style={styles.label}>{t("Camera capture")}</h3>
+            <InfoTooltip label={t("Camera capture")}>
+              {t(
+                showsPair
+                  ? usesPoLookup
+                    ? "Two shots in order: billing note, then invoice. A missing camera never blocks the file upload."
+                    : "Three shots in order: billing note, invoice, then purchase order. A missing camera never blocks the file upload."
+                  : "One shot from this device's camera. A missing camera never blocks the file upload.",
+              )}
+            </InfoTooltip>
+          </div>
           <div style={styles.cameraBox}>
             <video
               ref={videoRef}
@@ -975,12 +983,14 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
 
       {showsContract ? (
         <div style={styles.field}>
-          <label htmlFor="contract_no" style={styles.label}>
-            {t("Contract number")}
-          </label>
-          <p id="contract_no-help" style={styles.help}>
-            {t("The mock reference lookup compares the return form against the contract with this number.")}
-          </p>
+          <div className="heading-with-info">
+            <label htmlFor="contract_no" style={styles.label}>
+              {t("Contract number")}
+            </label>
+            <InfoTooltip label={t("Contract number")}>
+              {t("The mock reference lookup compares the return form against the contract with this number.")}
+            </InfoTooltip>
+          </div>
           <input
             id="contract_no"
             type="text"
@@ -991,9 +1001,7 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
             disabled={busy}
             style={styles.input}
             aria-invalid={fieldErrors.contract_no ? true : undefined}
-            aria-describedby={
-              fieldErrors.contract_no ? "contract_no-help contract_no-error" : "contract_no-help"
-            }
+            aria-describedby={fieldErrors.contract_no ? "contract_no-error" : undefined}
             onChange={(event) => {
               setContractNo(event.target.value);
               setFieldErrors((current) => {
@@ -1010,20 +1018,21 @@ export function DocumentIntake({ profile, onInspection }: DocumentIntakeProps) {
       {showsFixture ? (
         <div style={styles.field}>
           <div style={styles.labelRow}>
-            <label htmlFor="fixture_id" style={styles.label}>
-              {t("Sample scenario")}
-            </label>
+            <div className="heading-with-info">
+              <label htmlFor="fixture_id" style={styles.label}>
+                {t("Sample scenario")}
+              </label>
+              <InfoTooltip label={t("Sample scenario")}>
+                {t("Chooses which synthetic fixture the mock services return. No real system is read.")}
+              </InfoTooltip>
+            </div>
             <span className="badge badge--neutral">{t("MOCK / DEMO")}</span>
           </div>
-          <p id="fixture_id-help" style={styles.help}>
-            {t("Chooses which synthetic fixture the mock services return. No real system is read.")}
-          </p>
           <select
             id="fixture_id"
             value={fixtureId}
             disabled={busy}
             style={styles.input}
-            aria-describedby="fixture_id-help"
             onChange={(event) => setFixtureId(event.target.value)}
           >
             {fixtureOptions[mode].map((option) => (

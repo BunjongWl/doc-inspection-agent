@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type CSSProperties } from "react";
 
+import { InfoTooltip } from "@/components/InfoTooltip";
 import { fetchConfirmedCsv, fetchConfirmedJson, type ConfirmedCsv, type ConfirmedJsonFeed } from "@/lib/api";
 import { useLanguage, type Translate } from "@/lib/i18n";
 import { tokens } from "@/styles/tokens";
@@ -17,7 +18,7 @@ const styles = {
   body: {
     display: "flex",
     flexDirection: "column" as const,
-    gap: tokens.space.x4,
+    gap: tokens.space.x3,
     minWidth: 0,
   },
   notice: {
@@ -82,7 +83,7 @@ const styles = {
   },
   tableFrame: {
     maxHeight: "420px",
-    marginTop: tokens.space.x2,
+    marginTop: tokens.space.x1,
     overflow: "auto" as const,
     border: `1px solid ${tokens.color.border}`,
     borderRadius: tokens.radius.control,
@@ -224,24 +225,6 @@ const styles = {
   },
 } satisfies Record<string, CSSProperties>;
 
-function ShieldCheckIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      style={styles.stateGlyph}
-    >
-      <path d="M12 3 4.5 6v5.5c0 4.4 3.1 8 7.5 9.5 4.4-1.5 7.5-5.1 7.5-9.5V6L12 3Z" />
-      <path d="m8.5 12 2.5 2.5 4.5-4.5" />
-    </svg>
-  );
-}
-
 function AlertIcon() {
   return (
     <svg
@@ -315,6 +298,27 @@ function downloadHelp(state: LoadState, refreshing: boolean, rows: number, t: Tr
   return jsonOnly
     ? t("Downloads the exact JSON served by the confirmed.json endpoint.")
     : t("Downloads the exact data served by the confirmed CSV and JSON endpoints.");
+}
+
+function downloadStatus(
+  state: LoadState,
+  refreshing: boolean,
+  rows: number,
+  t: Translate,
+): string | null {
+  if (state === "error") {
+    return t("Export unavailable");
+  }
+  if (state === "loading") {
+    return t("Reading the confirmed records from the mock backend.");
+  }
+  if (refreshing) {
+    return t("Refreshing the confirmed rows from the mock backend.");
+  }
+  if (rows === 0) {
+    return t("Waiting for the export");
+  }
+  return null;
 }
 
 export function CsvExportPanel({ refreshKey = 0, mode = "all" }: CsvExportPanelProps) {
@@ -403,45 +407,36 @@ export function CsvExportPanel({ refreshKey = 0, mode = "all" }: CsvExportPanelP
 
   return (
     <section className="card" aria-labelledby="csv-export-title" aria-busy={state === "loading" || refreshing}>
-      <div className="card-body">
+      <div className="card-body card-body--compact">
         <div style={styles.body}>
           <div className="section-heading">
             <div style={{ minWidth: 0 }}>
-              <h2 className="section-title" id="csv-export-title">
-                {t(jsonOnly ? "Confirmed-only JSON API feed" : "Confirmed-only CSV export")}
-              </h2>
-              <p className="section-note">
-                {t(
-                  jsonOnly
-                    ? "Pull the exact JSON the backend serves at GET /api/exports/confirmed.json."
-                    : "Preview the file the backend serves, then download that same text.",
-                )}
-              </p>
+              <div className="heading-with-info">
+                <h2 className="section-title" id="csv-export-title">
+                  {t(jsonOnly ? "Confirmed-only JSON API feed" : "Confirmed-only CSV export")}
+                </h2>
+                <InfoTooltip label={t("Export safety")}>
+                  {t(
+                    jsonOnly
+                      ? "Pull the exact JSON the backend serves at GET /api/exports/confirmed.json. Only CONFIRMED records appear in this API feed. A staged record that still needs review is never served: a person must confirm it in the review step on the inspection workspace first."
+                      : "Preview the file the backend serves, then download that same text. Only CONFIRMED records appear in this CSV export. A staged record that still needs review is never written into the file: a person must confirm it in the review step on the inspection workspace first.",
+                  )}
+                </InfoTooltip>
+              </div>
             </div>
-            <span className="meta-chip">
-              {isReady
-                ? rows.length === 1
-                  ? t("{count} confirmed row", { count: 1 })
-                  : t("{count} confirmed rows", { count: rows.length })
-                : state === "error"
-                  ? t("Export unavailable")
-                  : t("Waiting for the export")}
-            </span>
-          </div>
-
-          <div style={styles.notice}>
-            <span style={styles.noticeIcon} aria-hidden="true">
-              <ShieldCheckIcon />
-            </span>
-            <div style={{ minWidth: 0 }}>
-              <p style={styles.noticeTitle}>{t(showCsv ? "Human in the loop" : "Pull feed")}</p>
-              <p style={styles.noticeText}>
-                {t(
-                  showCsv
-                    ? "Only CONFIRMED records appear in this CSV export. A staged record that still needs review is never written into the file: a person must confirm it in the review step on the inspection workspace first."
-                    : "Only CONFIRMED records appear in this API feed. A staged record that still needs review is never served: a person must confirm it in the review step on the inspection workspace first.",
-                )}
-              </p>
+            <div className="chip-row">
+              <span className="meta-chip">
+                {isReady
+                  ? rows.length === 1
+                    ? t("{count} confirmed row", { count: 1 })
+                    : t("{count} confirmed rows", { count: rows.length })
+                  : state === "error"
+                    ? t("Export unavailable")
+                    : t("Waiting for the export")}
+              </span>
+              {isReady && rows.length > 0 ? (
+                <span className="meta-chip">{t("{count} columns", { count: columns.length })}</span>
+              ) : null}
             </div>
           </div>
 
@@ -483,8 +478,11 @@ export function CsvExportPanel({ refreshKey = 0, mode = "all" }: CsvExportPanelP
                 {t("Refresh export")}
               </button>
             )}
-            <p style={styles.caption} id="csv-download-help" role="status" aria-live="polite">
+            <InfoTooltip label={t("Download help")}>
               {downloadHelp(state, refreshing, rows.length, t, jsonOnly)}
+            </InfoTooltip>
+            <p style={styles.caption} id="csv-download-help" role="status" aria-live="polite">
+              {downloadStatus(state, refreshing, rows.length, t)}
             </p>
           </div>
 
@@ -545,16 +543,6 @@ export function CsvExportPanel({ refreshKey = 0, mode = "all" }: CsvExportPanelP
             <div data-csv-state="populated">
               {showCsv ? (
                 <>
-                  <p style={styles.summary}>
-                    {t(
-                      "{rows} {rowLabel} · {cols} columns · the preview scrolls inside its own frame and keeps the header in view.",
-                      {
-                        rows: rows.length,
-                        rowLabel: t(rows.length === 1 ? "row" : "rows"),
-                        cols: columns.length,
-                      },
-                    )}
-                  </p>
                   <div
                     style={styles.tableFrame}
                     role="region"

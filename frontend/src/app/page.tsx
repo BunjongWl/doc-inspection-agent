@@ -1,10 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState, type CSSProperties } from "react";
 
 import { AppShell } from "@/components/AppShell";
 import { DocumentIntake } from "@/components/DocumentIntake";
+import { InfoTooltip } from "@/components/InfoTooltip";
 import { InspectionReviewPanel } from "@/components/InspectionReviewPanel";
 import { ProfileSelector } from "@/components/ProfileSelector";
 import { SmartAgentIntake } from "@/components/SmartAgentIntake";
@@ -19,9 +19,8 @@ import {
   type InspectionResult,
   type InspectionSummary,
   type ProfileDefinition,
-  type ReviewStatus,
 } from "@/lib/api";
-import { localizeBackendText, localizeMode, localizeRole, useLanguage } from "@/lib/i18n";
+import { useLanguage } from "@/lib/i18n";
 import { tokens } from "@/styles/tokens";
 
 type LoadState = "loading" | "ready" | "error";
@@ -29,13 +28,6 @@ type LoadState = "loading" | "ready" | "error";
 type HomeTab = "intake" | "review" | "history";
 
 type IntakeMode = "agent" | "manual";
-
-const resultGrid: CSSProperties = {
-  display: "grid",
-  gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-  gap: tokens.space.x3,
-  margin: `${tokens.space.x4} 0 0`,
-};
 
 const recentList: CSSProperties = {
   listStyle: "none",
@@ -156,12 +148,12 @@ function IntakeModeSelector({
   const { t } = useLanguage();
   return (
     <fieldset style={intakeModeGroup} disabled={disabled} data-intake-mode>
-      <legend style={intakeModeLegend}>{t("Intake mode")}</legend>
-      <p className="section-note">
-        {t(
-          "Let the AI Agent read unlabelled documents, or choose a profile and fill each slot yourself.",
-        )}
-      </p>
+      <legend style={intakeModeLegend} className="heading-with-info">
+        {t("Intake mode")}
+        <InfoTooltip label={t("Intake mode")}>
+          {t("Let the AI Agent read unlabelled documents, or choose a profile and fill each slot yourself.")}
+        </InfoTooltip>
+      </legend>
       <div style={intakeModeOptions}>
         <label
           style={{ ...intakeModeOption, ...(mode === "agent" ? intakeModeOptionSelected : {}) }}
@@ -213,127 +205,6 @@ function DocumentIcon() {
   );
 }
 
-function ResultCard({ result, reviewStatus }: { result: InspectionResult | null; reviewStatus: ReviewStatus | null }) {
-  const { locale, t } = useLanguage();
-  if (!result) {
-    return (
-      <section className="card" aria-labelledby="result-title" data-result-card>
-        <div className="card-body">
-          <div className="section-heading">
-            <div>
-              <h2 className="section-title" id="result-title">
-                {t("Latest inspection")}
-              </h2>
-              <p className="section-note">{t("The result of the last run appears here.")}</p>
-            </div>
-            <span className="meta-chip">{t("No inspection yet")}</span>
-          </div>
-          <div className="state-panel">
-            <span className="state-icon" aria-hidden="true">
-              <DocumentIcon />
-            </span>
-            <h3 className="state-title">{t("Nothing run yet")}</h3>
-            <p className="state-text">
-              {t(
-                "Choose a profile above, add a PDF or PNG from a file or the camera, then run the inspection. Every result stays staged until a person reviews it below.",
-              )}
-            </p>
-          </div>
-        </div>
-      </section>
-    );
-  }
-
-  const passing = result.checklist.filter((item) => item.status === "PASS").length;
-  const shownStatus = reviewStatus ?? result.overall_status;
-  const confirmed = shownStatus === "CONFIRMED";
-  return (
-    <section className="card" aria-labelledby="result-title" data-result-card>
-      <div className="card-body">
-        <div className="section-heading">
-          <div>
-            <h2 className="section-title" id="result-title">
-              {t("Latest inspection")}
-            </h2>
-            <p className="section-note" role="status">
-              {localizeMode(result.mode, locale)} ·{" "}
-              {t("{count} checks from the mock services", { count: result.checklist.length })}
-            </p>
-          </div>
-          <StatusBadge status={shownStatus} />
-        </div>
-        {result.triage ? (
-          <div className="card-section" data-triage-summary>
-            <div className="chip-row" style={{ alignItems: "center" }}>
-              <span className="badge badge--neutral">{t("Smart triage")}</span>
-              <span
-                className="badge badge--neutral"
-                title={localizeBackendText(result.triage.routing_reason, locale)}
-              >
-                {t("Detected profile: {profile}", { profile: result.triage.detected_profile_id })}
-              </span>
-              {result.triage.auto_lookup_used ? (
-                <span className="badge badge--neutral">
-                  {t("Missing purchase order fetched from Mock PO ETL")}
-                </span>
-              ) : null}
-              {result.triage.classified_documents.map((document) => (
-                <span
-                  className="badge badge--neutral"
-                  key={`${document.filename}-${document.detected_role}`}
-                  title={`${document.filename} · ${localizeRole(document.detected_role, locale)}`}
-                  style={{
-                    maxWidth: "240px",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  {document.filename} · {localizeRole(document.detected_role, locale)}
-                </span>
-              ))}
-            </div>
-          </div>
-        ) : null}
-        <dl style={resultGrid}>
-          <div>
-            <dt className="detail-label">{t("Inspection ID")}</dt>
-            <dd className="detail-value identifier">{result.inspection_id}</dd>
-          </div>
-          <div>
-            <dt className="detail-label">{t("Checks passing")}</dt>
-            <dd className="detail-value">
-              {t("{passing} of {total}", { passing, total: result.checklist.length })}
-            </dd>
-          </div>
-          <div>
-            <dt className="detail-label">{t("Processing")}</dt>
-            <dd className="detail-value identifier">{localizeBackendText(result.processing_node, locale)}</dd>
-          </div>
-        </dl>
-        <div className="card-section">
-          <div className="chip-row">
-            <span className="meta-chip">
-              {t(confirmed ? "Confirmed by a person" : "Staged for review")}
-            </span>
-            <span className="meta-chip">{t(confirmed ? "Confirmed" : "Not confirmed")}</span>
-            <span className="meta-chip">
-              {t(confirmed ? "In the confirmed export" : "Not exported")}
-            </span>
-          </div>
-          {confirmed ? (
-            <div className="action-row">
-              <Link className="button-secondary" href="/exports">
-                {t("Open Exports")}
-              </Link>
-            </div>
-          ) : null}
-        </div>
-      </div>
-    </section>
-  );
-}
-
 function formatTimestamp(value: string, locale: "en" | "th") {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) {
@@ -372,20 +243,31 @@ function RecentInspectionsCard({
       <div className="card-body">
         <div className="section-heading">
           <div>
-            <h2 className="section-title" id="recent-title">
-              {t("Recent inspections")}
-            </h2>
-            <p className="section-note">
-              {t("Reopen a staged or confirmed inspection without uploading its documents again.")}
-            </p>
+            <div className="heading-with-info">
+              <h2 className="section-title" id="recent-title">
+                {t("Recent inspections")}
+              </h2>
+              <InfoTooltip label={t("Recent inspections")}>
+                {t("Reopen a staged or confirmed inspection without uploading its documents again.")}
+              </InfoTooltip>
+            </div>
           </div>
           {state === "ready" ? (
-            <span className="meta-chip">
-              {t(
-                items.length === 1 ? "{count} recent inspection" : "{count} recent inspections",
-                { count: items.length },
-              )}
-            </span>
+            <div className="action-row">
+              <span className="meta-chip">
+                {t(
+                  items.length === 1 ? "{count} recent inspection" : "{count} recent inspections",
+                  { count: items.length },
+                )}
+              </span>
+              <button
+                type="button"
+                className="button-primary button-small"
+                onClick={onRetry}
+              >
+                {t("Refresh list")}
+              </button>
+            </div>
           ) : null}
         </div>
 
@@ -477,7 +359,6 @@ export default function InspectionPage() {
   const [attempt, setAttempt] = useState(0);
   const [selectedProfileId, setSelectedProfileId] = useState("");
   const [result, setResult] = useState<InspectionResult | null>(null);
-  const [reviewStatus, setReviewStatus] = useState<ReviewStatus | null>(null);
   const [recent, setRecent] = useState<InspectionSummary[]>([]);
   const [recentState, setRecentState] = useState<LoadState>("loading");
   const [recentAttempt, setRecentAttempt] = useState(0);
@@ -536,12 +417,10 @@ export default function InspectionPage() {
   const selectProfile = (profileId: string) => {
     setSelectedProfileId(profileId);
     setResult(null);
-    setReviewStatus(null);
   };
 
   const handleInspection = (next: InspectionResult) => {
     setResult(next);
-    setReviewStatus(null);
     setRecentNotice(null);
     refreshRecent();
     setTab("review");
@@ -552,8 +431,7 @@ export default function InspectionPage() {
     handleInspection(next);
   };
 
-  const handleReviewStatus = (status: ReviewStatus | null) => {
-    setReviewStatus(status);
+  const handleReviewStatus = () => {
     refreshRecent();
   };
 
@@ -576,7 +454,6 @@ export default function InspectionPage() {
         profile_id: review.profile_id,
         checklist: review.checklist ?? review.original_result.checklist,
       });
-      setReviewStatus(review.status);
       refreshRecent();
       setTab("review");
     } catch {
@@ -604,15 +481,17 @@ export default function InspectionPage() {
 
   return (
     <AppShell active="inspection">
-      <div className="section-stack">
+      <div className="section-stack section-stack--compact">
         <header className="page-heading">
           <p className="eyebrow">{t("Inspection workspace")}</p>
-          <h1 className="page-title">{t("Document inspection")}</h1>
-          <p className="page-lead">
-            {t(
-              "Pick a sample profile, add a document as a PDF or PNG file or a camera shot, and send every field to a person for review. This preview uses sample profiles and mock services only.",
-            )}
-          </p>
+          <div className="heading-with-info">
+            <h1 className="page-title">{t("Document inspection")}</h1>
+            <InfoTooltip label={t("Document inspection")}>
+              {t(
+                "Pick a sample profile, add a document as a PDF or PNG file or a camera shot, and send every field to a person for review. This preview uses sample profiles and mock services only.",
+              )}
+            </InfoTooltip>
+          </div>
         </header>
 
         <SubMenuBar
@@ -626,15 +505,17 @@ export default function InspectionPage() {
         {tab === "intake" ? (
           <div role="tabpanel" id="workspace-intake-panel" aria-labelledby="workspace-intake-tab">
             <section className="card" aria-labelledby="intake-title">
-              <div className="card-body">
+              <div className="card-body card-body--compact">
                 <div className="section-heading">
                   <div>
-                    <h2 className="section-title" id="intake-title">
-                      {t("Document intake")}
-                    </h2>
-                    <p className="section-note">
-                      {t("Documents are reviewed one at a time; nothing is recorded until a person confirms it.")}
-                    </p>
+                    <div className="heading-with-info">
+                      <h2 className="section-title" id="intake-title">
+                        {t("Document intake")}
+                      </h2>
+                      <InfoTooltip label={t("Document intake")}>
+                        {t("Documents are reviewed one at a time; nothing is recorded until a person confirms it.")}
+                      </InfoTooltip>
+                    </div>
                   </div>
                   <span className="meta-chip">
                     {t(result ? "Inspection staged" : "No document run")}
@@ -711,18 +592,16 @@ export default function InspectionPage() {
             className="section-stack"
           >
             {result ? (
-              <>
-                <ResultCard result={result} reviewStatus={reviewStatus} />
-                <InspectionReviewPanel
-                  inspection={result}
-                  profile={selectedProfile}
-                  onStatusChange={handleReviewStatus}
-                  onChecklistChange={handleChecklistChange}
-                />
-              </>
+              <InspectionReviewPanel
+                inspection={result}
+                profile={selectedProfile}
+                triage={result.triage ?? null}
+                onStatusChange={handleReviewStatus}
+                onChecklistChange={handleChecklistChange}
+              />
             ) : (
               <section className="card" aria-labelledby="review-empty-title">
-                <div className="card-body">
+                <div className="card-body card-body--compact">
                   <div className="state-panel">
                     <span className="state-icon" aria-hidden="true">
                       <DocumentIcon />

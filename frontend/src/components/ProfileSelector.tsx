@@ -2,6 +2,7 @@
 
 import type { CSSProperties } from "react";
 
+import { InfoTooltip } from "@/components/InfoTooltip";
 import type { ProfileDefinition } from "@/lib/api";
 import { localizeDefaultText, useLanguage } from "@/lib/i18n";
 import { tokens } from "@/styles/tokens";
@@ -32,18 +33,10 @@ const legendStyle: CSSProperties = {
   color: tokens.color.ink,
 };
 
-const hintStyle: CSSProperties = {
-  margin: 0,
-  fontSize: tokens.type.caption.size,
-  fontWeight: tokens.type.caption.weight,
-  lineHeight: tokens.type.caption.lineHeight,
-  color: tokens.color.inkSecondary,
-};
-
 const gridStyle: CSSProperties = {
   display: "grid",
-  gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-  gap: tokens.space.x3,
+  gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+  gap: tokens.space.x2,
   marginTop: tokens.space.x1,
 };
 
@@ -91,7 +84,7 @@ function cardStyle(selected: boolean): CSSProperties {
     display: "flex",
     flexDirection: "column",
     gap: tokens.space.x1,
-    padding: tokens.space.x3,
+    padding: tokens.space.x2,
     border: `1px solid ${selected ? tokens.color.ink : tokens.color.border}`,
     boxShadow: selected ? `inset 0 0 0 1px ${tokens.color.ink}` : "none",
     borderRadius: tokens.radius.control,
@@ -122,12 +115,14 @@ export function ProfileSelector({ profiles, selectedId, disabled, onChange }: Pr
   const { locale, t } = useLanguage();
   return (
     <fieldset style={groupStyle} disabled={disabled}>
-      <legend style={legendStyle}>{t("Inspection profile")}</legend>
-      <p style={hintStyle}>
-        {t(
-          "Choosing a profile switches the inputs below to the documents it compares and the checks it runs. All profiles use sample data only.",
-        )}
-      </p>
+      <legend style={legendStyle} className="heading-with-info">
+        {t("Inspection profile")}
+        <InfoTooltip label={t("Inspection profile")}>
+          {t(
+            "Choosing a profile switches the inputs below to the documents it compares and the checks it runs. All profiles use sample data only.",
+          )}
+        </InfoTooltip>
+      </legend>
       <div style={gridStyle}>
         {profiles.map((profile) => {
           const selected = profile.profile_id === selectedId;

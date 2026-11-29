@@ -10,6 +10,7 @@ import {
   readDocumentFile,
   type DocumentPayload,
 } from "@/lib/png";
+import { InfoTooltip } from "@/components/InfoTooltip";
 import { useLanguage } from "@/lib/i18n";
 import { tokens } from "@/styles/tokens";
 
@@ -61,12 +62,32 @@ const styles = {
     marginTop: tokens.space.x4,
     minWidth: 0,
   },
+  headingRow: {
+    display: "flex",
+    flexWrap: "wrap" as const,
+    alignItems: "center",
+    gap: tokens.space.x2,
+    minWidth: 0,
+  },
+  heading: {
+    margin: 0,
+    fontSize: tokens.type.body.size,
+    fontWeight: 600,
+    lineHeight: tokens.type.sectionTitle.lineHeight,
+    color: tokens.color.ink,
+  },
+  fieldGrid: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
+    gap: tokens.space.x4,
+    minWidth: 0,
+  },
   dropZone: {
     display: "flex",
     flexDirection: "column" as const,
     alignItems: "center",
     gap: tokens.space.x2,
-    padding: tokens.space.x6,
+    padding: tokens.space.x3,
     border: `1px dashed ${tokens.color.border}`,
     borderRadius: tokens.radius.card,
     background: tokens.color.surface,
@@ -428,11 +449,14 @@ export function SmartAgentIntake({ onInspection }: SmartAgentIntakeProps) {
 
   return (
     <form style={styles.body} onSubmit={submit} noValidate>
-      <p style={styles.help}>
-        {t(
-          "Drop 1 to 5 unlabelled PDF or PNG files. The Agent reads each file, detects its role, chooses the profile, and looks up a missing purchase order automatically.",
-        )}
-      </p>
+      <div style={styles.headingRow}>
+        <h3 style={styles.heading}>{t("Smart agent triage")}</h3>
+        <InfoTooltip label={t("Smart agent triage")}>
+          {t(
+            "Drop 1 to 5 unlabelled PDF or PNG files. The Agent reads each file, detects its role, chooses the profile, and looks up a missing purchase order automatically. Each file is classified before anything is staged for review.",
+          )}
+        </InfoTooltip>
+      </div>
 
       <div
         style={{ ...styles.dropZone, ...(dragActive ? styles.dropZoneActive : {}) }}
@@ -450,9 +474,6 @@ export function SmartAgentIntake({ onInspection }: SmartAgentIntakeProps) {
           <DropIcon />
         </span>
         <p style={styles.dropTitle}>{t("Drop unlabelled documents here")}</p>
-        <p style={styles.help}>
-          {t("Each file is classified before anything is staged for review.")}
-        </p>
         <div className="action-row" style={{ justifyContent: "center" }}>
           <label htmlFor="agent-documents" className="button-secondary button-small">
             {t("Choose documents")}
@@ -515,23 +536,22 @@ export function SmartAgentIntake({ onInspection }: SmartAgentIntakeProps) {
         <p style={styles.help}>{t("No documents staged yet.")}</p>
       )}
 
-      <div style={styles.field}>
-        <div style={{ ...styles.field, gap: tokens.space.x2 }}>
+      <div style={styles.fieldGrid}>
+        <div style={styles.field}>
           <div className="chip-row" style={{ alignItems: "center" }}>
             <label htmlFor="agent-bundle" style={styles.label}>
               {t("Sample bundle")}
             </label>
+            <InfoTooltip label={t("Sample bundle")}>
+              {t("Choose which unlabelled sample bundle the mock services return. No real system is read.")}
+            </InfoTooltip>
             <span className="badge badge--neutral">{t("MOCK / DEMO")}</span>
           </div>
-          <p id="agent-bundle-help" style={styles.help}>
-            {t("Choose which unlabelled sample bundle the mock services return. No real system is read.")}
-          </p>
           <select
             id="agent-bundle"
             value={fixtureId}
             disabled={busy}
             style={styles.input}
-            aria-describedby="agent-bundle-help"
             onChange={(event) => setFixtureId(event.target.value)}
           >
             {bundleOptions.map((option) => (
@@ -551,26 +571,27 @@ export function SmartAgentIntake({ onInspection }: SmartAgentIntakeProps) {
             </button>
           </div>
         </div>
-      </div>
 
-      <div style={styles.field}>
-        <label htmlFor="agent-hint" style={styles.label}>
-          {t("Agent instruction / hint")}
-        </label>
-        <p id="agent-hint-help" style={styles.help}>
-          {t("Optional. Tell the Agent what these documents are, in plain language.")}
-        </p>
-        <textarea
-          id="agent-hint"
-          rows={2}
-          maxLength={400}
-          value={hint}
-          disabled={busy}
-          style={styles.input}
-          aria-describedby="agent-hint-help"
-          placeholder={t("Example: a supplier bill and an invoice; the purchase order is missing.")}
-          onChange={(event) => setHint(event.target.value)}
-        />
+        <div style={styles.field}>
+          <div className="chip-row" style={{ alignItems: "center" }}>
+            <label htmlFor="agent-hint" style={styles.label}>
+              {t("Agent instruction / hint")}
+            </label>
+            <InfoTooltip label={t("Agent instruction / hint")}>
+              {t("Optional. Tell the Agent what these documents are, in plain language.")}
+            </InfoTooltip>
+          </div>
+          <textarea
+            id="agent-hint"
+            rows={1}
+            maxLength={400}
+            value={hint}
+            disabled={busy}
+            style={styles.input}
+            placeholder={t("Example: a supplier bill and an invoice; the purchase order is missing.")}
+            onChange={(event) => setHint(event.target.value)}
+          />
+        </div>
       </div>
 
       {notice ? (
@@ -586,10 +607,11 @@ export function SmartAgentIntake({ onInspection }: SmartAgentIntakeProps) {
         <button type="submit" className="button-primary" disabled={busy}>
           {busy ? t("Running AI agent triage…") : t("Run AI Agent Triage")}
         </button>
+        <InfoTooltip label={t("Run AI Agent Triage")}>
+          {t("The Agent stages the inspection for a person to review; nothing is confirmed here.")}
+        </InfoTooltip>
         <p style={styles.busyText} role="status" aria-live="polite">
-          {busy
-            ? t("Detecting document roles, choosing a profile, and staging the inspection…")
-            : t("The Agent stages the inspection for a person to review; nothing is confirmed here.")}
+          {busy ? t("Detecting document roles, choosing a profile, and staging the inspection…") : null}
         </p>
       </div>
 
