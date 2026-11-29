@@ -233,6 +233,15 @@ const thaiMessages: Record<string, string> = {
   "Loading the profile": "กำลังโหลดโปรไฟล์",
   "This profile could not be loaded": "ไม่สามารถโหลดโปรไฟล์นี้ได้",
   "Mode and ID stay locked": "โหมดและรหัสไม่สามารถเปลี่ยนได้",
+  "Mode and ID": "โหมดและรหัส",
+  "Profile switcher": "แถบเลือกโปรไฟล์",
+  "Pick one of the three sample profiles to edit. This profile belongs to {department}. Its saved version loads before any change is made, and switching with unsaved edits asks first.":
+    "เลือกหนึ่งในสามโปรไฟล์ตัวอย่างเพื่อแก้ไข โปรไฟล์นี้อยู่ภายใต้ {department} ระบบจะโหลดเวอร์ชันที่บันทึกไว้ก่อนเริ่มแก้ไข และจะถามก่อนหากยังมีการแก้ไขที่ไม่ได้บันทึก",
+  "Saving a profile": "การบันทึกโปรไฟล์",
+  "Example policies": "ตัวอย่างนโยบาย",
+  "Save and revert": "บันทึกและย้อนกลับ",
+  "Each rule is one check in the reviewer checklist. Required-field lists name the fields a document must contain. Scroll inside this list to reach all {count} rules.":
+    "แต่ละกฎคือหนึ่งรายการตรวจในรายการตรวจของผู้ตรวจสอบ รายการฟิลด์ที่จำเป็นระบุฟิลด์ที่เอกสารต้องมี เลื่อนภายในรายการนี้เพื่อดูกฎทั้งหมด {count} ข้อ",
   "One field needs attention before this profile can be saved. Fix the highlighted field below.":
     "มีหนึ่งฟิลด์ที่ต้องแก้ไขก่อนบันทึกโปรไฟล์ กรุณาแก้ไขฟิลด์ที่ไฮไลต์ด้านล่าง",
   "{count} fields need attention before this profile can be saved. Fix the highlighted fields below.":

@@ -2,6 +2,7 @@
 
 import { useRef, useState, type CSSProperties } from "react";
 
+import { InfoTooltip } from "@/components/InfoTooltip";
 import {
   describeValue,
   fetchProfileCorrections,
@@ -147,7 +148,7 @@ const styles = {
   },
   textarea: {
     width: "100%",
-    minHeight: "120px",
+    minHeight: "56px",
     maxHeight: "240px",
     padding: tokens.space.x3,
     border: `1px solid ${tokens.color.border}`,
@@ -371,14 +372,16 @@ export function ProfileAiAssistantTab({
       <section style={styles.section} aria-labelledby="profile-ai-generator-title">
         <div style={styles.head}>
           <div style={styles.headGroup}>
-            <h3 style={styles.title} id="profile-ai-generator-title">
-              {t("Prompt-to-Profile Generator")}
-            </h3>
-            <p style={styles.help}>
-              {t(
-                "Describe the rule in plain language. The AI drafts profile policies and warning conditions; you inspect every tab before Save profile is pressed.",
-              )}
-            </p>
+            <div className="heading-with-info">
+              <h3 style={styles.title} id="profile-ai-generator-title">
+                {t("Prompt-to-Profile Generator")}
+              </h3>
+              <InfoTooltip label={t("Prompt-to-Profile Generator")}>
+                {t(
+                  "Describe the rule in plain language. The AI drafts profile policies and warning conditions; you inspect every tab before Save profile is pressed.",
+                )}
+              </InfoTooltip>
+            </div>
           </div>
         </div>
         <div style={styles.field}>
@@ -389,6 +392,7 @@ export function ProfileAiAssistantTab({
             id="profile-ai-prompt"
             ref={promptRef}
             value={prompt}
+            rows={2}
             placeholder={t("Describe the policy this profile should enforce.")}
             disabled={busy}
             style={{
@@ -483,14 +487,16 @@ export function ProfileAiAssistantTab({
       <section style={styles.section} aria-labelledby="profile-ai-learning-title">
         <div style={styles.head}>
           <div style={styles.headGroup}>
-            <h3 style={styles.title} id="profile-ai-learning-title">
-              {t("Learn from Past Corrections")}
-            </h3>
-            <p style={styles.help}>
-              {t(
-                "Reads the field edits reviewers already made and suggests profile updates. A suggestion changes the draft only after you apply it.",
-              )}
-            </p>
+            <div className="heading-with-info">
+              <h3 style={styles.title} id="profile-ai-learning-title">
+                {t("Learn from Past Corrections")}
+              </h3>
+              <InfoTooltip label={t("Learn from Past Corrections")}>
+                {t(
+                  "Reads the field edits reviewers already made and suggests profile updates. A suggestion changes the draft only after you apply it.",
+                )}
+              </InfoTooltip>
+            </div>
           </div>
         </div>
         <div style={styles.actionRow}>

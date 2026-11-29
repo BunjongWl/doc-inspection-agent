@@ -3,6 +3,7 @@
 import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 
 import { SubMenuBar, type SubMenuTab } from "@/components/SubMenuBar";
+import { InfoTooltip } from "@/components/InfoTooltip";
 import { ProfileAiAssistantTab, createProfileAiAssistantSession, type ProfileAiAssistantSession } from "@/components/ProfileAiAssistantTab";
 import { StatusBadge, type StatusKind } from "@/components/StatusBadge";
 import {
@@ -185,18 +186,43 @@ const bannerIconStyle: CSSProperties = {
   marginTop: "2px",
 };
 
-const selectorGridStyle: CSSProperties = {
+const switcherStyle: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: tokens.space.x2,
+  minWidth: 0,
+};
+
+const switcherRowStyle: CSSProperties = {
+  display: "flex",
+  flexWrap: "wrap",
+  gap: tokens.space.x2,
+  margin: 0,
+  padding: 0,
+  border: 0,
+  minWidth: 0,
+};
+
+const switcherMetaStyle: CSSProperties = {
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  gap: tokens.space.x2,
+  minWidth: 0,
+};
+
+const twoColumnGridStyle: CSSProperties = {
   display: "grid",
-  gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
-  gap: tokens.space.x3,
-  marginTop: tokens.space.x3,
+  gridTemplateColumns: "repeat(auto-fit, minmax(min(480px, 100%), 1fr))",
+  gap: tokens.space.x2,
+  minWidth: 0,
 };
 
 const radioStyle: CSSProperties = {
   flex: "none",
   width: tokens.size.iconMedium,
   height: tokens.size.iconMedium,
-  margin: "2px 0 0",
+  margin: 0,
   accentColor: tokens.color.ink,
 };
 
@@ -257,14 +283,6 @@ const checkboxStyle: CSSProperties = {
   accentColor: tokens.color.ink,
 };
 
-const identityStyle: CSSProperties = {
-  display: "flex",
-  flexWrap: "wrap",
-  alignItems: "center",
-  gap: tokens.space.x2,
-  marginTop: tokens.space.x2,
-};
-
 const preStyle: CSSProperties = {
   maxHeight: "360px",
   margin: `${tokens.space.x2} 0 0`,
@@ -283,7 +301,7 @@ const rulesScrollStyle: CSSProperties = {
   display: "flex",
   flexDirection: "column",
   gap: tokens.space.x3,
-  maxHeight: "520px",
+  maxHeight: "320px",
   overflowY: "auto",
   padding: tokens.space.x3,
   border: `1px solid ${tokens.color.border}`,
@@ -350,16 +368,28 @@ function inputStyle(invalid: boolean): CSSProperties {
 
 function selectionCardStyle(selected: boolean): CSSProperties {
   return {
-    display: "flex",
-    alignItems: "flex-start",
+    display: "inline-flex",
+    flex: "1 1 220px",
+    alignItems: "center",
     gap: tokens.space.x2,
-    padding: tokens.space.x3,
+    padding: `${tokens.space.x2} ${tokens.space.x3}`,
     border: `1px solid ${selected ? tokens.color.ink : tokens.color.border}`,
     boxShadow: selected ? `inset 0 0 0 1px ${tokens.color.ink}` : "none",
-    borderRadius: tokens.radius.control,
+    borderRadius: tokens.radius.pill,
     background: tokens.color.surface,
     cursor: "pointer",
     minWidth: 0,
+  };
+}
+
+function pillNameStyle(selected: boolean): CSSProperties {
+  return {
+    minWidth: 0,
+    overflowWrap: "anywhere",
+    fontSize: tokens.type.caption.size,
+    fontWeight: selected ? 600 : 500,
+    lineHeight: tokens.type.caption.lineHeight,
+    color: tokens.color.ink,
   };
 }
 
@@ -620,6 +650,7 @@ function ListEditor({
   error,
   disabled,
   showLabel = true,
+  twoColumn = false,
   onChange,
   onAdd,
   onRemove,
@@ -632,6 +663,7 @@ function ListEditor({
   error?: string;
   disabled: boolean;
   showLabel?: boolean;
+  twoColumn?: boolean;
   onChange: (index: number, value: string) => void;
   onAdd: () => void;
   onRemove: (index: number) => void;
@@ -639,9 +671,13 @@ function ListEditor({
   const { t } = useLanguage();
   return (
     <div style={fieldStackStyle}>
-      {showLabel ? <p style={labelStyle}>{label}</p> : null}
-      {showLabel ? <p style={helpStyle}>{help}</p> : null}
-      <div style={groupStackStyle}>
+      {showLabel ? (
+        <div className="heading-with-info">
+          <p style={labelStyle}>{label}</p>
+          <InfoTooltip label={label}>{help}</InfoTooltip>
+        </div>
+      ) : null}
+      <div style={twoColumn ? twoColumnGridStyle : groupStackStyle}>
         {values.map((value, index) => (
           <div key={index} style={rowStyle}>
             <div style={growStyle}>
@@ -654,7 +690,15 @@ function ListEditor({
                 aria-invalid={error ? true : undefined}
                 aria-describedby={error ? `${idPrefix}-error` : undefined}
                 disabled={disabled}
-                style={inputStyle(Boolean(error))}
+                style={{
+                  ...inputStyle(Boolean(error)),
+                  ...(twoColumn
+                    ? {
+                        minHeight: tokens.control.compactHeight,
+                        padding: `${tokens.space.x1} ${tokens.space.x3}`,
+                      }
+                    : null),
+                }}
               />
             </div>
             <button
@@ -678,6 +722,7 @@ function ListEditor({
         >
           {addLabel}
         </button>
+        {!showLabel ? <InfoTooltip label={label}>{help}</InfoTooltip> : null}
       </div>
       {error ? (
         <p id={`${idPrefix}-error`} style={errorTextStyle} role="alert">
@@ -1035,64 +1080,59 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
 
   return (
     <div style={stackStyle} data-profile-state={loadState} data-save-state={saveState}>
-      <section className="card" aria-labelledby="profile-select-title">
-        <div className="card-body">
-          <div className="section-heading">
-            <div>
-              <h2 className="section-title" id="profile-select-title">
-                {t("Choose a profile")}
-              </h2>
-              <p className="section-note">
-                {t("Pick one of the three sample profiles to edit. Its saved version loads before any change is made.")}
-              </p>
+      <section className="card" aria-labelledby="profile-editor-title">
+        <div className="card-body card-body--compact">
+          <div style={switcherStyle} data-profile-switcher>
+            <fieldset style={{ margin: 0, padding: 0, border: 0, minWidth: 0, width: "100%" }} disabled={saveState === "saving"}>
+              <legend className="sr-only">{t("Inspection profile")}</legend>
+              <div style={switcherRowStyle}>
+                {profiles.map((profile) => {
+                  const selected = profile.profile_id === selectedId;
+                  return (
+                    <label key={profile.profile_id} style={selectionCardStyle(selected)}>
+                      <input
+                        type="radio"
+                        name="profile-editor-choice"
+                        value={profile.profile_id}
+                        checked={selected}
+                        onChange={() => requestSwitch(profile.profile_id)}
+                        style={radioStyle}
+                      />
+                      <span style={pillNameStyle(selected)}>{localizeDefaultText(profile.name, locale)}</span>
+                      <span className="meta-chip" style={{ whiteSpace: "nowrap" }}>
+                        {localizeMode(profile.mode, locale)}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
+            <div style={switcherMetaStyle}>
+              <InfoTooltip label={t("Profile switcher")}>
+                {t(
+                  "Pick one of the three sample profiles to edit. This profile belongs to {department}. Its saved version loads before any change is made, and switching with unsaved edits asks first.",
+                  { department: localizeDefaultText(currentProfile.department, locale) },
+                )}
+              </InfoTooltip>
+              <span className="meta-chip identifier">{selectedId}</span>
+              <span className="meta-chip">{localizeMode(currentProfile.mode, locale)}</span>
+              <InfoTooltip label={t("Mode and ID")}>
+                {t("Mode and ID stay locked")}
+              </InfoTooltip>
+              <span style={{ marginLeft: "auto" }}>
+                {saveState === "saved" ? (
+                  <span className="badge badge--success" role="status">
+                    <CheckIcon />
+                    {t("Profile saved")}
+                  </span>
+                ) : dirty ? (
+                  <span className="meta-chip">{t("Unsaved changes")}</span>
+                ) : (
+                  <span className="meta-chip">{t("No changes yet")}</span>
+                )}
+              </span>
             </div>
-            <span className="meta-chip">
-              {t("{count} sample profiles", { count: profiles.length })}
-            </span>
           </div>
-          <fieldset style={{ margin: 0, padding: 0, border: 0, minWidth: 0 }} disabled={saveState === "saving"}>
-            <legend className="sr-only">{t("Inspection profile")}</legend>
-            <div style={selectorGridStyle}>
-              {profiles.map((profile) => {
-                const selected = profile.profile_id === selectedId;
-                return (
-                  <label key={profile.profile_id} style={selectionCardStyle(selected)}>
-                    <input
-                      type="radio"
-                      name="profile-editor-choice"
-                      value={profile.profile_id}
-                      checked={selected}
-                      onChange={() => requestSwitch(profile.profile_id)}
-                      style={radioStyle}
-                    />
-                    <span style={{ display: "flex", flexDirection: "column", gap: tokens.space.x1, minWidth: 0 }}>
-                      <span
-                        style={{
-                          fontSize: tokens.type.body.size,
-                          fontWeight: 600,
-                          lineHeight: tokens.type.sectionTitle.lineHeight,
-                          color: tokens.color.ink,
-                          overflowWrap: "anywhere",
-                        }}
-                      >
-                        {localizeDefaultText(profile.name, locale)}
-                      </span>
-                      <span style={helpStyle}>{localizeDefaultText(profile.department, locale)}</span>
-                      <span className="chip-row" style={{ marginTop: tokens.space.x1 }}>
-                        <span className="meta-chip">{localizeMode(profile.mode, locale)}</span>
-                        {selected ? (
-                          <span className="badge badge--neutral">
-                            <CheckIcon />
-                            {t("Selected")}
-                          </span>
-                        ) : null}
-                      </span>
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
-          </fieldset>
 
           {pendingSwitch ? (
             <div style={confirmStyle} role="group" aria-labelledby="switch-confirm-title">
@@ -1118,36 +1158,22 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                 >
                   {t("Keep editing")}
                 </button>
-                <button type="button" className="button-primary button-small" onClick={confirmSwitch}>
+                <button type="button" className="button-secondary button-small" onClick={confirmSwitch}>
                   {t("Discard and switch")}
                 </button>
               </div>
             </div>
           ) : null}
-        </div>
-      </section>
 
-      <section className="card" aria-labelledby="profile-editor-title">
-        <div className="card-body">
-          <div className="section-heading">
-            <div>
+          <div className="section-heading" style={{ marginTop: tokens.space.x4 }}>
+            <div className="heading-with-info">
               <h2 className="section-title" id="profile-editor-title">
                 {t("Edit profile")}
               </h2>
-              <p className="section-note">
+              <InfoTooltip label={t("Saving a profile")}>
                 {t("Saving checks the profile with the mock backend before it replaces the stored file.")}
-              </p>
+              </InfoTooltip>
             </div>
-            {saveState === "saved" ? (
-              <span className="badge badge--success" role="status">
-                <CheckIcon />
-                {t("Profile saved")}
-              </span>
-            ) : dirty ? (
-              <span className="meta-chip">{t("Unsaved changes")}</span>
-            ) : (
-              <span className="meta-chip">{t("No changes yet")}</span>
-            )}
           </div>
 
           {loadState === "loading" ? (
@@ -1192,12 +1218,6 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
               data-profile-state={loadState}
               data-save-state={saveState}
             >
-              <div style={identityStyle}>
-                <span className="meta-chip identifier">{draft.profile_id}</span>
-                <span className="meta-chip">{localizeMode(draft.mode, locale)}</span>
-                <span className="meta-chip">{t("Mode and ID stay locked")}</span>
-              </div>
-
               <SubMenuBar
                 idPrefix="profiles-studio"
                 ariaLabel={t("Profile studio sections")}
@@ -1314,11 +1334,11 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
               </div>
 
               <div className="card-section" style={groupStackStyle}>
-                <div>
+                <div className="heading-with-info">
                   <h3 style={groupTitleStyle}>{t("Input types")}</h3>
-                  <p style={helpStyle}>
+                  <InfoTooltip label={t("Input types")}>
                     {t("What each document provides to this inspection, in the form name:type.")}
-                  </p>
+                  </InfoTooltip>
                 </div>
                 <ListEditor
                   idPrefix="profile-input-type"
@@ -1329,6 +1349,7 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                   error={fieldErrors.input_types}
                   disabled={saveState === "saving"}
                   showLabel={false}
+                  twoColumn
                   onChange={(index, value) => updateList("input_types", index, value)}
                   onAdd={() => addToList("input_types")}
                   onRemove={(index) => removeFromList("input_types", index)}
@@ -1336,11 +1357,11 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
               </div>
 
               <div className="card-section" style={groupStackStyle}>
-                <div>
+                <div className="heading-with-info">
                   <h3 style={groupTitleStyle}>{t("Fields")}</h3>
-                  <p style={helpStyle}>
+                  <InfoTooltip label={t("Fields")}>
                     {t("The values this profile extracts or compares. Each name appears once.")}
-                  </p>
+                  </InfoTooltip>
                 </div>
                 <ListEditor
                   idPrefix="profile-field"
@@ -1351,6 +1372,7 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                   error={fieldErrors.fields}
                   disabled={saveState === "saving"}
                   showLabel={false}
+                  twoColumn
                   onChange={(index, value) => updateList("fields", index, value)}
                   onAdd={() => addToList("fields")}
                   onRemove={(index) => removeFromList("fields", index)}
@@ -1369,28 +1391,27 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                 >
               <div className="card-section" style={groupStackStyle}>
                 <div style={rulesHeaderStyle}>
-                  <div>
+                  <div className="heading-with-info">
                     <h3 style={groupTitleStyle}>{t("Rules")}</h3>
-                    <p style={helpStyle}>
+                    <InfoTooltip label={t("Rules")}>
                       {t(
-                        "Each rule is one check in the reviewer checklist. Required-field lists name the fields a document must contain.",
+                        "Each rule is one check in the reviewer checklist. Required-field lists name the fields a document must contain. Scroll inside this list to reach all {count} rules.",
+                        { count: draft.rules.length },
                       )}
-                    </p>
+                    </InfoTooltip>
                   </div>
-                  <span className="meta-chip">
-                    {t("{enabled} of {total} checks enabled", {
-                      enabled: enabledRuleCount,
-                      total: draft.rules.length,
-                    })}
-                  </span>
+                  <div className="chip-row">
+                    {draft.rules.length > 3 ? (
+                      <span className="meta-chip">{t("Scroll to read all")}</span>
+                    ) : null}
+                    <span className="meta-chip">
+                      {t("{enabled} of {total} checks enabled", {
+                        enabled: enabledRuleCount,
+                        total: draft.rules.length,
+                      })}
+                    </span>
+                  </div>
                 </div>
-                {draft.rules.length > 3 ? (
-                  <p style={helpStyle}>
-                    {t("Scroll inside this list to reach all {count} rules.", {
-                      count: draft.rules.length,
-                    })}
-                  </p>
-                ) : null}
                 {fieldErrors.rules ? (
                   <p id="profile-rules-error" style={errorTextStyle} role="alert">
                     <AlertIcon style={errorIconStyle} />
@@ -1513,13 +1534,13 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
 
               <div className="card-section" style={groupStackStyle}>
                 <div style={rulesHeaderStyle}>
-                  <div>
+                  <div className="heading-with-info">
                     <h3 style={groupTitleStyle}>{t("AI natural-language policies")}</h3>
-                    <p style={helpStyle}>
+                    <InfoTooltip label={t("AI natural-language policies")}>
                       {t(
                         "Plain-language instructions the AI evaluates alongside the deterministic rules. Each policy is one sentence, in Thai or English.",
                       )}
-                    </p>
+                    </InfoTooltip>
                   </div>
                   <span className="meta-chip">
                     {t(
@@ -1546,7 +1567,6 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                   onRemove={(index) => removeFromList("ai_policies", index)}
                 />
                 <div style={groupStackStyle}>
-                  <p style={helpStyle}>{t("Quick insert an example policy, then edit it.")}</p>
                   <div className="action-row">
                     {policyExamples.map((example) => (
                       <button
@@ -1559,19 +1579,22 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                         {t(example)}
                       </button>
                     ))}
+                    <InfoTooltip label={t("Example policies")}>
+                      {t("Quick insert an example policy, then edit it.")}
+                    </InfoTooltip>
                   </div>
                 </div>
               </div>
 
               <div className="card-section" style={groupStackStyle}>
                 <div style={rulesHeaderStyle}>
-                  <div>
+                  <div className="heading-with-info">
                     <h3 style={groupTitleStyle}>{t("Item aliases")}</h3>
-                    <p style={helpStyle}>
+                    <InfoTooltip label={t("Item aliases")}>
                       {t(
                         "Canonical item names and the other names reviewers use for them. AI suggestions and manual aliases are saved with the profile.",
                       )}
-                    </p>
+                    </InfoTooltip>
                   </div>
                   <span className="meta-chip">
                     {t(aliasRows.length === 1 ? "{count} alias row" : "{count} alias rows", {
@@ -1676,11 +1699,11 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                   style={panelStackStyle}
                 >
               <div className="card-section" style={groupStackStyle}>
-                <div>
+                <div className="heading-with-info">
                   <h3 style={groupTitleStyle}>{t("Warning conditions")}</h3>
-                  <p style={helpStyle}>
+                  <InfoTooltip label={t("Warning conditions")}>
                     {t("Situations the reviewer should see as a warning rather than a clean result.")}
-                  </p>
+                  </InfoTooltip>
                 </div>
                 <ListEditor
                   idPrefix="profile-warning"
@@ -1698,13 +1721,13 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
               </div>
 
               <div className="card-section" style={groupStackStyle}>
-                <div>
+                <div className="heading-with-info">
                   <h3 style={groupTitleStyle}>{t("Integration endpoints")}</h3>
-                  <p style={helpStyle}>
+                  <InfoTooltip label={t("Integration endpoints")}>
                     {t(
                       "Optional service paths this workflow can call, shared with the downstream system that pulls confirmed records.",
                     )}
-                  </p>
+                  </InfoTooltip>
                 </div>
                 <ListEditor
                   idPrefix="profile-lookup-api"
@@ -1721,14 +1744,16 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                   onRemove={(index) => removeFromList("lookup_api", index)}
                 />
                 <div style={fieldStackStyle}>
-                  <label style={labelStyle} htmlFor="profile-export-endpoint">
-                    {t("Confirmed export endpoint")}
-                  </label>
-                  <p style={helpStyle}>
-                    {t(
-                      "Optional. The downstream system pulls confirmed records from GET /api/exports/confirmed.json; leave this blank when the workflow stands alone.",
-                    )}
-                  </p>
+                  <div className="heading-with-info">
+                    <label style={labelStyle} htmlFor="profile-export-endpoint">
+                      {t("Confirmed export endpoint")}
+                    </label>
+                    <InfoTooltip label={t("Confirmed export endpoint")}>
+                      {t(
+                        "Optional. The downstream system pulls confirmed records from GET /api/exports/confirmed.json; leave this blank when the workflow stands alone.",
+                      )}
+                    </InfoTooltip>
+                  </div>
                   <input
                     id="profile-export-endpoint"
                     type="text"
@@ -1751,21 +1776,24 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                   style={panelStackStyle}
                 >
               <div style={groupStackStyle}>
-                <h3 style={groupTitleStyle}>{t("Read-only schema preview")}</h3>
-                <p style={helpStyle}>
-                  {t("The profile exactly as the mock backend stores it. This preview is read-only.")}
-                </p>
+                <div className="heading-with-info">
+                  <h3 style={groupTitleStyle}>{t("Read-only schema preview")}</h3>
+                  <InfoTooltip label={t("Read-only schema preview")}>
+                    {t("The profile exactly as the mock backend stores it. This preview is read-only.")}
+                  </InfoTooltip>
+                  <span className="meta-chip">{t("Scroll to read all")}</span>
+                </div>
                 <pre style={preStyle} data-schema-preview>
                   {JSON.stringify(draft, null, 2)}
                 </pre>
               </div>
 
               <div className="card-section" style={groupStackStyle}>
-                <div>
+                <div className="heading-with-info">
                   <h3 style={groupTitleStyle}>{t("Available profiles")}</h3>
-                  <p style={helpStyle}>
+                  <InfoTooltip label={t("Available profiles")}>
                     {t("{count} sample profiles loaded from the mock backend", { count: profiles.length })}
-                  </p>
+                  </InfoTooltip>
                 </div>
                 <div style={summaryGridStyle}>
                   {profiles.map((profile) => (
@@ -1782,13 +1810,13 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
               </div>
 
               <div className="card-section" style={groupStackStyle}>
-                <div>
+                <div className="heading-with-info">
                   <h3 style={groupTitleStyle}>{t("Status key")}</h3>
-                  <p style={helpStyle}>
+                  <InfoTooltip label={t("Status key")}>
                     {t(
                       "Every inspection status pairs a hue with an icon and a word. Source chips stay neutral so they cannot be mistaken for a result.",
                     )}
-                  </p>
+                  </InfoTooltip>
                 </div>
                 <div className="status-key">
                   {statusKey.map((status) => (
@@ -1811,13 +1839,13 @@ export function ProfileEditorForm({ profiles, initialProfileId }: ProfileEditorF
                 >
                   {t("Revert to saved")}
                 </button>
-                <p className="caption">
+                <InfoTooltip label={t("Save and revert")}>
                   {saveState === "saved"
                     ? t("The stored profile now matches this form.")
                     : dirty
                       ? t("Unsaved changes stay here until you save or revert.")
                       : t("This form matches the stored profile.")}
-                </p>
+                </InfoTooltip>
               </div>
             </form>
           ) : null}

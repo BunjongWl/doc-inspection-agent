@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { AppShell } from "@/components/AppShell";
+import { InfoTooltip } from "@/components/InfoTooltip";
 import { ProfileEditorForm } from "@/components/ProfileEditorForm";
 import { fetchProfiles, type ProfileDefinition } from "@/lib/api";
 import { useLanguage } from "@/lib/i18n";
@@ -102,38 +103,22 @@ export default function ProfilesPage() {
       <div className="section-stack">
         <header className="page-heading">
           <p className="eyebrow">{t("Profile Studio")}</p>
-          <h1 className="page-title">{t("Inspection profiles")}</h1>
-          <p className="page-lead">
-            {t(
-              "Edit the three sample profiles across five sections: general and fields, rules and focus, warnings and API, the AI rule assistant, and schema and status. Unsaved edits stay in memory while you move between sections, and every save is checked by the mock backend before it replaces the stored profile.",
-            )}
-          </p>
-        </header>
-
-        <section className="section-block" aria-labelledby="profile-list-title" aria-busy={state === "loading"}>
-          <div className="section-heading">
-            <div>
-              <h2 className="section-title" id="profile-list-title">
-                {t("Sample profiles")}
-              </h2>
-              <p className="section-note">
-                {state === "ready"
-                  ? t(
-                      profiles.length === 1
-                        ? "{count} profile from the mock backend"
-                        : "{count} profiles from the mock backend",
-                      { count: profiles.length },
-                    )
-                  : state === "error"
-                    ? t("Mock backend unavailable")
-                    : t("Checking the mock backend")}
-              </p>
-            </div>
+          <div className="heading-with-info">
+            <h1 className="page-title">{t("Inspection profiles")}</h1>
+            <InfoTooltip label={t("Inspection profiles")}>
+              {t(
+                "Edit the three sample profiles across five sections: general and fields, rules and focus, warnings and API, the AI rule assistant, and schema and status. Unsaved edits stay in memory while you move between sections, and every save is checked by the mock backend before it replaces the stored profile.",
+              )}
+            </InfoTooltip>
+          </div>
+          <div className="chip-row">
             <span className="meta-chip">
               {t(state === "ready" ? "Editable sample data" : "Read-only preview")}
             </span>
           </div>
+        </header>
 
+        <section className="section-block" aria-label={t("Inspection profiles")} aria-busy={state === "loading"}>
           {state === "loading" ? (
             <>
               <span className="sr-only" role="status">
