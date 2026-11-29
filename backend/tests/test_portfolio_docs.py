@@ -150,6 +150,14 @@ def test_public_documents_document_the_exports_route():
         assert "/exports" in text
 
 
+def test_public_documents_describe_the_info_tooltip_and_review_sub_views():
+    for path in (README_PATH, README_TH_PATH, PORTFOLIO_PATH):
+        text = _read(path)
+
+        assert "InfoTooltip" in text
+        assert "Summary & Confirm" in text
+
+
 def test_public_documents_hold_no_private_markers():
     for path in (
         README_PATH,

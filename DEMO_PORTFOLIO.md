@@ -79,8 +79,10 @@ npm --prefix frontend run dev
 ```
 
 Rehearsal checklist: the header shows the `MOCK` badge, `Backend Online` and the `TH` / `EN`
-language toggle; three profiles load on the home page; the `Sample scenario` list opens; the
-confirmed export panel starts in its empty state on a clean database.
+language toggle; the page opens in Thai and every explanation sits behind an `InfoTooltip` (`ⓘ`)
+icon that opens on hover, keyboard focus or a tap; three profiles load in one Studio card with a
+horizontal switcher; the `Sample scenario` list opens; the confirmed export panel starts in its empty
+state on a clean database.
 
 ### Step 1 — Problem (30 seconds)
 
@@ -93,13 +95,15 @@ never approves anything. A person still decides.
 
 1. Click **Profile Studio** in the top main menu, beside **Document inspection** and **Exports**,
    to open `/profiles`.
-2. Click each of the three profile cards: `Sample Invoice versus Purchase Order`,
-   `Sample Equipment Return`, `Sample Material Request`.
+2. Choose a profile in the single Studio card's horizontal switcher: `Sample Invoice versus Purchase
+   Order`, `Sample Equipment Return`, `Sample Material Request`.
 3. Move between the five sub-menus and point at what each holds: `General & Fields` for the
    metadata and fields, `Rules & Focus` for the rule list and focus toggles, `Warnings & API` for
    warning conditions and integration endpoints, `Schema & Status Guide` for the read-only
    schema preview, the `Available profiles` summary and the `Status key`, and `AI Rule Assistant`
-   for the prompt-to-profile generator, the audit-learning panel and the item-alias editor. State
+   for the prompt-to-profile generator, the audit-learning panel and the item-alias editor. Point at
+   one `ⓘ` icon and open it with hover, then with keyboard focus, to show that the explanation is
+   available without adding a paragraph to the page. State
    that a profile is a JSON document edited here or through `PUT /api/profiles/{profile_id}`, and
    that every save is validated before it replaces the stored profile.
 4. On `Rules & Focus`, toggle one rule off and on again, and point at the boolean signature
@@ -127,8 +131,9 @@ or from the Mock PO ETL lookup. Nothing is uploaded to a third party in mock mod
    `3-doc billing set 1 (clean tax invoice and signed PO)`.
 2. Click **Load 3-doc demo PDF set**. Three PDF previews appear in the Bill, Inv and PO slots.
 3. Click **Run inspection**.
-4. When the run finishes the workspace moves automatically to the `Review & Confirm` sub-menu, and
-   its tab shows the `10/10` ratio. In the `Inspection review` card, read the summary: `AI result` is
+4. When the run finishes the workspace moves automatically to the `Review & Confirm` sub-menu and
+   opens the `Summary & Confirm` sub-view, and its tab shows the `10/10` ratio. In the
+   `Inspection review` card, read the summary: `AI result` is
    `READY_TO_APPROVE`, `Processing node` shows the mock provider, `Latency` shows the measured
    seconds, and `Checks passing` shows `10 of 10`.
 5. Scroll the checklist table and read one row aloud: rule name, document value, reference value,
@@ -156,23 +161,24 @@ record the value they see instead of typing raw JSON.
 
 ### Step 5 — The 409 guard, a dot-path edit, recheck and confirmation (120 seconds)
 
-Stay on the `Review & Confirm` sub-menu of `/`.
+Stay on the `Review & Confirm` sub-menu of `/`, in its `Summary & Confirm` sub-view.
 
 1. In `Reviewer`, type `Sample Reviewer`.
 2. In `Reason for confirmation`, type `Checked every value against the document`.
 3. Press **Review invoice match** while the three warnings are still open. The red
    `Confirmation blocked` panel appears with the server's `409 Conflict` message.
-4. In `Edit one field`, choose `invoice.is_tax_invoice`, set `New value` to `true`, enter a reason
-   such as `Tax header present on the invoice`, then press **Save field edit**.
+4. Open the `Fields & Edit` sub-view. In `Edit one field`, choose `invoice.is_tax_invoice`, set
+   `New value` to `true`, enter a reason such as `Tax header present on the invoice`, then press
+   **Save field edit**.
 5. Repeat for `purchase_order.approver_signed` with the value `true` and a reason such as
    `Signature visible on the PO`.
 6. Repeat for `billing_note.signed` with the value `true` and a reason such as
    `Signature visible on the billing note`.
 7. Press **Recheck checklist**. The checklist recalculates, the counts become `10 of 10`, and the
    status becomes `READY_TO_APPROVE`.
-8. Press **Review invoice match** again with the same actor and reason. The record becomes
-   `CONFIRMED`, the notice says it is ready for the confirmed-only export, and **Open Exports**
-   leads to `/exports`.
+8. Return to `Summary & Confirm` and press **Review invoice match** again with the same actor and
+   reason. The record becomes `CONFIRMED`, the notice says it is ready for the confirmed-only
+   export, and **Open Exports** leads to `/exports`.
 
 Talking point: the edit is a dot-path into nested billing data, so a presenter can correct one
 value without replacing the whole record. The original AI value stays visible beside the current
@@ -182,9 +188,9 @@ presenter's own first click.
 
 ### Step 6 — Append-only audit trail and confirmed-only exports (60 seconds)
 
-1. Still on `Review & Confirm`, scroll to `Audit trail` and press **Append-only history**. Read the
-   ordered events: two `Field edited`, one `Checklist rechecked`, one `Decision recorded`, each with
-   actor and time.
+1. Still on `Review & Confirm`, open `Fields & Edit` and scroll to `Audit trail`, then press
+   **Append-only history**. Read the ordered events: two `Field edited`, one `Checklist rechecked`,
+   one `Decision recorded`, each with actor and time.
 2. Switch to the `Recent History` sub-menu. The bounded list shows the staged and confirmed records
    from this session with their status, passing-check count and update time, and `Open` restores one
    of them to `Review & Confirm` without re-uploading a document.
@@ -231,7 +237,8 @@ three pillars, and each pillar appears inside those steps.
 1. **Smart Agent Dropzone** — on `Document intake`, drop one to five unlabelled PDF or PNG files
    into the dropzone. The page calls `POST /api/agent/triage`, shows the classified roles and the
    detected profile, and moves to `Review & Confirm` with the staged record.
-2. **Agent Step Trace** — on `Review & Confirm`, open the agent insights panel. The trace lists the
+2. **Agent Step Trace** — on `Review & Confirm`, open the `AI Memo & Copilot` sub-view and the
+   agent insights panel. The trace lists the
    ordered `agent_steps`: classify, PO or contract lookup, duplicate-history scan, line-math check,
    `investigate_root_causes_tool`, policy checks and memo synthesis, each with its tool name and a
    one-line result.
@@ -400,7 +407,7 @@ backend\.venv\Scripts\python.exe -c "from backend.app.services.evaluation import
 | Profiles | Three JSON profiles, Profile Studio, validated profile API, per-rule focus check toggles and boolean signature controls | Same registry | Company profile library with versioning and approvals |
 | Inspection modes | `IMAGE_VS_IMAGE`, `IMAGE_VS_API`, `IMAGE_TO_RECORD` | Same services | Additional modes and company-specific rule packs |
 | Reference data | In-repo mock reference fixtures plus the in-repo `mock_po_etl.json` Mock PO ETL lookup selected through `lookup_api` | Same interface, endpoint configured by environment | Live ERP / contract system lookup |
-| Review and confirmation | Human edit, recheck, `409` guard, explicit confirm, append-only audit, and a `Recent inspections` switcher that reopens a staged or confirmed record | Same flow | RBAC, SSO, per-user identity and four-eyes policy |
+| Review and confirmation | Human edit, recheck, `409` guard, explicit confirm, append-only audit, and a `Recent inspections` switcher that reopens a staged or confirmed record, split across the `Summary & Confirm`, `Fields & Edit` and `AI Memo & Copilot` sub-views | Same flow | RBAC, SSO, per-user identity and four-eyes policy |
 | Smart auto-triage | `POST /api/agent/triage` classifies one to five unlabelled documents, routes the bundle and fetches a missing PO from the Mock PO ETL lookup | Same interface, live classification through the reasoning model | Learned routing from real document history |
 | Agentic review tools | `agent_steps` trace, contextual `anomalies`, natural-language `ai_policies`, vendor memo drafting and the read-only Agent Copilot | Same flow, optional live model for classification, policies and prose | Larger tool library and company-specific policy packs |
 | Export | Confirmed-only CSV and the matching `confirmed.json` feed, both generated on request, with an in-page preview | Same endpoints | Scheduled export and write-back to company systems |

@@ -61,9 +61,10 @@ backend/
   data/           profiles, fixtures and the local SQLite database (database is gitignored)
   tests/          pytest suites, including the Phase 3 evaluation benchmark
 frontend/
-  src/app/        Next.js pages: / (Document intake, Review & Confirm, Recent History),
-                  /exports (CSV Table, JSON API Feed) and /profiles (Profile Studio)
-  src/components/ intake, review, export, shared sub-menu and profile-editing components
+  src/app/        Next.js pages: / (Document intake, Review & Confirm with 3 sub-views,
+                  Recent History), /exports (CSV Table, JSON API Feed) and /profiles (Profile Studio)
+  src/components/ shared InfoTooltip and sub-menu bar, plus intake, review, export and
+                  profile-editing components
   src/lib/        typed backend client and document helpers
   src/styles/     shared design tokens
 ```
@@ -260,31 +261,41 @@ The top main menu has three categories:
 |---|---|---|
 | `Document inspection` | `/` | `Document intake`, `Review & Confirm` and `Recent History` sub-menus |
 | `Exports` | `/exports` | `CSV Table` and `JSON API Feed` sub-menus |
-| `Profile Studio` | `/profiles` | `General & Fields`, `Rules & Focus`, `Warnings & API` and `Schema & Status Guide` sub-menus |
+| `Profile Studio` | `/profiles` | `General & Fields`, `Rules & Focus`, `Warnings & API`, `Schema & Status Guide` and `AI Rule Assistant` sub-menus |
 
 Each page shows its sub-menus as a horizontal tab bar, so one page holds one task-focused view at a
 time. The header on every page also carries a `TH` / `EN` language toggle that switches the interface
 language at once and remembers the choice in the browser.
+
+Help text lives in an `InfoTooltip` (`ⓘ`) icon instead of an inline paragraph: the icon opens its text
+on mouse hover, on keyboard focus and on a tap, and closes on `Escape` or a click outside. The
+workspace is Thai-first, so a cold load starts with `lang="th"`, and every tooltip follows the chosen
+language. The same compaction keeps `/`, `/exports` and `/profiles` on one desktop screen: the
+`Review & Confirm` workspace splits into `Summary & Confirm`, `Fields & Edit` and
+`AI Memo & Copilot` sub-views, and `Profile Studio` shows a single card whose horizontal switcher
+chooses the profile instead of a grid of cards.
 
 1. Open `Document inspection` (`/`) and pick one of the three sample profiles on the `Document intake`
    sub-menu. The runtime badge shows whether the backend is in `mock` or `live` mode.
 2. Add the required documents as PDF or PNG files, or take a camera shot for a PNG. The
    `IMAGE_VS_IMAGE` profile also accepts the optional third `Bill`/`Inv`/`PO` document for a
    three-document billing set.
-3. Run the inspection. The workspace moves to the `Review & Confirm` sub-menu; its tab shows the
-   passing ratio. The result lists each rule with `PASS`, `FAIL` or `WARNING`, the extracted values
-   and the reason behind every check.
-4. Review the inspection, edit any field with an actor and a reason, and recheck. Edits and rechecks
-   are appended to the audit trail.
-5. Confirm only when the review is complete. A premature confirmation is refused with `409` while
-   required values or checklist items are unresolved.
+3. Run the inspection. The workspace moves to the `Review & Confirm` sub-menu and opens the
+   `Summary & Confirm` sub-view; its tab shows the passing ratio. The result lists each rule with
+   `PASS`, `FAIL` or `WARNING`, the extracted values and the reason behind every check.
+4. Open `Fields & Edit` to change any field with an actor and a reason, then recheck; the audit trail
+   sits under the same sub-view. `AI Memo & Copilot` holds the agent step trace, the anomalies, the
+   vendor memo and the Copilot. Edits and rechecks are appended to the audit trail.
+5. Confirm in `Summary & Confirm` only when the review is complete. A premature confirmation is
+   refused with `409` while required values or checklist items are unresolved.
 6. Open the `Recent History` sub-menu to reopen a staged or confirmed record without uploading the
    document again.
 7. Open `Exports` (`/exports`) and use the `CSV Table` or `JSON API Feed` sub-menu. Both exports
    contain only `CONFIRMED` rows.
-8. Open `Profile Studio` (`/profiles`) and move between `General & Fields`, `Rules & Focus`,
-   `Warnings & API`, `Schema & Status Guide` and `AI Rule Assistant`; unsaved edits stay in the shared
-   draft. Every save is validated by the backend before it replaces the stored profile.
+8. Open `Profile Studio` (`/profiles`), choose a profile in the single Studio card's horizontal
+   switcher, then move between `General & Fields`, `Rules & Focus`, `Warnings & API`,
+   `Schema & Status Guide` and `AI Rule Assistant`; unsaved edits stay in the shared draft. Every
+   save is validated by the backend before it replaces the stored profile.
 
 ### Agentic workflows
 
